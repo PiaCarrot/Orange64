@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mega Evolution · IslandWalker 64</title>
+<style>
+:root{color-scheme:dark;--ink:#112038;--paper:#fffaf0;--sea:#91e8dd;--line:#344963;--sun:#ffd451;--fire:#ff9d4f}
+*{box-sizing:border-box}
+body{margin:0;background:#101c30;color:var(--paper);font:16px/1.45 "Trebuchet MS","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#d85217;border-top:4px solid var(--sun);box-shadow:0 3px 0 #081222}
+header>div,main,footer{width:min(1160px,94vw);margin:auto}
+header>div,.label,.step,nav,.group,.summary,.pills,footer,.colors{display:flex;align-items:center;gap:12px}
+header>div{height:53px;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:12px;font-size:20px;letter-spacing:-.5px}
+.brand b{color:#ffec92;margin-left:-8px}
+svg{width:28px;fill:none;stroke:currentColor;stroke-width:2.4}
+.label,small,.cap{font-size:12px;font-weight:bold;text-transform:uppercase;letter-spacing:1.45px}
+main{padding:27px 0 24px}
+nav{justify-content:space-between;flex-wrap:wrap;padding-bottom:19px;border-bottom:1px solid var(--line)}
+button,input,select{font:inherit;background:#1d314c;color:inherit;border:1px solid #425979;border-radius:7px;padding:8px 14px}
+button,select{cursor:pointer}button:hover,select:hover{background:#304966}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--sea);outline-offset:3px}
+.group{flex-wrap:wrap;gap:7px}
+button[aria-pressed=true]{background:var(--sun);color:var(--ink);border-color:var(--sun);font-weight:bold}
+input{width:186px}
+input::placeholder{color:#afc2db}select{min-width:210px;max-width:100%;font-weight:bold}
+.step{justify-content:space-between;margin:23px 0 17px}
+.step button{font-size:24px;width:48px;height:48px;line-height:1;padding:0;flex:none;border-radius:50%}
+.step>div{text-align:center}
+#framing{display:flex;justify-content:center;margin-bottom:12px}
+#framing[hidden]{display:none}
+#framing button:first-child{border-radius:6px 0 0 6px}
+#framing button+button{border-radius:0 6px 6px 0}
+h1{letter-spacing:-1.4px;margin:3px 0 0;font-size:clamp(26px,4vw,43px);line-height:1.16}
+.cap{color:var(--sea)}
+.colors{align-items:stretch;gap:21px}
+figure{margin:0;flex:1;min-width:0}
+figcaption{color:#cedbed;font-weight:bold;font-size:14px;margin-bottom:7px;display:flex;align-items:center;gap:8px}
+figcaption:before{content:"";background:var(--sea);height:10px;width:10px;transform:rotate(45deg);margin-left:3px}
+figure+figure figcaption:before{background:var(--sun)}
+img{image-rendering:pixelated;width:100%;aspect-ratio:4/3;display:block;border-radius:3px;box-shadow:0 0 0 1px #415675,0 6px 12px #01091844}
+.summary{align-items:start;margin-top:28px;gap:22px}
+.info{display:grid;grid-template-columns:1fr 1fr;gap:16px;flex:1;align-content:start}
+.cell{border-top:2px solid var(--line);padding:11px 0}
+.cell strong{display:block;font-size:20px;line-height:1.27;margin:3px 0}
+small{color:#abbcd5;letter-spacing:1px}
+.cell:first-child strong{color:var(--fire)}
+.pills{gap:6px;flex-wrap:wrap;margin-top:7px}
+.pills b{padding:2px 9px;border-radius:4px;background:#365573;color:#e7f8ff;font-size:14px}
+.stats{width:49.1%;border-top:2px solid var(--line);padding-top:12px}
+.stats .row{display:grid;grid-template-columns:62px 43px 1fr 43px 47px;align-items:center;gap:10px}
+.row{font-size:14px;line-height:1.8}
+.row span{text-align:right}.row span:first-child{text-align:left}
+.row span:nth-child(4){color:var(--sun);font-weight:bold}
+.row i{position:relative;height:7px;background:#080f20;border-radius:1px}
+.row i b,.row i em{height:7px;position:absolute;top:0;left:0;background:var(--sun)}
+.row i b{background:var(--sea)}
+.row i em{background:var(--sun)}
+.row i em.down{background:var(--fire)}
+.up{color:var(--sea)}.down{color:var(--fire)}
+.row small{letter-spacing:.4px;font-size:10px;text-align:right}
+.row small:first-child{text-align:left}
+footer{border-top:1px solid var(--line);padding:16px 0 26px;color:#b9cae2;font-size:14px;flex-wrap:wrap;justify-content:space-between}
+footer b{color:var(--paper)}
+[hidden]{display:none!important}
+#empty{padding:50px 0;text-align:center}
+@media(max-width:950px){.group{flex:1 0 100%}.group select{flex:1}.group input{flex:1}.info{gap:10px}.cell strong{font-size:18px}}
+@media(max-width:700px){.colors,.summary{display:grid;grid-template-columns:minmax(0,1fr)}.stats{width:100%}.stats .row{grid-template-columns:59px 34px 1fr 36px 40px;gap:6px}.label{font-size:10px}.brand{font-size:18px}.brand svg{width:22px}button,input,select{padding:7px 10px;font-size:14px}.group select,.group input{width:47%;min-width:0}.step button{width:37px;height:37px}.cap{font-size:10px}.step{gap:6px}.group:first-child{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.group:first-child button{padding:6px 0}.summary{gap:10px}.info{gap:0 14px}main{padding-top:16px}h1{font-size:24px;text-wrap:balance}.label{letter-spacing:.5px}}
+@media(max-width:500px){.group:last-child>*{width:100%;flex:1 0 100%}}
+</style>
+<header><div><strong class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m16 2 12 11-12 17L4 13Z M4 13h24M11 13l5 17 5-17-5-11-5 11"/></svg>IslandWalker <b>64</b></strong><span class="label">Mega Evolution</span></div></header>
+<main>
+<nav aria-label="Choose a pair">
+<div class="group" id="regions" role="group" aria-label="Region"></div>
+<div class="group"><input id="q" type="search" aria-label="Find a name, ability, or stone" placeholder="Name, ability, stone"><select aria-label="Model pair" id="pick"></select></div>
+</nav>
+<p id="empty" hidden>No matches in this group. <button id="reset">Show all pairs</button></p>
+<section id="guide">
+<div class="step">
+<button id="prev" title="Previous pair" aria-label="Previous pair">&#8592;</button>
+<div aria-live="polite"><div id="region" class="cap"></div><h1 id="title"></h1></div>
+<button id="next" title="Next pair" aria-label="Next pair">&#8594;</button>
+</div>
+<div id="framing" role="group" aria-label="Model scale" hidden>
+<button id="size" aria-pressed="true">Compare size</button><button id="inspect" aria-pressed="false">Inspect</button>
+</div>
+<div class="colors">
+<figure><figcaption>Regular</figcaption><img id="regular" width="320" alt=""></figure>
+<figure><figcaption>Shiny</figcaption><img id="shiny" width="320" alt=""></figure>
+</div>
+<div class="summary">
+<div class="info">
+<div class="cell"><small>Held item</small><strong id="item"></strong></div>
+<div class="cell"><small>Mega ability</small><strong id="ability"></strong></div>
+<div class="cell"><small>Base types</small><div id="before" class="pills"></div></div>
+<div class="cell"><small>Mega types</small><div id="after" class="pills"></div></div>
+</div>
+<div class="stats" id="stats"></div>
+</div>
+</section>
+</main>
+<footer><span>Compare size keeps one scale. Press <b>I</b> to inspect smaller models up close. In the ROM, press <b>R</b> at the title and <b>C-Up</b> in Battle Practice. Press <b>Z</b> to see shiny colors and <b>Start</b> to change scale.</span><span>320 × 240 &nbsp; · &nbsp; 4 MiB emulator</span></footer>
+<noscript>Enable JavaScript in your browser to use this offline guide.</noscript>
+<script>
+"use strict";
+const pairs=/*PAIRS*/;
+const get=id=>document.getElementById(id);
+function el(tag,label){const e=document.createElement(tag);e.textContent=label;return e}
+const pad=n=>String(n).padStart(2,'0');
+let region='All',inspect=false,list=pairs,selected=pairs.find(p=>p.no===Number(location.hash.slice(1)))||pairs[1];
+for(const r of ['All',...new Set(pairs.map(p=>p.group))]){
+ const b=el('button',r);
+ b.onclick=()=>{region=r;filter()};
+ get('regions').append(b);
+}
+function filter(){
+ const text=get('q').value.trim().toLowerCase();
+ list=pairs.filter(p=>(region==='All'||p.group===region)&&
+  ('mega '+p.name+' '+p.item+' '+p.mega.ability+' '+p.mega.types.join(' ')).toLowerCase().includes(text));
+ for(const b of get('regions').children)b.setAttribute('aria-pressed',String(b.textContent===region));
+ get('empty').hidden=list.length>0;
+ get('guide').hidden=!list.length;
+ get('pick').replaceChildren(...list.map(p=>new Option(pad(p.no)+'   '+p.name,p.no)));
+ get('pick').disabled=!list.length;
+ if(list.length)show(list.includes(selected)?selected:list[0]);
+}
+function show(p){
+ selected=p;
+ get('pick').value=p.no;
+ get('region').textContent=p.group+'   /   '+pad(p.no)+' of '+pairs.length;
+ get('title').textContent='Mega '+p.name;
+ get('item').textContent=p.item;
+ get('ability').textContent=p.mega.ability;
+ const view=inspect&&p.inspect||p;
+ get('framing').hidden=!p.inspect;
+ get('size').setAttribute('aria-pressed',!inspect);
+ get('inspect').setAttribute('aria-pressed',inspect);
+ for(const mode of ['regular','shiny']){
+  get(mode).alt=p.name+' before and after Mega Evolution, '+mode+' colors'+(view===p?'':', individually enlarged');
+  get(mode).src=view[mode];
+ }
+ get('before').replaceChildren(...p.base.types.map(t=>el('b',t)));
+ get('after').replaceChildren(...p.mega.types.map(t=>el('b',t)));
+ const table=get('stats');
+ const labels=el('div','');labels.className='row';
+ labels.append(...['Base stat','Base','','Mega','Change'].map(s=>el('small',s)));
+ table.replaceChildren(labels);
+ ['HP','Attack','Defense','Sp. Atk','Sp. Def','Speed'].forEach((label,i)=>{
+  const a=p.base.stats[i],b=p.mega.stats[i],d=b-a;
+  const row=el('div',''),bar=el('i',''),old=el('b',''),diff=el('em','');
+  row.className='row';bar.setAttribute('aria-hidden','true');
+  old.style.width=(Math.min(a,b)/2.55)+'%';diff.style.left=old.style.width;
+  diff.style.width=(Math.abs(d)/2.55)+'%';diff.className=d<0?'down':'';
+  bar.append(old,diff);
+  const delta=el('span',d>0?'+'+d:d<0?String(d):'—');
+  delta.className=d>0?'up':d<0?'down':'';
+  row.append(el('span',label),el('span',a),bar,el('span',b),delta);table.append(row);
+ });
+ try{history.replaceState(null,'','#'+p.no)}catch(e){}
+}
+function step(d){if(list.length)show(list[(list.indexOf(selected)+d+list.length)%list.length])}
+get('prev').onclick=()=>step(-1);get('next').onclick=()=>step(1);
+get('size').onclick=()=>{inspect=false;show(selected)};get('inspect').onclick=()=>{inspect=true;show(selected)};
+get('q').oninput=filter;get('pick').onchange=e=>show(list.find(p=>p.no===+e.target.value));
+get('reset').onclick=()=>{inspect=false;region='All';get('q').value='';filter()};
+document.addEventListener('keydown',e=>{
+ if(e.target.matches('select,input')||e.altKey||e.ctrlKey||e.metaKey)return;
+ if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();step(e.key==='ArrowRight'?1:-1)}
+ if(e.key.toLowerCase()==='i'&&list.length&&selected.inspect){inspect=!inspect;show(selected)}
+});
+filter();
+</script>
+</html>

@@ -1,0 +1,28 @@
+# Preserve the byte layout of cartridge assets, including short palettes.
+* -text
+*.c text eol=lf
+*.h text eol=lf
+*.inc text eol=lf
+*.def text eol=lf
+*.s text eol=lf
+*.S text eol=lf
+*.py text eol=lf
+*.rs text eol=lf
+*.cjs text eol=lf
+*.csv text eol=lf
+*.sh text eol=lf
+*.ps1 text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.html text eol=lf
+*.mk text eol=lf
+Makefile text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+/art/** binary
+/filesystem/** binary
+/reference/title/** binary
+*.mesh binary
+*.rgba16 binary
+*.bin binary
+*.glb binary

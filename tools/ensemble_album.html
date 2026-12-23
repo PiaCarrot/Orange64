@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IslandWalker 64 · Music Room</title>
+<style>
+:root{color-scheme:dark;--ink:#eff6ff;--dim:#a8bfd5;--base:#0d1929;--line:#304457;--orange:#ff8c48;--accent:#67e3c9;--warm:#ffd369}
+*{box-sizing:border-box}
+body{margin:0;background:var(--base);color:var(--ink);font:16px/1.42 "Segoe UI",system-ui,sans-serif}
+button,input{font:inherit;color:inherit;background:transparent;border:none}
+button,a,input[type=range]{cursor:pointer}
+a{color:inherit;text-underline-offset:.3em;text-decoration-color:#637f99}
+button:hover,a:hover{color:var(--warm)}
+:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+main{width:min(1220px,93%);margin:0 auto}
+header,footer,.links,.transport,.time,.track,.filters,.counter{display:flex;align-items:center}
+header,footer,.time,.counter{justify-content:space-between}
+header{padding:1.15rem 0;border-bottom:1px solid var(--line)}
+.brand{font-size:1.55rem;font-weight:800;letter-spacing:-.06em}
+.brand em{font-style:normal;background:var(--orange);color:#172236;padding:1px 7px;border-radius:5px}
+.brand span{margin-left:.86rem;font-weight:400;font-size:1rem;color:var(--dim);letter-spacing:.01em}
+.links{gap:1.4rem;font-size:.92rem}
+.layout{display:grid;grid-template-columns:minmax(340px,.84fr) minmax(0,1fr);gap:clamp(2.2rem,5vw,5.4rem);margin:1.6rem 0 1.4rem}
+.art{position:relative;overflow:hidden;border-radius:9px;background:#184155}
+.art svg{display:block;width:100%;height:clamp(135px,21vh,240px)}
+.plate{display:flex;flex-direction:column;position:absolute;inset:8% auto auto 6%;color:#f7fffc;line-height:.98;text-shadow:0 2px 6px #23394836}
+.plate b{font-weight:900;font-size:clamp(1.8rem,3.3vw,3.6rem);letter-spacing:-.068em}
+.plate small,.kicker{font-weight:700;text-transform:uppercase;letter-spacing:.14em;font-size:.74rem}
+.plate small{margin:.65rem 0 0 .12rem}
+.kicker{display:block;color:var(--accent);margin:1.2rem 0 .25rem}
+h1{font-size:clamp(1.9rem,3vw,2.65rem);font-weight:680;letter-spacing:-.045em;line-height:1.08;margin:0}
+#parts{color:var(--dim);margin:.42rem 0 .9rem;min-height:1.4rem;font-size:.95rem}
+.scrub{position:relative;display:flex;align-items:center;height:56px;cursor:pointer}
+#bars{width:100%;height:93%;display:block}
+#seek{position:absolute;inset:0;margin:0;height:100%;width:100%;opacity:0}
+.scrub:focus-within{outline:1px solid var(--warm)}
+.time,.counter,.hint{color:var(--dim);font-size:.84rem;font-variant-numeric:tabular-nums}
+.time span:nth-child(2){font-size:.8rem}
+.transport{justify-content:center;gap:1.02rem;margin:1rem 0 .92rem}
+.transport button{width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
+.transport button:hover{background:#21364a}
+.transport button[aria-pressed=true]{color:var(--accent)}
+.transport svg{width:23px;height:23px;fill:currentColor;pointer-events:none}
+#play{width:60px;height:60px;background:var(--orange);color:var(--base)}
+#play:hover{background:var(--warm)}
+#play svg{width:29px;height:29px}
+#vol{display:flex;align-items:center;gap:.5rem;margin:0 auto;width:max-content;font-size:.83rem;color:var(--dim)}
+#volume{width:145px;accent-color:var(--accent)}
+#status{margin-top:1rem;color:var(--warm)}
+.versions,.passages{display:flex;align-items:center}
+.versions{gap:.24rem;padding:.22rem;border-radius:.52rem;background:#182a3f}
+.versions button{flex:1;padding:.46rem 0;font-size:.93rem;font-weight:650;border-radius:.34rem}
+.versions button[aria-pressed=true]{background:var(--accent);color:var(--base)}
+.passages{margin-top:1rem;justify-content:space-between;gap:.5rem;font-size:.85rem;color:var(--dim)}
+.passages button{font-weight:650;border:1px solid var(--line);border-radius:.4rem;padding:.29rem .65rem}
+.passages button[aria-pressed=true]{color:var(--accent);border-color:currentColor}
+#cuts{display:flex;gap:.46rem;flex-wrap:wrap;margin:.48rem 0 0}
+#cuts button{padding:.45rem .3rem;border-radius:.42rem;background:#192d41;flex:1;min-width:max-content;font-size:.87rem}
+#cuts button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--accent)}
+#cuts button small{display:block;color:var(--accent);font-size:.78rem;font-variant-numeric:tabular-nums}
+.filters{gap:.4rem 1.04rem;flex-wrap:wrap;margin:.82rem 0 .95rem}
+.filters button{font-size:.94rem;color:var(--dim);padding:.32rem 0;border-bottom:2px solid transparent}
+.filters button:hover{color:var(--ink)}
+.filters button[aria-pressed=true]{color:var(--orange);border-bottom-color:var(--orange);font-weight:650}
+#find{max-width:100%;width:100%;border:1px solid var(--line);background:#17283b;border-radius:6px;padding:.67rem .95rem}
+.counter{letter-spacing:.03em}
+#tracks{margin:.4rem 0 0;max-height:clamp(410px,calc(100vh - 315px),730px);overflow:auto;scrollbar-color:#42607a var(--base);scrollbar-width:thin;border-block:1px solid var(--line)}
+.track{text-align:left;width:100%;padding:.87rem .73rem;gap:.9rem;border-bottom:1px solid #243649;font-variant-numeric:tabular-nums}
+.track:last-child{border:none}
+.track:hover{background:#152941}
+.track:focus-visible{outline-offset:-2px}
+.track b,.track small,.track time{color:var(--dim);font-weight:400;font-size:.86rem}
+.track b{width:1.6rem;text-align:center}
+.track span{flex:1;font-weight:600}
+.track[aria-current=true]{background:#19384a;box-shadow:inset 3px 0 var(--accent)}
+.track[aria-current=true] span,.track[aria-current=true] b{color:var(--accent)}
+footer{border-top:1px solid var(--line);gap:1rem;padding:1.1rem 0 1.5rem;flex-wrap:wrap}
+[hidden]{display:none!important}
+@media(max-width:850px){
+  .layout{grid-template-columns:1fr;gap:1.5rem}
+  header{flex-wrap:wrap;gap:.9rem}
+  .art svg{height:clamp(165px,40vw,265px)}
+  .plate b{font-size:clamp(2rem,7vw,3.2rem)}
+  #tracks{max-height:60vh}
+  .transport{gap:.6rem}
+  .track{gap:.5rem;padding:.78rem .42rem}
+  .track small{display:none}
+  .brand span{font-size:.93rem}
+  .links{gap:1.1rem}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">IslandWalker <em>64</em><span>Music Room</span></div>
+  <div class="links"><a href="../../index.html">All previews</a><a href="../IslandWalker64-Ensemble.zip" download>MIDI &amp; SoundFont ↓</a></div>
+</header>
+<div class="layout">
+<section aria-label="Now playing">
+  <div class="art">
+    <svg viewBox="0 0 640 298" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x2="0" y2="1">
+          <stop id="zenith" stop-color="#1c6094"/><stop offset=".74" id="horizon" stop-color="#fdab83"/><stop offset="1" stop-color="#ffdb92"/>
+        </linearGradient>
+        <linearGradient id="water" x2="0" y2="1">
+          <stop stop-color="#42cacb"/><stop offset="1" stop-color="#215174"/>
+        </linearGradient>
+        <path id="leaf" d="M0 0Q13 -28 36 -25Q61 -22 69 -5L60 -10L61 -6L50 -12L52 -7L42 -12L43 -9L33 -12L35 -9Q13 -9 0 0Z"/>
+        <g id="palm">
+          <path d="M-8 0Q13 -69 -8 -128L-4 -131Q22 -76 5 0Z"/>
+          <g transform="translate(-7 -128)">
+            <use href="#leaf" transform="rotate(-24)"/><use href="#leaf" transform="rotate(12) scale(1.18)"/>
+            <use href="#leaf" transform="rotate(53) scale(.99)"/><use href="#leaf" transform="scale(-1 1) rotate(-7)"/>
+            <use href="#leaf" transform="scale(-1 1) rotate(26) scale(.8)"/><use href="#leaf" transform="scale(-1 1) rotate(57) scale(.72)"/>
+          </g>
+        </g>
+      </defs>
+      <path fill="url(#sky)" d="M0 0h640v214H0z"/>
+      <circle cx="415" cy="140" r="54" fill="#fff0bd"/>
+      <path fill="#ffe6ce" opacity=".72" d="M308 124h152l-41 -4 -22 -4 -10 -7 -13 6 -34 3zM201 165h179l-51 -6 -26 2 -14 -7 -14 3z"/>
+      <path fill="#445a84" d="M0 138l50 -11 26 16 56 8 70 33 76 10 43 -9 30 12 49 8 93 -18 56 -31 91 -14v88H0z"/>
+      <path fill="#2c5772" d="M0 163l75 -8 44 16 45 17 87 17 141 9H0z"/>
+      <path fill="url(#water)" d="M0 205h640v93H0z"/>
+      <path d="M386 205h63l-19 5h25l-54 5 31 6 -42 3 29 3 -13 5 18 3 -51 4 30 -10 -25 -6 29 -6 -28 -6z" fill="#ffe8a5" opacity=".83"/>
+      <path fill="#baeff6" opacity=".72" d="M35 221h146l-87 3zM138 243h191l-119 4zM241 219h109l-77 3zM50 273h221l-150 4zM319 260h164l-120 4zM545 245h87l-69 3z"/>
+      <g fill="#12394a">
+        <path d="M640 182l-53 2 -51 32 -25 11 -56 4 45 -6 -66 3 53 -13 21 -10 9 -14 17 -3 35 -17 14 3 13 -10 44 1z"/>
+        <use href="#palm" transform="translate(554 189) rotate(-13) scale(.96)"/>
+        <use href="#palm" transform="translate(563 192) rotate(20) scale(.64)"/>
+        <path d="M0 247q70 -1 109 26l157 25H0zM640 271l-78 -2 -109 29h187z"/>
+      </g>
+      <path d="M315 62q15 -5 24 9 6 -17 22 -16 -12 3 -21 21 -11 -14 -25 -14M364 76q9 -3 15 6 3 -10 14 -10 -10 2 -13 14 -8 -10 -16 -10" fill="#174660"/>
+    </svg>
+    <div class="plate"><b>IslandWalker</b><small>64 · Ensemble edition</small></div>
+  </div>
+  <div aria-live="polite"><span id="label" class="kicker"></span><h1 id="song"></h1><p id="parts"></p></div>
+  <div class="versions" role="group" aria-label="Recording">
+    <button id="n64" title="Nintendo 64 · A" aria-pressed="true">Nintendo 64</button>
+    <button id="gbc" title="Game Boy Color · B" aria-pressed="false">Game Boy Color</button>
+  </div>
+  <audio id="audio" preload="none"></audio>
+  <div class="scrub">
+    <svg id="bars" viewBox="0 0 608 100" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="progress"><stop id="played" stop-color="var(--accent)"/><stop id="rest" stop-color="#506681"/></linearGradient></defs>
+      <path id="sound" fill="url(#progress)"/>
+    </svg>
+    <input id="seek" type="range" min="0" step=".05" value="0" aria-label="Position in the recording">
+  </div>
+  <div class="time"><span id="now"></span><span id="phrase"></span><span id="end"></span></div>
+  <div class="transport">
+    <button id="repeat" aria-label="Repeat recording" aria-pressed="false" title="Repeat recording">
+      <svg viewBox="0 0 24 24"><path d="M7 4h10V1l5 4-5 4V6H7a3 3 0 0 0-3 3v4H2V9a5 5 0 0 1 5-5m10 16H7v3l-5-4 5-4v3h10a3 3 0 0 0 3-3v-4h2v4a5 5 0 0 1-5 5"/></svg>
+    </button>
+    <button id="prev" aria-label="Previous track" title="Previous track">
+      <svg viewBox="0 0 24 24"><path d="M3 4h3v16H3zm4 8L20 4v16Z"/></svg>
+    </button>
+    <button id="play" aria-label="Play" title="Play">
+      <svg viewBox="0 0 24 24"><path id="glyph" d="M6 3v18l15-9Z"/></svg>
+    </button>
+    <button id="next" aria-label="Next track" title="Next track">
+      <svg viewBox="0 0 24 24"><path d="M18 4h3v16h-3zm-2 8L3 4v16Z"/></svg>
+    </button>
+    <button id="auto" aria-label="Play next track automatically" aria-pressed="true" title="Play next track automatically">
+      <svg viewBox="0 0 24 24"><path d="M2 5h20v2H2zm0 6h11v2H2zm0 6h11v2H2zm14-7v11l7-5.5Z"/></svg>
+    </button>
+  </div>
+  <label id="vol">Volume<input id="volume" type="range" min="0" max="100" value="85"></label>
+  <div class="passages"><span>Jump to a passage</span>
+    <button id="pair" aria-pressed="true" title="Play the selected passage on both systems, starting with the current recording">Play both</button>
+  </div>
+  <div id="cuts" role="group" aria-label="Listen to a passage"></div>
+  <div id="status" role="alert" hidden></div>
+</section>
+<section aria-label="Track list">
+  <input type="search" id="find" placeholder="Find a song or instrument" aria-label="Find a song or instrument">
+  <div class="filters" id="filters" aria-label="Track groups"></div>
+  <div class="counter"><span id="total"></span><a id="download" download>Current WAV ↓</a></div>
+  <div id="tracks"></div>
+</section>
+</div>
+<footer class="hint">
+  <span id="comparison">Game Boy Color sound driver and N64 Music Room · Full loops with matched listening levels</span>
+  <span id="solo" hidden>Soaring · Nintendo 64 recording of the MIDI arrangement</span>
+  <span><span id="swap">A / B to switch · </span>Space to play · ← → to change tracks</span>
+</footer>
+</main>
+<script>
+'use strict'
+const songs=/*PLAYLIST*/
+const el=id=>document.getElementById(id)
+const audio=el('audio'), tracks=el('tracks'), search=el('find'), seek=el('seek')
+const num=n=>String(n).padStart(2,'0'), fmt=s=>Math.floor(s/60)+':'+num(Math.floor(s%60))
+const cueTime=s=>fmt(s)+String(s).replace(/^\d+/,'')
+const title=s=>s.id==='Leaders-Last-Stand'?"Leader's Last Stand":s.id.replaceAll('-', ' ')
+const filename=s=>chip?'GBC/'+s.id+'.mp3':s.id+'-Ensemble.wav'
+const groups=['All',...new Set(songs.map(s=>s.group))]
+const palette=[
+ ['#175d89','#ef9a6d','#70e2bf'],['#0b3f77','#e66e92','#ffc186'],['#403874','#ff8758','#ffbc72'],
+ ['#443675','#cb6880','#ecabf8'],['#0f3068','#3978b8','#94ceff'],['#73406f','#d57971','#ffd46c'],
+ ['#16466c','#53bab3','#93f6d3']]
+let current=-1, list=[], group='All', automatic=true, pending=null
+let chip=false, preferChip=false, both=true, section=null
+function hashIndex(){
+  const id=location.hash.slice(1)
+  return songs.findIndex((s,i)=>s.id===id||num(i+1)===id)
+}
+function refresh(){
+  const word=search.value.toLowerCase().trim()
+  list=songs.map((s,i)=>i).filter(i=>{
+    const s=songs[i]
+    return (group==='All'||s.group===group)&&[num(i+1),s.id,title(s),s.group,...s.parts].join(' ').toLowerCase().includes(word)
+  })
+  for(const b of el('filters').children)b.setAttribute('aria-pressed',b.textContent===group)
+  tracks.replaceChildren()
+  const duration=list.reduce((t,i)=>t+songs[i].duration,0)
+  el('total').textContent=list.length+' '+(list.length===1?'track':'tracks')+' · '+fmt(duration)
+  for(const i of list){
+    const s=songs[i],b=document.createElement('button')
+    b.className='track'
+    b.dataset.index=i
+    for(const [tag,text] of [['b',num(i+1)],['span',title(s)],['small',s.group],['time',fmt(s.duration)]]){
+      const child=document.createElement(tag)
+      child.textContent=text
+      b.append(child)
+    }
+    b.addEventListener('click',()=>i===current?toggle():select(i,true))
+    tracks.append(b)
+  }
+  if(!list.length)tracks.textContent='Try another search or select All.'
+  sync(false)
+}
+function sync(reveal){
+  const playing=!audio.paused
+  el('play').setAttribute('aria-label',playing?'Pause':'Play')
+  el('play').title=playing?'Pause':'Play'
+  el('glyph').setAttribute('d',playing?'M5 4h5v16H5zm9 0h5v16h-5Z':'M6 3v18l15-9Z')
+  for(const b of tracks.children){
+    const active=+b.dataset.index===current
+    b.setAttribute('aria-current',active)
+    b.firstChild.textContent=active&&playing?'▶':num(+b.dataset.index+1)
+    if(active&&reveal){
+      const box=b.getBoundingClientRect(),top=tracks.getBoundingClientRect().top
+      if(box.top<top||box.bottom>top+tracks.clientHeight)
+        tracks.scrollTop+=box.top-top-(tracks.clientHeight-box.height)*.5
+    }
+  }
+}
+function cursor(t){
+  const frac=Math.max(0,Math.min(1,t/Number(seek.max)))
+  el('played').setAttribute('offset',frac)
+  el('rest').setAttribute('offset',frac)
+  el('now').textContent=fmt(t)
+  seek.value=t
+  seek.setAttribute('aria-valuetext',fmt(t)+' of '+fmt(Number(seek.max)))
+}
+// The original driver advances on a frame grid. Interpolate measured
+// offsets between matching attacks, without stretching either recording.
+function position(t,reverse=false){
+  const s=songs[current]
+  if(!chip||!s.drift.length)return t
+  let previous=0, delta=0
+  for(const [sec,ms] of s.drift){
+    const x=s.offset+sec-(reverse?ms/1000:0)
+    if(t<x){
+      const d=delta+(ms-delta)*(t-previous)/(x-previous)
+      return t+(reverse?d:-d)/1000
+    }
+    previous=x
+    delta=ms
+  }
+  // Fade the offset to zero in the last second so both captures end
+  // together. The inverse spans one second plus that same offset.
+  const tail=(s.duration-t)/(reverse?1+delta/1000:1)
+  return t+(reverse?delta:-delta)*Math.min(1,Math.max(0,tail))/1000
+}
+function level(){
+  const delta=songs[current].delta
+  // Never amplify a recording past its own peak.
+  audio.volume=Number(el('volume').value)/100*10**(Math.min(0,chip?delta:-delta)/20)
+}
+function mark(){
+  for(const b of el('cuts').children)b.setAttribute('aria-pressed',!!section&&b===section.button)
+}
+function load(t,play){
+  const s=songs[current]
+  el('n64').setAttribute('aria-pressed',!chip)
+  el('gbc').setAttribute('aria-pressed',chip)
+  el('parts').textContent=chip?s.voices.map(i=>['Pulse 1','Pulse 2','Wave','Noise'][i]).join(' · '):s.parts.slice(0,3).join('  ·  ')
+  el('parts').title=chip?'Original IslandWalker sound driver':s.parts.join(' · ')
+  el('download').href=filename(s)
+  el('download').textContent=chip?'Current MP3 ↓':'Current WAV ↓'
+  const bars=chip?s.chip:s.envelope
+  el('sound').setAttribute('d',bars.map((h,j)=>'M'+(4*j)+' '+(50-h/2)+'h2.7v'+h+'h-2.7Z').join(''))
+  el('status').hidden=true
+  pending=t>0?t:null
+  cursor(t)
+  mark()
+  level()
+  audio.preload=t>0?'metadata':'none'
+  audio.src=filename(s)
+  if(play)start()
+}
+function switchTo(on){
+  if(on&&!songs[current].chip)return
+  preferChip=on
+  if(chip===on)return
+  const t=pending??position(audio.currentTime||0,true)
+  section=null
+  chip=on
+  load(t,!audio.paused)
+}
+function select(i,play=false){
+  section=null
+  current=i
+  const s=songs[i],colors=palette[groups.indexOf(s.group)-1]
+  chip=preferChip&&!!s.chip
+  el('gbc').hidden=el('pair').hidden=el('comparison').hidden=el('swap').hidden=!s.chip
+  el('solo').hidden=!!s.chip
+  el('n64').textContent=s.chip?'Nintendo 64':'Nintendo 64 · MIDI arrangement'
+  document.documentElement.style.setProperty('--accent',colors[2])
+  el('zenith').setAttribute('stop-color',s.id==='Route-49-Night'?'#0e2650':colors[0])
+  el('horizon').setAttribute('stop-color',s.id==='Route-49-Night'?'#686bbd':colors[1])
+  el('song').textContent=title(s)
+  el('label').textContent='Track '+num(i+1)+' / '+s.group
+  el('phrase').textContent=s.loop?'Intro '+s.intro.toFixed(1)+'s · Loop '+s.loop.toFixed(1)+'s':'Fanfare · '+s.intro.toFixed(2)+'s'
+  document.title=title(s)+' · IslandWalker 64'
+  seek.max=s.duration
+  el('end').textContent=fmt(s.duration)
+  el('cuts').replaceChildren()
+  for(const [a,b,label] of s.cues){
+    const button=document.createElement('button'), times=document.createElement('small')
+    times.textContent=cueTime(a)+'–'+cueTime(b)
+    button.textContent=label
+    button.append(times)
+    button.onclick=()=>{
+      section=s.chip&&both?{a,b,first:chip,button}:null
+      load(a,true)
+    }
+    el('cuts').append(button)
+  }
+  load(0,play)
+  if(hashIndex()!==i){
+    try{history.replaceState(null,'','#'+s.id)}catch(e){location.hash=s.id}
+  }
+  sync(true)
+}
+function error(){
+  el('status').textContent='Cannot play this track. Keep the WAV files and the GBC folder beside this page.'
+  el('status').hidden=false
+  sync(false)
+}
+async function start(){
+  el('status').hidden=true
+  try{await audio.play()}catch(e){if(e.name!=='AbortError')error()}
+}
+function toggle(){if(audio.paused)start();else audio.pause()}
+function change(direction,play=true,wrap=true){
+  const queue=list.length?list:songs.map((_,i)=>i)
+  const index=queue.indexOf(current)
+  if(!wrap&&index===queue.length-1)return
+  const next=index<0?(direction===1?0:queue.length-1):(index+direction+queue.length)%queue.length
+  select(queue[next],play)
+}
+for(const g of groups){
+  const b=document.createElement('button')
+  b.textContent=g
+  b.addEventListener('click',()=>{group=g;refresh()})
+  el('filters').append(b)
+}
+el('play').onclick=toggle
+el('next').onclick=()=>change(1)
+el('prev').onclick=()=>change(-1)
+el('repeat').onclick=()=>{audio.loop=!audio.loop;el('repeat').setAttribute('aria-pressed',audio.loop)}
+el('auto').onclick=()=>{automatic=!automatic;el('auto').setAttribute('aria-pressed',automatic)}
+el('volume').oninput=level
+el('n64').onclick=()=>switchTo(false)
+el('gbc').onclick=()=>switchTo(true)
+el('pair').onclick=()=>{
+  both=!both
+  el('pair').setAttribute('aria-pressed',both)
+  if(!both){section=null;mark()}
+}
+search.oninput=refresh
+seek.oninput=()=>{
+  section=null
+  mark()
+  const t=Number(seek.value)
+  cursor(t)
+  if(audio.readyState){pending=null;audio.currentTime=position(t)}
+  else{pending=t;audio.preload='metadata';audio.load()}
+}
+audio.onloadedmetadata=()=>{if(pending!==null)audio.currentTime=position(pending);pending=null}
+audio.ontimeupdate=()=>{
+  if(pending!==null||audio.seeking)return
+  const t=position(audio.currentTime,true)
+  cursor(t)
+  if(!section||t<section.b||audio.paused)return
+  const {a,first}=section, again=chip===first
+  if(!again)section=null
+  audio.pause()
+  chip=!chip
+  load(a,again)
+}
+audio.onplay=audio.onpause=()=>sync(false)
+audio.onended=()=>{if(automatic&&!audio.loop)change(1,true,false)}
+audio.onerror=error
+window.addEventListener('hashchange',()=>{
+  const i=hashIndex()
+  if(i>=0&&i!==current)select(i,!audio.paused)
+})
+window.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.matches('input'))return
+  if(e.code==='Space'&&!e.target.matches('button,a')){e.preventDefault();toggle()}
+  else if(e.code==='KeyA'||e.code==='KeyB'){e.preventDefault();switchTo(e.code==='KeyB')}
+  else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+    e.preventDefault();change(e.key==='ArrowRight'?1:-1)
+  }
+})
+refresh()
+select(Math.max(0,hashIndex()))
+</script>
+</body>
+</html>

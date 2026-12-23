@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IslandWalker 64 · Previews</title>
+<style>
+:root{color-scheme:dark;--ink:#eef6ff;--dim:#aac0d5;--orange:#ff8745;--yellow:#ffd457;--base:#0d1929;--line:#324458}
+*{box-sizing:border-box}
+body{margin:0;background:var(--base);color:var(--ink);font:16px/1.4 "Segoe UI",system-ui,sans-serif}
+main{width:min(1360px,94%);margin:auto;padding-bottom:1.4rem}
+header,nav,.links,.actions,.foot,figcaption,.row{display:flex;gap:1.2rem;align-items:center}
+header{justify-content:space-between;padding:1.25rem 0}
+.brand{font-weight:800;font-size:1.55rem;letter-spacing:-.06em}
+.brand em{font-style:normal;background:var(--orange);padding:1px 7px;color:#172236;border-radius:5px;letter-spacing:-.05em}
+.brand span{margin-left:.86rem;color:var(--dim);font-weight:400;font-size:1rem;letter-spacing:.01em}
+a{color:inherit;text-decoration:none;border-bottom:1px solid #5b7288;padding:.21rem 0}
+a:hover{color:var(--yellow);border-color:currentColor}
+nav{border:1px solid var(--line);border-width:1px 0;gap:1.6rem;overflow:auto;scrollbar-width:thin}
+button,input{font:inherit;background:none;color:inherit;border:0;cursor:pointer}
+button{padding:0}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--yellow);outline-offset:-2px}
+nav button{padding:.8rem .18rem;border:solid transparent;border-width:3px 0;color:var(--dim)}
+nav button:hover{color:white}
+nav button[aria-pressed=true]{color:var(--orange);border-bottom-color:var(--orange);font-weight:700}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(310px,28vw,400px);gap:1.6rem;margin-top:1.35rem}
+figure{margin:0;min-width:0}
+#viewer{position:relative;overflow:hidden;border-radius:8px;background:#080e18;display:flex;align-items:center;justify-content:center;aspect-ratio:4/3;max-height:max(330px,calc(100dvh - 246px));margin:auto}
+#viewer video,#viewer img{width:100%;height:100%;object-fit:contain;display:block}
+#viewer img{image-rendering:pixelated}
+#viewer audio{position:absolute;width:90%;bottom:1rem;left:5%}
+figcaption{padding-top:1rem;justify-content:space-between;align-items:flex-start}
+#label{color:var(--orange);font-size:.75rem;font-weight:700;letter-spacing:.11em;text-transform:uppercase}
+h1{font-size:clamp(1.1rem,2vw,1.6rem);margin:0;letter-spacing:-.024em;line-height:1.2}
+.actions{gap:1rem;flex:none}
+.actions button{border-radius:50%;width:2.1rem;height:2.1rem;background:#263851;font-size:1.18rem}
+.actions button:hover{background:var(--yellow);color:var(--base)}
+aside{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
+.search{display:flex;align-items:center;gap:1rem;margin-bottom:.84rem}
+input{cursor:text;width:100%;border:1px solid var(--line);border-radius:7px;padding:.55rem .9rem;color:var(--ink)}
+input::placeholder{color:var(--dim)}
+#total,.meta,.foot{font-size:.85rem;color:var(--dim)}
+#list{overflow:auto;max-height:max(328px,calc(100dvh - 232px));scrollbar-color:#475b74 transparent;padding-right:.4rem;scrollbar-width:thin}
+.row{width:100%;gap:.86rem;text-align:left;padding:.66rem .8rem;border-radius:7px;border-left:4px solid transparent}
+.row+.row{margin-top:1px}
+.row:hover{background:#16283d}
+.row[aria-current=true]{border-left-color:var(--yellow);color:white;background:#263d58}
+.row span:first-child{color:var(--dim);display:flex;justify-content:center;font-size:.85rem;width:1.3rem;flex:none;font-variant-numeric:tabular-nums}
+.row[aria-current=true] span:first-child{color:var(--yellow)}
+.row strong{font-size:.96rem;display:block;font-weight:600;line-height:1.28}
+.meta{font-size:.78rem}
+.foot{justify-content:space-between;margin-top:1.3rem;border-top:1px solid var(--line);padding-top:.9rem}
+@media(max-width:830px){.layout{grid-template-columns:auto;gap:1rem}.brand span,.hint{display:none}header,.links{gap:.8rem;flex-wrap:wrap}nav{gap:1.35rem}header{padding:.85rem 0}.links{font-size:.9rem}#list{max-height:43vh}#viewer{max-height:52dvh}figcaption{gap:.6rem}.actions{gap:.6rem}.actions a{font-size:.88rem}.foot{flex-wrap:wrap;gap:.5rem}}
+@media(max-width:525px){.links{gap:.7rem;font-size:.82rem}nav{gap:0;justify-content:space-between}nav button{font-size:clamp(.73rem,3.6vw,.92rem);padding:.67rem 0}.row{padding:.5rem .67rem}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">IslandWalker <em>64</em><span>Previews</span></div>
+<div class="links"><a href="Music/Arranged/index.html">All /*TRACK_COUNT*/ tracks ↗</a><a href="Battles/Forms/index.html">Form guide ↗</a><a href="Battles/Mega/index.html">Mega guide ↗</a></div></header>
+<nav aria-label="Browse previews"></nav>
+<div class="layout">
+<figure>
+<div id="viewer"></div>
+<figcaption>
+<div><div id="label"></div><h1 aria-live="polite"></h1></div>
+<div class="actions"><a id="original" target="_blank" rel="noopener">Open file</a>
+<button id="back" aria-label="Previous preview">←</button><button id="next" aria-label="Next preview">→</button></div>
+</figcaption>
+</figure>
+<aside aria-label="Recordings and stills">
+<div class="search"><input type="search" placeholder="Find a preview" aria-label="Search all previews"><span id="total"></span></div>
+<div id="list"></div>
+</aside>
+</div>
+<div class="foot"><span class="hint">Use ← and → to browse. Press Space to play or pause.</span><a href="Music/IslandWalker64-Ensemble.zip">Editable MIDI and SoundFont files ↓</a></div>
+</main>
+<script>
+const {items,picks}=/*MEDIA*/
+const $=q=>document.querySelector(q),tabbar=$('nav'),viewer=$('#viewer'),list=$('#list'),search=$('input')
+let section='Highlights',rows=[],showing=null
+const type=key=>key.endsWith('wav')?'Audio':key.endsWith('mp4')?'Video':'Image'
+function select(row,scroll=false){
+  if(!row)return
+  showing=row
+  const [name,path,group]=row,what=type(path)
+  viewer.replaceChildren()
+  if(what==='Image'||what==='Audio'){
+    const frame=new Image()
+    frame.src=what==='Audio'?'Battles/Music-Room.png':path
+    frame.alt=what==='Audio'?'Music Room':name
+    viewer.append(frame)
+  }
+  if(what!=='Image'){
+    const media=document.createElement(what.toLowerCase())
+    media.controls=true
+    media.preload='metadata'
+    media.playsInline=true
+    if(what==='Video')media.preload='auto'
+    media.src=path
+    viewer.append(media)
+  }
+  $('#original').href=path
+  $('h1').textContent=name
+  $('#label').textContent=group+'   /   '+what
+  Array.from(list.children).forEach((button,k)=>{
+    const active=rows[k]===row
+    button.setAttribute('aria-current',active)
+    if(active&&scroll)list.scrollTop=Math.max(0,button.offsetTop-list.children[0].offsetTop-list.clientHeight*.4)
+  })
+}
+function browse(){
+  const filter=search.value.toLowerCase().trim()
+  rows=items.filter(([name,path,group])=>filter?(name+' '+path).toLowerCase().includes(filter):
+       section==='Highlights'?picks.includes(path):group===section)
+  list.replaceChildren()
+  $('#total').textContent=rows.length
+  for(const b of tabbar.children)b.setAttribute('aria-pressed',!filter&&b.textContent===section)
+  rows.forEach((row,i)=>{
+    const b=document.createElement('button')
+    b.className='row'
+    const number=document.createElement('span'),label=document.createElement('div')
+    number.textContent=String(i+1).padStart(2,'0')
+    const title=document.createElement('strong'),meta=document.createElement('div')
+    title.textContent=row[0]
+    meta.className='meta'
+    meta.textContent=row[2]+'  ·  '+type(row[1])
+    label.append(title,meta);b.append(number,label)
+    b.onclick=()=>select(row)
+    list.append(b)
+  })
+  list.scrollTop=0
+  if(rows.length)select(rows[0])
+  else list.textContent='No matching previews.'
+}
+function step(delta){
+  if(rows.length)select(rows[(rows.indexOf(showing)+delta+rows.length)%rows.length],true)
+}
+for(const name of ['Highlights','Battles','Music','Story','Field','Saves']){
+  const b=document.createElement('button')
+  b.textContent=name
+  b.onclick=()=>{section=name;search.value='';browse()}
+  tabbar.append(b)
+}
+$('#back').onclick=()=>step(-1)
+$('#next').onclick=()=>step(1)
+search.oninput=browse
+document.addEventListener('keydown',event=>{
+  if(event.target.matches('input,video,audio')||event.ctrlKey||event.altKey||event.metaKey)return
+  if(['ArrowRight','ArrowLeft'].includes(event.key)){
+    event.preventDefault();step(event.key==='ArrowRight'?1:-1)
+  }else if(event.key===' '&&!event.target.matches('button,a')){
+    const media=$('#viewer video,#viewer audio')
+    if(media){event.preventDefault();media.paused?media.play():media.pause()}
+  }
+})
+browse()
+</script>
+</body>
+</html>
