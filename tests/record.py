@@ -30,7 +30,7 @@ def save_picture(path,frame):
                      chunk(b'IDAT',zlib.compress(b''.join(rows)))+chunk(b'IEND',b''))
 
 def record(name):
-    filename={'conch':'Conch-Walk.mp4','wild':'Wild-Encounter.mp4','safari':'Safari.mp4','effects':'Island-Moves.mp4','trainer':'Trainer.mp4','capture':'Critical-Capture.mp4','rockets':'Rockets.mp4','impact':'Impact.mp4','shadows':'Route-49-Shadows.mp4','moveshow':'Move-Reel.mp4','fieldtrial':'Field-Trial.mp4','megaduo':'Mega-Doubles.mp4','reveal':'Butterfree.mp4','bedroom':'Bedroom.mp4','chair':'Orange-Chair.mp4','opening':'Opening.mp4','lecture':'Professor-Ivy.mp4','trees':'Cut-and-Harvest.mp4',
+    filename={'games':'Island-Games.mp4','conch':'Conch-Walk.mp4','wild':'Wild-Encounter.mp4','safari':'Safari.mp4','effects':'Island-Moves.mp4','trainer':'Trainer.mp4','capture':'Critical-Capture.mp4','rockets':'Rockets.mp4','impact':'Impact.mp4','shadows':'Route-49-Shadows.mp4','moveshow':'Move-Reel.mp4','fieldtrial':'Field-Trial.mp4','megaduo':'Mega-Doubles.mp4','reveal':'Butterfree.mp4','bedroom':'Bedroom.mp4','chair':'Orange-Chair.mp4','opening':'Opening.mp4','lecture':'Professor-Ivy.mp4','trees':'Cut-and-Harvest.mp4',
               'tour':'IslandWalker64.mp4','animation':'Animations.mp4','movement':'Movement.mp4',
               'spin':'Orange-Spin.mp4','banks':'Route-49-Ledges.mp4','coast':'Tidal-Flats.mp4',
               'pickup':'Orange-Pickup.mp4','chat':'Islanders.mp4','grove':'Valencia-Trail.mp4',

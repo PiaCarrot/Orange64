@@ -53,7 +53,8 @@ Make It Rain reached 792 triangles.
 
 Run from the project root with Python 3 and a C11 host compiler. Omit
 `--source` if the local IslandWalker source tree is unavailable. Omit
-`--check` when intentionally regenerating the include.
+`--check` when intentionally regenerating the include. The test compiles
+its host probe under `build/qa-temp/` and removes it on exit.
 
 ```sh
 python3 -B tools/move_analogs.py --check --source build/iw_src --report build/move-analogs.csv

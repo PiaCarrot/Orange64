@@ -266,12 +266,12 @@ def hold_shape(r,chains):
 
 def build(i):
     if i in (432,433,443):
-        from region_sword import create
+        from creatures.region_sword import create
         from types import SimpleNamespace
         m=create(i)
         return SimpleNamespace(m=m,shiny=m.shiny,alternate=m.alternate)
-    if i<438:from region_alola import alola as adapt
-    else:from region_galar import galar as adapt
+    if i<438:from creatures.region_alola import alola as adapt
+    else:from creatures.region_galar import galar as adapt
     r=Region(i)
     adapt(r)
     r.finish()

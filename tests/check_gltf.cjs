@@ -1,8 +1,10 @@
-/* Optional Khronos validator. npm install --prefix .sdk/gltf gltf-validator */
+/* Optional Khronos validator. Install under .sdk/gltf locally or in the archive. */
 const fs = require('node:fs')
 const path = require('node:path')
-const validate = require('../.sdk/gltf/node_modules/gltf-validator')
 const archive = path.resolve(process.env.IW_ARCHIVE || path.join(__dirname, '../../IslandWalker64-Archive'))
+const validator = '.sdk/gltf/node_modules/gltf-validator'
+const local = path.resolve(__dirname, '..', validator)
+const validate = require(fs.existsSync(local) ? local : path.join(archive, validator))
 const directory = path.join(archive, 'models')
 
 async function check() {

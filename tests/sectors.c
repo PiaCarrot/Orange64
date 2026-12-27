@@ -1,4 +1,6 @@
 #include "overworld.h"
+#include "field_tags.h"
+#include "indoors.h"
 #include <math.h>
 #include <stdio.h>
 #include <assert.h>
@@ -34,7 +36,40 @@ static void check_view(float x,float z,float sn,float cs,float range,float width
         }
 }
 
+// Exercise future IDs without requiring extra maps in a released build.
+static void check_field_ids(void) {
+    for(int room=ROOM_OUTSIDE;room<UINT8_MAX;room++) {
+        IndoorWarp door={.target=room};
+        assert(door.target==room);
+    }
+    SectorTag previous=0;
+    for(unsigned d=0;d<FIELD_DISTRICT_LIMIT;d++) {
+        for(unsigned page=1;page<=COLS*ROWS;page++) {
+            SectorTag tag=sector_tag(d,page);
+            assert(tag>previous);
+            previous=tag;
+        }
+        // The same translated outcrop may be visible from both shores.
+        uint32_t pos=reef_position(d,-3,-258);
+        assert(pos && pos!=reef_position(d,253,-258));
+        assert(pos!=reef_position(d,-3,-257));
+        assert(pos!=reef_position(d,-3,-2));
+        ReefTag tag={.position=pos,.foam=1};
+        assert(!reef_hit(&tag,pos,false,true));
+        tag.age=1;
+        assert(reef_hit(&tag,pos,false,true));
+        assert(!reef_hit(&tag,pos,true,true));
+        assert(!reef_hit(&tag,pos,false,false));
+        for(unsigned peer=0;peer<d;peer++) {
+            uint32_t other=reef_position(peer,-3,-258);
+            assert(pos!=other && !reef_hit(&tag,other,false,true));
+        }
+    }
+    assert(reef_position(127,383,0xffff)!=reef_position(127,127,0xffff));
+}
+
 int main(void) {
+    check_field_ids();
     static const float places[][2]={{0,0},{WIDTH,HEIGHT},{0,HEIGHT},{WIDTH,0},{-9,105},
         {WEST+122,225},{WEST+24,90},{WEST+115.5f,135.5f},{WEST+40,109},
         {WEST+67.5f,138.5f},{WEST+144,149},{WEST+82,104},

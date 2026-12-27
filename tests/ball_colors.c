@@ -1,5 +1,6 @@
 // Link with ball_colors.c, party.c, battle.c, battle_data.c and bag.c.
 #include "ball_colors.h"
+#include "bag.h"
 #include "battle.h"
 #include <assert.h>
 #include <limits.h>
@@ -106,8 +107,27 @@ static void finishes(void) {
     }
 }
 
+static void pickup_colors(void) {
+    int count=0;
+    for(int id=0;id<=UINT16_MAX;id++) {
+        uint32_t c=pickup_lid(id,0xff3415);
+        if(id>=BAG_TM_FOCUS_PUNCH && id<=BAG_TM_TRICK_ROOM) {
+            assert(red(c)>240 && green(c)>210 && blue(c)<40);
+            count++;
+        } else assert(c==0xff3415);
+    }
+    assert(count==92);
+    for(int v=0;v<31;v++) {
+        uint32_t base=pickup_mesh[v].color, gold=pickup_lid(BAG_TM_FOCUS_BLAST,base);
+        assert(red(gold)>=green(gold) && green(gold)>blue(gold));
+        assert(red(gold)+1==red(base));
+        assert(pickup_lid(BAG_GREAT_BALL,base)==base);
+    }
+}
+
 int main(void) {
     caught_data();
     finishes();
-    puts("Ball checks passed: 256 caught bytes, all 16-bit IDs, 40 finishes, active slot and switch");
+    pickup_colors();
+    puts("Ball checks passed: 256 caught bytes, all 16-bit IDs, 40 finishes, 92 yellow TMs, active slot and switch");
 }

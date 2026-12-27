@@ -64,13 +64,14 @@ static void all_trainers(void) {
             assert(trainer_reward(i) > 0);
             members += t->count;
         } else assert(!trainer_reward(i));
-        assert(trainer_party_mode(i, &b, i+1, TRAINER_ORIGINAL_TIMELINE | TRAINER_MAX_IVS));
+        assert(trainer_party_mode(i, &b, i+1, true));
         validate(t, &b);
         for (unsigned j = 0; j < b.count; ++j) {
             BattleMon mon;
             party_read(&b.slot[j], &mon);
             for (unsigned k = 0; k < 6; ++k) assert(mon.iv[k] == 31);
-            assert(!bd_mega(mon.species, mon.item));
+            // Challenge IVs must not replace any of the listed held items.
+            if (!t->tournament) assert(mon.item == party_item(&a.slot[j]));
         }
     }
     assert(tournament == 6 && members == 531 + 6 && double_count == 7 && challenge == 14);
@@ -93,10 +94,10 @@ static void tournament(void) {
     party_read(&p.slot[5], &b);
     assert(b.item == BD_BLASTOISINITE && bd_mega(b.species, b.item) == BD_BLASTOISE_MEGA);
     assert(!memcmp(b.iv, (uint8_t[]){24, 18, 26, 26, 26, 26}, 6));
-    assert(trainer_party_mode(TRAINER_BLUE_CHALLENGE, &p, 3, TRAINER_ORIGINAL_TIMELINE));
+    assert(trainer_party(TRAINER_BLUE_CHALLENGE, &p, 3));
     assert(party_species(&p.slot[2]) == BD_TYRANITAR);
     party_read(&p.slot[5], &b);
-    assert(b.item == BD_RINDO_BERRY);
+    assert(b.item == BD_BLASTOISINITE && bd_mega(b.species, b.item) == BD_BLASTOISE_MEGA);
     const uint16_t geeta[] = {BD_CLODSIRE, BD_FARIGIRAF, BD_HYDRAPPLE, BD_TAUROS_BLAZE,
                               BD_ANNIHILAPE, BD_KINGAMBIT};
     const uint16_t blue[] = {BD_PIDGEOT, BD_ARCANINE, BD_RHYPERIOR, BD_ALAKAZAM, BD_EXEGGUTOR, BD_BLASTOISE};

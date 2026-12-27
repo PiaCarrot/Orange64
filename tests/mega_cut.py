@@ -1,4 +1,4 @@
-"""Capture a real Mega turn and its sound, using the 4 MiB playtest ROM."""
+"""Capture a real Mega turn and its sound, using the 8 MiB playtest ROM."""
 import os
 from pathlib import Path
 import sys

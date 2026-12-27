@@ -24,20 +24,68 @@ static void kick_bursts(const Mount *m,Pt feet) {
     submit();
 }
 
+// A short contracting halo marks the form change. At speed the only
+// effect is a few tapered streaks of air along each wing.
+static void boost_wake(const Mount *m,Pt a) {
+    ax=a.x;ay=a.y;az=a.z;ac=cosf(m->heading);as=sinf(m->heading);
+    BoardTilt t=board_tilt(game);
+    float u=m->blend;
+    if(u<1) {
+        static const Color tones[8]={0x5af6eb,0x69e5ff,0xa089ff,0xf497ed,
+                                    0xff876f,0xffdd61,0xaffd40,0x59ffae};
+        float charge=1-fabsf(u-.55f)*2.f;
+        if(charge>0) {
+            float r=2.55f-1.42f*charge,size=.19f*charge;
+            float sa=sinf(3.6f*u),ca=cosf(3.6f*u);
+            for(int i=0;i<8;i++) {
+                float x=r*(ca*dx[i]+sa*dz[i]),y=r*(ca*dz[i]-sa*dx[i]);
+                float z=1.57f-3.36f*u;
+                Pt top=deck(t,x,y+size,z);
+                Pt bottom=deck(t,x,y-size,z);
+                Pt middle=deck(t,x,y,z-.77f*charge);
+                tri(top,middle,deck(t,x-size*.61f,y,z),0xffffea);
+                tri(top,middle,deck(t,x+size*.61f,y,z),tones[i]);
+                tri(bottom,middle,deck(t,x-size*.61f,y,z),tones[i]);
+                tri(bottom,middle,deck(t,x+size*.61f,y,z),0xe3faff);
+            }
+        }
+    }
+    float surge=ride_ease((m->velocity-41)/39.f);
+    if(surge>0)for(int side=-1;side<=1;side+=2)for(int i=0;i<3;i++) {
+        float v=m->clock*2.41f+.31f*i+side*.085f;
+        v-=floorf(v);
+        float r=side*(1.37f+.37f*i+.24f*v);
+        float y=-.66f+i*.46f-.19f*v;
+        float w=.135f*surge*v*(1-v);
+        float nose=.63f-3*v;
+        float tail=nose-1.91f*surge;
+        gradient(deck(t,r+w,y+w*.5f,nose),deck(t,r-w,y-w*.5f,nose),
+                 deck(t,r*1.17f,y+.18f,tail),deck(t,r*1.17f+w*.21f,y+.18f,tail),
+                 0xf6fffd,i==1?0xffadf5:0x6fddee);
+    }
+    submit();
+}
+
 static void sky_frame(const Game *g,surface_t *surface,Pt *feet,Pt *rider,Saddle s) {
     const Mount *m=&g->mount;
     bool under=m->rig==MOUNT_GLIDER || m->rig==MOUNT_CARRY;
     bool balloon=m->rig==MOUNT_BALLOON;
     float follow=1.f-fminf(1,fabsf(m->look));
     float a=m->heading-3.14159265f+m->look+follow*(.205f-g->ride*.135f)+m->portrait*2.89f;
-    float h=m->y+.104f*wave_sin(3.84f*m->clock);
+    AirView *atlas=air_prepare();
+    float h=m->y+air_rise(&atlas->index,m)+.104f*wave_sin(3.84f*m->clock);
     bool long_tail=m->species==BD_CHARIZARD;
     float offset=under?-.89f:balloon?1.66f:long_tail?-.43f:.076f;
     *feet=P(origin_x,h-s.seat,origin_z);
     float distance=(balloon?8.58f:under?7.25f:long_tail?10.88f:8.22f)+g->ride*.66f;
+    // Leave headroom for the top of the recovery stroke.
+    if(m->species==BD_HONCHKROW) {distance+=.88f;offset=-.36f;}
+    if(m->species==BD_ARTICUNO_GALAR)distance+=1.76f;
+    if(m->species==BD_MOLTRES_GALAR)distance+=.85f;
+    distance+=1.28f*ride_ease((m->velocity-38)/44.f);
     float pitch=.435f-.174f*fabsf(m->look)+m->pitch*.53f+m->tilt-.13f*m->portrait;
     begin_stage(g,surface,P(0,h+offset,0),a,pitch,distance,54,true);
-    air_land(m);
+    air_land(m,atlas);
     *rider=harness(m,feet,s);
 }
 #include "hideaways.inc"
@@ -58,7 +106,7 @@ void scene_excursion(const Game *g,surface_t *surface) {
     }
     monsters_enter_field();
     monsters_keep_field(m->kind==RIDE_DIVE?6:4);
-    bool loaded=monster_load_field(2,m->species,m->shiny);
+    bool loaded=monster_load_ride(m->powered?m->mega:m->species,m->shiny,m->form);
     assert(loaded);
     bool school=m->kind==RIDE_DIVE && monster_load_school(light.stars>110?BD_FINNEON:BD_LUVDISC);
     assert(m->kind!=RIDE_DIVE || school);
@@ -71,7 +119,7 @@ void scene_excursion(const Game *g,surface_t *surface) {
     else reef_frame(g,surface,&feet,&rider,s,lips);
     begin_models();
     if(air)houses_air_draw();
-    if(school)reef_school(m);
+    if(school)deep_school(m);
     rdpq_mode_fog(0);t3d_fog_set_enabled(false);
     rdpq_mode_alphacompare(0);
     if(stop)monster_draw(2,-2,feet.y,2.5f,2.04f,fminf(2.86f,s.height),m->clock);
@@ -81,6 +129,10 @@ void scene_excursion(const Game *g,surface_t *surface) {
     if(air && (m->species==BD_DODUO || m->species==BD_DODRIO)) {
         travel_solid();
         kick_bursts(m,feet);
+    }
+    if(air && m->blend>.045f) {
+        travel_solid();
+        boost_wake(m,rider);
     }
     if(m->kind==RIDE_DIVE)dive_glow(m,lips);
     finish_display();

@@ -8,9 +8,10 @@ import n64
 from music_sweep import read
 from record import save_picture
 sys.path.insert(0, "tools")
-from rig_batches import batches
-from icon_verify import entry,verify as verify_icons
-from sprite_bank import COUNT, STRIDE, read as read_pair, verify
+from formats.rig_batches import batches
+from formats.monster_compact import read_alias
+from interface.icon_verify import entry,verify as verify_icons
+from interface.sprite_bank import COUNT, STRIDE, read as read_pair, verify
 from lapras_partner import vertex as partner_head
 
 
@@ -30,9 +31,11 @@ def geometry(banks, species, field=False):
             continue
         blob = banks[name]
         limit, lookup = unpack_from(">HI", blob, 6)
-        if species >= limit or not blob[lookup+2*species]:
+        if species >= limit:
             continue
-        index = blob[lookup+2*species]
+        index, _ = read_alias(blob, lookup+2*species)
+        if not index:
+            continue
         start, size = unpack_from(">II", blob, 16*index + 4)
         out = bytearray()
         for material, vertices, strip, _, _ in batches(blob, start, size):
@@ -54,6 +57,8 @@ def main():
     pairs, raw = verify(blob, folder)
     assert pairs == raw == 0
     menu = (folder / "party.ci4").read_bytes()
+    from field_packets import stamps
+    menu = stamps(menu, expand=True)
     verify_icons(menu)
     banks = {k: (folder / (k + ".bin")).read_bytes() for k in ("monsters", "pbr", "mega", "forms")}
     fingerprint = 2166136261

@@ -396,7 +396,7 @@ static int smart_bias(Battle *b,int s,int d,const BdMove *m,int n) {
     case BD_EFFECT_ENCORE: {
         if (!faster) return 3;
         if (!last) return 10;
-        int factor=last->power?switch_matchup(e->type,last->type):10;
+        int factor=last->power?chart_matchup(b,e->type,last->type):10;
         if (factor && factor<10) return 0;
         if (factor && !(flag&TA_ENCORE)) return 3;
         return byte_roll(b)>=70?-2:0;
@@ -419,7 +419,9 @@ static int smart_bias(Battle *b,int s,int d,const BdMove *m,int n) {
         if (faster) return 0;
         if (hidden_miss(b,d,m)) return 10;
         return n>v->hp?-3:0;
-    case BD_EFFECT_THIEF:return can_take_item(b,s,d,false)?-1:0;
+    // AI_Smart_Thief discourages both moves since a solo opponent
+    // cannot take the player's held item.
+    case BD_EFFECT_THIEF:return 30;
     case BD_EFFECT_MEAN_LOOK:
         if (low) return 1;
         if (!bench_count(b,d)) return 10;
@@ -463,7 +465,7 @@ static int smart_bias(Battle *b,int s,int d,const BdMove *m,int n) {
     case BD_EFFECT_SAFEGUARD:return weak && chance(b,80);
     case BD_EFFECT_PURSUIT:return dying?(pick(b,2)?-2:0):chance(b,80);
     case BD_EFFECT_RAPID_SPIN:
-        return (e->binding || e->seeded || t->spikes || t->toxic_spikes || t->stealth_rock) &&
+        return (e->binding || e->seeded || has_hazards(t)) &&
             chance(b,80)?-2:0;
     case BD_EFFECT_HIDDEN_POWER: {
         int factor=type_factor(b,s,d,m,move_type(b,s,m));

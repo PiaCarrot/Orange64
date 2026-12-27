@@ -12,7 +12,7 @@ from zipfile import ZipFile
 import json
 from stadium_models import read_rom, read_stadium2, gs_segment, island_species, SPECIES, JOHTO
 from cry_bank import SPECIES as IW_DEX
-from wingull import ARCHIVE
+from creatures.wingull import ARCHIVE
 
 ROOT=Path(__file__).resolve().parents[1]
 KEEP=library('reference/Full-Poly')

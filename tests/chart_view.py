@@ -1,4 +1,4 @@
-"""Check all chart destinations, six district projections, travel and stale restore."""
+"""Check all chart destinations, twenty district projections, travel and stale restore."""
 import csv
 import os
 from pathlib import Path
@@ -10,6 +10,9 @@ from record import save_picture
 def run():
     out=Path(os.getenv('IW_REPLAY_DIR','build/chart-view'))
     out.mkdir(parents=True,exist_ok=True)
+    # Two passes over every area and four extra scenes, including a return
+    # to the first landing after the district texture cache has changed.
+    expected=2*51+4
     last=-1
     frames=[]
     reference={}
@@ -29,7 +32,7 @@ def run():
                     if cycle>350 and last<0:
                         save_picture(out/"failure.png",frame);raise AssertionError("missing first frame")
                     continue
-                assert total==30 and shot<total and tick<4,(shot,tick,total)
+                assert total==expected and shot<total and tick<4,(shot,tick,total)
                 assert last+1==shot*4+tick,(last,shot,tick)
                 last+=1
                 log.writerow((shot,tick,work/10))
@@ -39,17 +42,18 @@ def run():
                 save_picture(out/f'{shot:02}.png',frame)
                 # Compare a round trip without the metadata rows.
                 if shot==0:reference[shot]=data[2*pitch:]
-                if shot==26:assert data[2*pitch:]==reference[0],shot
-                if (shot+1)%6==0:
-                    costs=frames[-12:]
-                    print(f'Chart {shot-5} to {shot}, {mean(costs):.2f} ms mean, {max(costs):.1f} ms peak',flush=True)
+                if shot==total-4:assert data[2*pitch:]==reference[0],shot
+                if (shot+1)%6==0 or shot+1==total:
+                    count=shot%6+1
+                    costs=frames[-2*count:]
+                    print(f'Chart {shot+1-count} to {shot}, {mean(costs):.2f} ms mean, {max(costs):.1f} ms peak',flush=True)
                 if shot+1==total:break
             else:
                 if frame:save_picture(out/'failure.png',frame)
                 raise AssertionError(last)
     finally:
         n64.finish()
-    assert len(frames)==30*2
+    assert len(frames)==expected*2
     print(f'{len(frames)} warm frames, {mean(frames):.2f} ms mean, {max(frames):.1f} ms peak')
 
 

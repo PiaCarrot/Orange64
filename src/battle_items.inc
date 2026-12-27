@@ -52,7 +52,9 @@ static void set_held(Battle *b,int s,int id) {
 // restore_held_items.asm packs the borrower in the low nibble and the
 // trainer Trick lender in the high nibble. A single slot can consume
 // multiple items. Only the latest loss is eligible for Recycle.
+enum { GUEST_ITEM_OWNER=2*PARTY_CAPACITY+1 };
 static int owner_id(const Battle *b,int s) {
+    if (guest_lane(b,s)) return GUEST_ITEM_OWNER;
     return 1+PARTY_CAPACITY*team(s)+b->index[s];
 }
 static bool suspended(const Battle *b,int s) {
@@ -69,14 +71,17 @@ static void record_cud_chew(Battle *b,int s,int id) {
 static void lose_held(Battle *b,int s,bool recyclable) {
     if (!present(b,s)) return;
     int slot=b->index[s],t=team(s),id=b->mon[s].item;
-    if (!id || slot>=PARTY_CAPACITY) return;
+    if (!id || slot>BATTLE_GUEST_SLOT) return;
     int loan=b->trick_owner[t][slot];
     if (recyclable) {
         b->lost_item[t][slot]=id;
         b->recycle_owner[t][slot]=loan;
     }
     b->trick_owner[t][slot]=0;
-    if (!berry(id)) for (int i=0;i<2*PARTY_CAPACITY;i++) if (!b->recovery_owner[i]) {
+    // RecordHeldItemLoss excludes the entire Berry pocket, including
+    // Apricorns thrown by Fling. They can still be Recycled in battle.
+    bool expendable=id>=BAG_RED_APRICORN && id<=BAG_PINKAN_BERRY;
+    if (!expendable) for (int i=0;i<GUEST_ITEM_OWNER;i++) if (!b->recovery_owner[i]) {
         b->recovery_owner[i]=(loan<<4)|owner_id(b,s);
         b->recovery_id[i]=id;
         break;
@@ -97,7 +102,7 @@ static bool recycle(Battle *b,int s) {
     b->trick_owner[t][slot]=loan;
     b->recycle_owner[t][slot]=0;
     int code=(loan<<4)|owner_id(b,s);
-    for (int i=0;i<2*PARTY_CAPACITY;i++)
+    for (int i=0;i<GUEST_ITEM_OWNER;i++)
         if (b->recovery_owner[i]==code && b->recovery_id[i]==id) {
             b->recovery_owner[i]=0;
             break;
@@ -120,7 +125,9 @@ static bool can_gift(const Battle *b,int s) {
     return !b->effect[s].embargo && !suspended(b,s) && gift_power(b->mon[s].item);
 }
 static bool pinch_item(const Battle *b,int s) {
-    return b->mon[s].hp*(ability(b,s)==BD_GLUTTONY?2:4)<=b->mon[s].max_hp;
+    // GluttonyBerryThreshold uses HalveBC, which floors at one HP.
+    int divisor=ability(b,s)==BD_GLUTTONY?2:4;
+    return b->mon[s].hp<=max_i(1,b->mon[s].max_hp/divisor);
 }
 static bool lower_present(const BattleEffects *e) {
     for (int i=0;i<7;i++) if (e->stage[i]<0) return true;
@@ -180,8 +187,14 @@ static bool berry_effect(Battle *b,int s,int item,bool forced) {
         }
     }
     if (h==BAG_HELD_BERRY) {
-        if (e->heal_block || (!forced && (data->param?m->hp*2>m->max_hp:!pinch_item(b,s))))
-            return false;
+        // DoHPHealingBerry checks HP thresholds even under Heal Block.
+        // ApplyExternalBerry.restore checks Heal Block instead of HP.
+        if (forced && e->heal_block) return false;
+        if (!forced) {
+            if (data->param?m->hp>max_i(1,m->max_hp/2):!pinch_item(b,s)) return false;
+            // Shedinja consumes the item at 1/1 HP without gaining HP.
+            if (m->hp==m->max_hp) return item_note(b,s,item,"activated!");
+        }
         int gain=data->param?data->param:max_i(1,m->max_hp/2);
         int cause=item==BAG_ORAN_BERRY?HEAL_ORAN:item==BAG_SITRUS_BERRY?HEAL_SITRUS:HEAL_DRAIN;
         return heal(b,s,cause,n*gain);
@@ -195,6 +208,14 @@ static bool berry_effect(Battle *b,int s,int item,bool forced) {
     if (h>=BAG_HELD_ATTACK_UP && h<=BAG_HELD_EVASION_UP)
         return boost(b,s,h-BAG_HELD_ATTACK_UP,n);
     if (h==BAG_HELD_38) {
+        // UseHeldStatBoostItem rolls across all five stats. A capped
+        // roll leaves Starf in place. ApplyExternalBerry instead
+        // chooses from the stats that can rise.
+        if (!forced) {
+            int which;
+            do which=byte_roll(b)&7; while (which>SPD);
+            return boost(b,s,which,2*n);
+        }
         int possible[5],count=0;
         for (int i=0;i<5;i++) if (can_raise(b,s,i)) possible[count++]=i;
         return count && boost(b,s,possible[pick(b,count)],2*n);
@@ -246,10 +267,12 @@ static void check_field_item(Battle *b,int s) {
     seed_item(b,s);
     if (b->trick_room && has_item(b,s,BAG_ROOM_SERVICE)) consume_boost(b,s,SPE,-1);
 }
-static int resist_berry(Battle *b,int s,int n,int factor) {
-    if (held(b,s)!=BAG_HELD_2 || b->mon[s].item==BAG_ENIGMA_BERRY ||
-        b->effect[s].substitute || nervous(b,s)) return n;
-    int type=b->move==BD_STRUGGLE?BD_NORMAL:b->attack_type;
+static int resist_berry(Battle *b,int s,int n,int factor,const BdMove *m) {
+    // ApplyTypeResistBerry checks the same Substitute bypass as the hit.
+    // An empty hit or a strike into the decoy leaves the item untouched.
+    if (!n || held(b,s)!=BAG_HELD_2 || b->mon[s].item==BAG_ENIGMA_BERRY ||
+        (b->effect[s].substitute && !bypass_sub(b,b->acting,m)) || nervous(b,s)) return n;
+    int type=m->id==BD_STRUGGLE?BD_NORMAL:b->attack_type;
     if (held_param(b,s)!=type || (type!=BD_NORMAL && factor<20)) return n;
     item_note(b,s,b->mon[s].item,"weakened the attack!");
     consume(b,s);
@@ -302,7 +325,7 @@ static bool finish_red_card(Battle *b,int s) {
         consume(b,d);
         finish_pickpocket(b,s);
         // Ingrain and Suction Cups prevent expulsion after consumption.
-        if (b->effect[s].ingrain || ability(b,s)==BD_SUCTION_CUPS) {
+        if (b->fixed_trap || b->effect[s].ingrain || ability(b,s)==BD_SUCTION_CUPS) {
             item_note(b,d,BAG_RED_CARD,"had no effect!");
             continue;
         }
@@ -356,7 +379,7 @@ static bool transfer_item(Battle *b,int s,int d,bool swap,bool silent) {
     if (b->trainer) {
         uint8_t *left=&b->trick_owner[team(s)][b->index[s]];
         uint8_t *right=&b->trick_owner[team(d)][b->index[d]];
-        if (swap) {
+        if (swap || guest_lane(b,d) || guest_lane(b,s)) {
             if (ours && !*left) *left=owner_id(b,s);
             if (theirs && !*right) *right=owner_id(b,d);
         }
@@ -395,7 +418,7 @@ static void restore_caught(Battle *b,int d) {
     int slot=b->index[d];
     recover_into(b,raw,b->knocked_off[WILD][slot],true);
     b->knocked_off[WILD][slot]=0;
-    for (int i=0;i<2*PARTY_CAPACITY;i++) if (b->recovery_owner[i]==owner_id(b,d)) {
+    for (int i=0;i<GUEST_ITEM_OWNER;i++) if (b->recovery_owner[i]==owner_id(b,d)) {
         recover_into(b,raw,b->recovery_id[i],true);
         b->recovery_owner[i]=0;
     }
@@ -417,38 +440,46 @@ static void tournament_items(Battle *b,bool restore) {
         }
     }
 }
+static PartyMon *item_owner(Battle *b,int owner) {
+    if (owner==GUEST_ITEM_OWNER) return b->guest_class?&b->wild_partner:NULL;
+    if (owner<1 || owner>2*PARTY_CAPACITY) return NULL;
+    --owner;
+    return party_at(side_party(b,owner/PARTY_CAPACITY),owner%PARTY_CAPACITY);
+}
 static void restore_items(Battle *b) {
-    // Return all suspended items, then collect loans before redistributing
-    // them so a crossed pair of Tricks cannot duplicate either item.
-    uint16_t loans[2*PARTY_CAPACITY]={0};
-    for (int t=0;t<2;t++) {
-        Party *p=side_party(b,t);
-        for (int i=0;i<party_count(p);i++) {
-            PartyMon *raw=party_at(p,i);
-            recover_into(b,raw,b->knocked_off[t][i],!t);
-            int owner=b->trick_owner[t][i];
-            if (!owner || owner==1+PARTY_CAPACITY*t+i) continue;
-            BattleMon m;
-            party_read(raw,&m);
-            loans[owner-1]=m.item;
-            party_set_item(raw,0);
-        }
+    // ExitBattle returns Knock Off items before sorting out Trick. Collect
+    // all outstanding loans before equipping any, so crossed swaps work.
+    // Several items can be owed to one owner after theft and a second loan.
+    struct { uint16_t item; uint8_t owner; } loans[GUEST_ITEM_OWNER];
+    int count=0;
+    for (int holder=1;holder<=GUEST_ITEM_OWNER;holder++) {
+        PartyMon *raw=item_owner(b,holder);
+        if (!raw) continue;
+        bool guest=holder==GUEST_ITEM_OWNER;
+        int t=!guest && holder>PARTY_CAPACITY;
+        int slot=guest?BATTLE_GUEST_SLOT:(holder-1)%PARTY_CAPACITY;
+        recover_into(b,raw,b->knocked_off[t][slot],holder<=PARTY_CAPACITY);
+        b->knocked_off[t][slot]=0;
+        int owner=b->trick_owner[t][slot];
+        b->trick_owner[t][slot]=0;
+        if (!owner || owner==holder) continue;
+        loans[count].item=party_item(raw);
+        loans[count++].owner=owner;
+        party_set_item(raw,0);
     }
-    for (int i=0;i<2*PARTY_CAPACITY;i++) {
+    for (int i=0;i<count;i++) {
+        int owner=loans[i].owner;
+        recover_into(b,item_owner(b,owner),loans[i].item,owner<=PARTY_CAPACITY);
+    }
+    // Only then process each consumed item in order. The first return can
+    // equip an empty slot. Further returns go to the player's Bag or PC.
+    for (int i=0;i<GUEST_ITEM_OWNER;i++) {
         int code=b->recovery_owner[i];
         if (!code) continue;
-        int lender=code>>4;
-        if (lender) loans[lender-1]=b->recovery_id[i];
-        else {
-            int who=(code&15)-1;
-            PartyMon *p=party_at(side_party(b,who/PARTY_CAPACITY),who%PARTY_CAPACITY);
-            recover_into(b,p,b->recovery_id[i],who<PARTY_CAPACITY);
-        }
+        int owner=code>=16?code>>4:code;
+        if (owner!=GUEST_ITEM_OWNER)
+            recover_into(b,item_owner(b,owner),b->recovery_id[i],owner<=PARTY_CAPACITY);
         b->recovery_owner[i]=0;
-    }
-    for (int i=0;i<2*PARTY_CAPACITY;i++) if (loans[i]) {
-        PartyMon *p=party_at(side_party(b,i/PARTY_CAPACITY),i%PARTY_CAPACITY);
-        recover_into(b,p,loans[i],i<PARTY_CAPACITY);
     }
 }
 static int x_stat(int id) {
@@ -480,6 +511,8 @@ static bool usable(const Battle *b,int actor,int slot,int pp,int item) {
     const BagItem *data=bag_item(item);
     if (!b->bag || !data || !data->battle_menu || !bag_quantity(b->bag,item) ||
         data->pocket==BAG_BALLS) return false;
+    // PokeDollEffect checks wild vs trainer only. A battle-type trap
+    // blocks Run, Teleport and phazing, but does not block this item.
     if (item==BAG_POKE_DOLL) return !b->trainer;
     int which=x_stat(item);
     if (which>=0 || item==BAG_DIRE_HIT || item==BAG_GUARD_SPEC) {
@@ -491,21 +524,43 @@ static bool usable(const Battle *b,int actor,int slot,int pp,int item) {
     const PartyMon *raw=party_peek(b->party,slot);
     if (!raw || (raw->bytes[PM_FORM]&PARTY_EGG)) return false;
     int s=position(b,PLAYER,slot);
+    // BitterBerryEffect cures the active confusion flag directly, skipping
+    // the party medicine Embargo check. Held berries still check it in eat().
+    if (data->effect==BAG_FX_BITTER_BERRY) return volatile_cure(b,s,item);
     if (s>=0 && b->effect[s].embargo) return false;
     return volatile_cure(b,s,item) || bag_can_use(b->bag,item,raw,pp);
 }
-static void use_item(Battle *b,int s,int slot,int pp,int id) {
+static void use_item(Battle *b,int s,const BattleChoice *c) {
+    int id=c->item,slot=c->slot,pp=c->target,row=c->bag_row;
     if (!usable(b,s,slot,pp,id)) { failed(b,s); return; }
+    int which=x_stat(id);
+    bool direct=id==BAG_POKE_DOLL || which>=0 || id==BAG_DIRE_HIT || id==BAG_GUARD_SPEC;
+    int d=direct?-1:position(b,PLAYER,slot);
+    int before=d<0?0:b->mon[d].hp;
+    bool cured=volatile_cure(b,d,id);
+    PartyMon *raw=direct?NULL:party_at(b->party,slot);
+    int pocket=bag_item(id)->pocket;
+    int count=bag_count(b->bag,pocket);
+    if (direct || !bag_use_selected(b->bag,id,raw,pp,1,BD_LEVEL_CAP,row)) {
+        // IsItemUsedOnConfusedMon allows a full-status cure even when
+        // confusion is the only condition. That flag lives on the field.
+        if ((!direct && !cured) || !bag_remove_selected(b->bag,id,row,1)) { failed(b,s); return; }
+        if (!direct) care_item(raw,id);
+    }
+    // A spent stack closes the gap in its pocket. Follow the second
+    // selection even if the row that slides into its place has the same ID.
+    int other=partner(s);
+    BattleChoice *next=b->choice+other;
+    if ((b->ready&bit(other)) && !b->effect[other].acted && next->action==BATTLE_ITEM &&
+        next->bag_row>row && row>=0 && bag_count(b->bag,pocket)<count &&
+        bag_item(next->item)->pocket==pocket) next->bag_row--;
     if (id==BAG_POKE_DOLL) {
-        bag_remove(b->bag,id,1);
         b->result=BATTLE_FLED;
         b->step=DONE;
         emit(b,BE_FLED,s,0,0);
         return;
     }
-    int which=x_stat(id);
     if (which>=0 || id==BAG_DIRE_HIT || id==BAG_GUARD_SPEC) {
-        bag_remove(b->bag,id,1);
         item_note(b,s,id,"was used!");
         if (which>=0) {
             boost(b,s,which,2);
@@ -517,16 +572,6 @@ static void use_item(Battle *b,int s,int slot,int pp,int id) {
             emit(b,BE_STATUS,s,GOT_FOCUS,0);
         }
         return;
-    }
-    int d=position(b,PLAYER,slot);
-    int before=d<0?0:b->mon[d].hp;
-    bool cured=volatile_cure(b,d,id);
-    PartyMon *raw=party_at(b->party,slot);
-    if (!bag_use(b->bag,id,raw,pp)) {
-        // IsItemUsedOnConfusedMon allows a full-status cure even when
-        // confusion is the only condition. That flag lives on the field.
-        if (!cured || !bag_remove(b->bag,id,1)) { failed(b,s); return; }
-        care_item(raw,id);
     }
     if (d>=0) {
         bool major=b->mon[d].status!=0;
@@ -663,7 +708,7 @@ static int fling_power(int id) {
 }
 static bool can_fling(const Battle *b,int s) {
     int id=b->mon[s].item;
-    return !b->effect[s].embargo && fling_power(id) && !bound_item(b,s) &&
+    return !b->effect[s].embargo && !suspended(b,s) && fling_power(id) && !bound_item(b,s) &&
            !(berry(id) && nervous(b,s));
 }
 static void fling_effect(Battle *b,int s,int d) {

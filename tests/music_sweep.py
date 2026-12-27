@@ -1,6 +1,6 @@
-"""Check that each live SF64 program plays during the 4 MiB doubles test.
+"""Check that each live SF64 program plays during the 8 MiB doubles test.
 From the project root, build Features.z64 using tests/features.mk and run
-IW_DRAM=4 /usr/bin/python3 tests/music_sweep.py. No desktop synth required.
+IW_DRAM=8 /usr/bin/python3 tests/music_sweep.py. No desktop synth required.
 """
 import os
 import sys
@@ -10,7 +10,7 @@ from array import array
 import n64
 from record import save_picture
 sys.path.insert(0, "tools")
-from score_names import TRACKS
+from audio.score_names import ONE_SHOTS, TRACKS
 
 def read(frame):
     data,width,height,pitch=frame
@@ -46,14 +46,18 @@ def run():
     assert last==len(songs)-1
     data=raw.read_bytes()
     for k,samples in enumerate(songs):
-        assert len(samples)>=70,(k,len(samples))
-        # Skip the 1/3 second crossfade and queued AI buffers, then sample
-        # one second well inside the intended selection.
-        a=samples[41][0]
-        b=samples[70][0]
+        # The shortest medal cue ends at 1.13 s. Allow the 1/3 second
+        # crossfade and queued AI buffers to drain, then check its attack
+        # and sustain while it is still playing. Retain the later window
+        # for loops, and check clipping across both windows for one-shots.
+        assert len(samples)>70,(k,len(samples))
+        once=TRACKS[k] in ONE_SHOTS
+        a=samples[18 if once else 41][0]
+        b=samples[34 if once else 70][0]
+        assert b>a,(k,a,b)
         pcm=array("h",data[a:b])
         rms=mean(v*v for v in pcm)**.5
-        peak=max(map(abs,pcm))
+        peak=max(map(abs,array("h",data[a:samples[70][0]]))) if once else max(map(abs,pcm))
         assert rms>120 and peak<32767,(TRACKS[k],rms,peak)
         print("%02u %-20s rms %4u peak %5u free %3u KiB"%(k,TRACKS[k],rms,peak,min(s[3] for s in samples)))
     values=[s for song in songs for s in song]

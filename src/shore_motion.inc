@@ -3,7 +3,18 @@
 typedef struct {
     float x,y,z,yaw,pitch,distance;
 } ShoreShot;
+typedef struct {float x,z,lift,dir,step;bool face;} ShorePose;
+#include "southern_lens.inc"
 static bool shore_shot(const Game *g,ShoreShot *q) {
+    if(g->direction>=CUT_BRIDGE)return east_shot(g,q);
+    if((g->area==MANDARIN || g->area==ROUTE53) && g->dialog>=0 && g->subject) {
+        float x=g->guest_x,z=g->guest_z;
+        float dx=x-g->x,dz=z-g->z;
+        float f=fminf(.44f,2.f/(.01f+sqrtf(dx*dx+dz*dz)));
+        *q=(ShoreShot){x-f*dx,field_height(x,z)+1.08f,z-f*dz,
+                      .30f-.46f*ease(g->shot_time,0,2),.23f,6.7f};
+        return true;
+    }
     if(!g->direction)return false;
     float t=g->shot_time;
     if(field_district==DIST_JUNGLE && g->direction>=CUT_RIVAL) {
@@ -89,10 +100,24 @@ static bool shore_shot(const Game *g,ShoreShot *q) {
 
 // The source uses movement sequences between its lines of text. Advance
 // them in seconds, so waiting at a prompt never repeats a jump or shove.
-typedef struct {float x,z,lift,dir,step;bool face;} ShorePose;
 static void shore_pose(const Game *g,int index,ShorePose *p) {
-    if(!field_district || !g->direction || !shore_events)return;
+    if(!field_district || !shore_events)return;
     const ShoreEvent *e=shore_events+index;
+    if(g->direction==CUT_EAST && e->area==g->area && g->subject==e->index &&
+       spots[index].type==LOCAL) {
+        p->face=true;p->x=g->guest_x;p->z=g->guest_z;p->dir=g->guest_dir;
+        // The subject alone receives the walk blend. The motion clip
+        // advances with npc_phase, including while the weight is one.
+        p->step=g->npc_stride;
+        return;
+    }
+    if(g->direction>=CUT_BRIDGE) {east_pose(g,e,p);return;}
+    if((e->area==MANDARIN || e->area==ROUTE53) && e->area==g->area &&
+       g->subject==e->index && g->dialog>=0 && spots[index].type==LOCAL) {
+        p->face=true;p->x=g->guest_x;p->z=g->guest_z;p->dir=g->guest_dir;p->step=g->npc_stride;
+        return;
+    }
+    if(!g->direction)return;
     int id=e->index;
     float t=g->shot_time;
     if(e->area==JUNGLE && id>=6 && id<=10 && g->direction>=CUT_RIVAL) {

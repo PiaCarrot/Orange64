@@ -1,4 +1,4 @@
-"""Capture every stance on a 4 MiB console via the Features ROM."""
+"""Capture every stance on an 8 MiB console via the Features ROM."""
 from pathlib import Path
 import os
 import re

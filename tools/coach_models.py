@@ -9,16 +9,24 @@ import argparse
 from math import sin, cos, tau
 from struct import unpack
 
-from cast import Model, clamp, channels, color, light
-from coach_body import body, BONE, SKIN, cap, net_and_case
-from coach_wardrobe import KITS
-from coach_islanders import ISLANDERS
+from characters.cast import Model, clamp, channels, color, light
+from characters.coach_body import body, BONE, SKIN, cap, net_and_case
+from characters.coach_wardrobe import KITS
+from characters.swimmer_female import swimmer_female
+from characters.swimmer_male import swimmer_male
+from characters.coach_islanders import ISLANDERS
+from characters.coach_friends import FRIENDS, looker_keys
+from characters.coach_radio import RADIO_MODELS
+from characters.coach_namba import namba, namba_keys
+from characters.coach_quackenpoker import quackenpoker, clasped_keys, wide_professor
+from characters.coach_danny import danny, danny_keys
+from characters.coach_children import CHILDREN
 from coaches import check_mesh
-from mesh_io import mesh_batches
-from monster_codec import lz4
+from formats.mesh_io import mesh_batches
+from formats.monster_codec import lz4
 from rig import BASE
 
-from coach_parts import OUT, parts, put_face, page, lock, locks
+from characters.coach_parts import swim_eyes, OUT, parts, put_face, page, lock, locks
 
 
 def folded():
@@ -38,43 +46,11 @@ def folded():
     return p[8:16]
 
 
-def cissy_eyes(pages):
-    # Replace Ivy's sleepy eye mask with Cissy's stronger, sloping brows,
-    # narrow blue irises and raised upper lashes. Preserve the supplied
-    # ear, nose and lip texels, including the dialogue page.
-    def pixel(x,y,i):
-        old=unpack('>H',pages[i*4096+128*y+2*x:][:2])[0]
-        return color(*(((old>>p)&31)*255/31 for p in (11,6,1)))
-    def draw(x,y,i):
-        if not (5<=y<=18 and 8<=x<=55):
-            return pixel(x,y,i)
-        u=abs(x-31.5)
-        skin=pixel(31,7,i)
-        d=(u-12.1)/6.14
-        def sub(a,b):
-            if abs(a)<1.10 and abs(b-(8.4-1.13*a+.6*a*a))<.51:return 0x74302a
-            if i==1:
-                return 0x55242b if abs(a)<1.03 and abs(b-16+.67*a*a)<.68 else skin
-            lid=11.83-.9*a+1.8*a*a
-            if -.99<a<1.28 and abs(b-lid)<.74:return 0x361b25
-            if .88<a<1.23 and abs(b-lid+5*(a-.88))<.43:return 0x572329
-            if abs(a)>.96 or b>18-.33*a-1.48*a*a or b<lid:return skin
-            r=(a+.05)**2/.289+(b-14.4)**2/14.1
-            if r>1.25:return 0xfff9ee
-            if (a-.131)**2*42+(b-13.96)**2<.94:return 0xfffcf3
-            if r<.53:return 0x1d1d30
-            return 0x458596 if b>15.6 and r<1.02 else 0x273549
-        samples=[channels(sub(d+xoff/6.14,y+.5+yoff))
-                 for xoff in (-.33,0,.33) for yoff in (-.33,0,.33)]
-        return color(*(sum(a)/9 for a in zip(*samples)))
-    return b''.join(page(lambda x,y:draw(x,y,i)) for i in range(3))
-
-
 def cissy(m):
     # Her IslandWalker portrait has an off-centre part, a high ponytail,
     # a dark tank top, the pocket wrap and white shoes. Fit those to the
     # adult Beauty face from Ivy, keeping her upper and lower lid UVs.
-    pages=cissy_eyes(put_face(m,6,.954,.005,0xffefd9))
+    pages=swim_eyes(put_face(m,6,.954,.005,0xffefd9),leader=True)
     k=KITS[1]
     body(m,k,'Cissy')
     m.joint=5
@@ -192,85 +168,6 @@ def bug_girl(m):
     return pages+page(shirt)
 
 
-def goggles(m,female):
-    m.joint=5
-    h=1.752 if female else 1.575
-    d=.247 if female else .245
-    m.turn([(0,h-.031,-.034,.305,.298,0x0f2540),
-            (0,h+.032,-.034,.304,.302,0x264779)],10)
-    for s in (-1,1):
-        def lens(rx,ry,depth,rgb):
-            row=[]
-            for j in range(10):
-                a=tau*j/10
-                x=.114+rx*cos(a)
-                row.append(m.point((s*x,h+ry*sin(a),d+depth-.235*x),
-                                   light(rgb,.96+.16*sin(a))))
-            return row
-        outer=lens(.107,.081,.028,0x141b3b)
-        inner=lens(.084,.060,.044,0x252b4f)
-        glass=lens(.078,.054,.046,0x345797)
-        m.join(outer,inner)
-        m.join(inner,glass)
-        cap(m,glass)
-        m.patch([(s*.082,h+.032,d+.032),(s*.127,h+.044,d+.020),
-                 (s*.096,h+.008,d+.026),(s*.054,h+.004,d+.037)],0xb3edff)
-    m.patch([(-.035,h-.003,d+.031),(.035,h-.003,d+.031),
-             (.036,h+.028,d+.030),(-.036,h+.028,d+.030)],0x18244a)
-
-
-def swimmer(m,female):
-    k=KITS[39 if female else 38]
-    if female:
-        pages=put_face(m,10,.978,-.029,0xffefd9)
-        # Navy locks at the nape tuck under a fitted white lap cap.
-        m.joint=5
-        m.turn([(0,1.399,-.126,.155,.142,0x17263c),
-                (0,1.514,-.100,.238,.176,0x243953),
-                (0,1.658,-.052,.263,.231,0x26385b),
-                (0,1.801,-.052,.200,.182,0x233355)],9,True)
-        for s in (-1,1):
-            lock(m,(s*.170,1.750,.090),(s*.238,1.706,.083),
-                 (s*.246,1.654,-.012),(s*.209,1.516,.108),0x242c4b)
-        m.turn([(0,1.610,-.055,.270,.255,0x335699),
-                (0,1.680,-.045,.295,.277,0xdfebff),
-                (0,1.810,-.033,.285,.268,0xfffcf4),
-                (0,1.906,-.042,.199,.180,0xfffcff),
-                (0,1.957,-.052,.083,.085,0xfafdff)],11,True,tilt=.265)
-    else:
-        pages=put_face(m,'Blue',.972,-.004,0xb48773)
-        def tuck(x,y,z):
-            return x*.84,1.413+.799*(y-1.413),z*1.016
-        locks(m,'Blue',0x20354a,122,tuck)
-        m.joint=5
-        m.turn([(0,1.562,-.058,.259,.198,0x19283b),
-                (0,1.749,-.023,.264,.245,0x1e304a),
-                (0,1.861,-.047,.206,.220,0x213652),
-                (0,1.909,-.049,.080,.087,0x233859)],10,True)
-    body(m,k,'SwimmerF' if female else 'Swimmer')
-    goggles(m,female)
-    m.joint=1
-    m.turn([(0,.748,-.004,.224,.163,0x1b325f),
-            (0,.806,-.004,.222,.161,0x2768a3)],10)
-    def suit(x,y):
-        a=abs(x-31.5)
-        side=abs(a-16)
-        if not female:
-            value=SKIN[2]
-            if abs(y-(4+.25*a))<.65 and a<10:value=light(value,.85)
-            if y>26 and side>6:value=light(value,.91)
-            if y>28:return 0x254a85
-            return value
-        if y<6 and a<7-y*.6 or y<4 and a>25 or side<5-y*.39:
-            return SKIN[1]
-        if y<7 and a<8-y*.6 or side<1.5+abs(y-16)*.11:
-            return 0xf8feff
-        if abs(y-(21-.88*side))<1.2 and side<9:return 0x64dcdf
-        if y in (11,12,13) and abs(a-6)+abs(y-11)<2:return 0xfffce6
-        return 0x2167bb if side>5.5 else 0x1f4994
-    return pages+page(suit)
-
-
 def beauty(m):
     # The team's supplied Beauty face is preserved in the Ivy source.
     # Use its more relaxed eyelids, with long swept hair and a broad
@@ -321,8 +218,10 @@ def beauty(m):
         return 0x289076 if b<7 else teal
     return pages+page(dress)
 
-SPECIAL={**ISLANDERS,'Cissy':cissy, 'Beauty':beauty, 'BugGirl':bug_girl,
-         'Swimmer':lambda m:swimmer(m,False),'SwimmerF':lambda m:swimmer(m,True)}
+SPECIAL={**ISLANDERS,**FRIENDS,**RADIO_MODELS,**CHILDREN,'Namba':namba,'Cissy':cissy,'Danny':danny,
+         'Quackenpoker':quackenpoker,
+         'Beauty':beauty, 'BugGirl':bug_girl,
+         'Swimmer':swimmer_male, 'SwimmerF':swimmer_female}
 
 
 def make(name):
@@ -331,7 +230,25 @@ def make(name):
     # Preserve the original vertex cache order within each rigid part.
     m.faces[0].sort(key=lambda tri:tri[0][3] if tri[0][3]<32 and
                     len({v[3] for v in tri})==1 else 64)
-    mesh=bytes(m.compile())
+    if name=='Emily':
+        # The curls and bows share the same 32 KiB slot as the full body
+        # and compressed DMA workspace. Keep the face UVs and shoe straps.
+        from characters.coach_distance import sideline_mesh
+        fixed={p[:4] for tri in m.faces[1] for p in tri}
+        fixed.update(p[:4] for tri in m.faces[0] for p in tri if p[3] in (18,21) and p[1]>168 and p[2]>50)
+        mesh=sideline_mesh(dict(enumerate(m.faces)),goal=1140,fixed=fixed)
+    elif name=='Quackenpoker':
+        # Preserve the wire frames, split moustache and shirt panels.
+        from characters.coach_distance import sideline_mesh
+        fixed={p[:4] for tri in m.faces[1]+m.faces[2] for p in tri}
+        fixed.update(p[:4] for tri in m.faces[0] for p in tri
+                     if p[3]==5 and (p[2]>=.209*2048 or p[1]>=1.91*2048))
+        fixed.update(p[:4] for part in wide_professor().faces for tri in part for p in tri)
+        edges={round(y*2048) for y in (.478,.568,.767,.842,1.102,1.156)}
+        fixed.update(p[:4] for tri in m.faces[0] for p in tri if p[1] in edges)
+        mesh=sideline_mesh(dict(enumerate(m.faces)),goal=1120,fixed=fixed)
+    else:
+        mesh=bytes(m.compile())
     check_mesh(mesh)
     assert len(pages)==16384
     return mesh+bytes(-len(mesh)%16),pages
@@ -355,6 +272,18 @@ def main():
     pose=BASE/'src'/'cissy_pose.inc'
     if args.check:assert pose.read_bytes()==stance(),pose
     else:pose.write_bytes(stance())
+    looker=BASE/'src'/'looker_pose.inc'
+    if args.check:assert looker.read_bytes()==looker_keys(),looker
+    else:looker.write_bytes(looker_keys())
+    clasped=BASE/'src'/'namba_pose.inc'
+    if args.check:assert clasped.read_bytes()==namba_keys(),clasped
+    else:clasped.write_bytes(namba_keys())
+    safari=BASE/'src'/'quackenpoker_pose.inc'
+    if args.check:assert safari.read_bytes()==clasped_keys(),safari
+    else:safari.write_bytes(clasped_keys())
+    hips=BASE/'src'/'danny_pose.inc'
+    if args.check:assert hips.read_bytes()==danny_keys(),hips
+    else:hips.write_bytes(danny_keys())
     for name in SPECIAL:
         mesh,pages=make(name)
         n=len(lz4(mesh))

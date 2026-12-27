@@ -8,10 +8,21 @@ import argparse
 from math import floor, cos, sin
 from pathlib import Path
 from struct import pack
+import subprocess
+if __package__:
+    from .qa_temp import scratch, scratch_env
+    from .world.field_regions import REGIONS
+    from .menu_pages import decode, encode
+    from .map_editor.terrain import _palette
+else:
+    from qa_temp import scratch, scratch_env
+    from world.field_regions import REGIONS
+    from menu_pages import decode, encode
+    from map_editor.terrain import _palette
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'filesystem/chart.bin'
-REGIONS = (0, 4, 7, 8, 11, 12)
+INDOOR = (5, 8, 16, 18, 19)
 W, H = 160, 144
 SIZE = 16 + 32 + W*H//2
 # Open water, grid/ripples, shallows, surf, reef, bank, roads, sand,
@@ -24,8 +35,19 @@ CAVE = ('201f38 302948 354362 538c9c 85b7b6 714f60 e8c586 b99179 '
         'a18892 69566f 645473 4a3d5b 3f364f eddbb2 cc5e62 784965')
 
 
+FROST = ('102845 18375c 2884a3 55baca 9be7ea 617aa3 fff8df e6f4fc '
+         'd0ebf5 adcadf 6d99b5 245977 344866 f1fcff d84949 983d49')
+AMBER = ('281930 372038 543354 52649c 9a8fb4 78362d f9d589 a66d4a '
+         'cd8b63 b36e4a 7b4b42 54313d 3f2432 ffe39a f48a4b a54324')
+
+
 def ink(district):
-    scheme = CAVE if district == 5 else JUNGLE if district in (2, 4) else WARM
+    if district in (14, 18, 19):
+        scheme = FROST
+    elif district == 16:
+        scheme = AMBER
+    else:
+        scheme = CAVE if district in (5, 8) else JUNGLE if district in (2, 4, 13, 17) else WARM
     return [int(k, 16) for k in scheme.split()]
 
 
@@ -41,6 +63,18 @@ def sheet(path, district):
     ground = record[2:2+size].decode('ascii')
     cover = record[2+size:2+size*2].decode('ascii')
     block = record[2+size*2:]
+    if district == 18:
+        # Walk collision merges rock floor and ice. Read the original
+        # movement quadrants to distinguish slides, pits and ladders.
+        import re
+        data = (ROOT/'src/shore_data.inc').read_text(encoding='utf8')
+        table = re.search(r'blocks_navel_1f,(quadrants_\d+),', data)[1]
+        tiles = _palette(data, table)
+        lookup = [tiles.get(k, '\0'*4).encode('ascii') for k in range(256)]
+        special = bytes(lookup[b][(i//width & 2) + ((i%width & 2) >> 1)]
+                        for i, b in enumerate(block))
+        cover = ''.join(chr(s) if t != ' ' and s in b'IulS' else t
+                        for t, s in zip(cover, special))
     occupied = [i for i, t in enumerate(cover) if t != ' ']
     left, right = min(i % width for i in occupied), max(i % width for i in occupied)+1
     top, bottom = min(occupied)//width, max(occupied)//width+1
@@ -61,7 +95,7 @@ def sheet(path, district):
         # Don't chart a cuttable tree, NPC or item as a permanent object.
         if t in 'sbncmFTw':
             return ground[k]
-        if t == 'u':
+        if t == 'u' and district != 18:
             return 'r'
         return t
 
@@ -120,9 +154,20 @@ def sheet(path, district):
         a, b = at(x-1, z), at(x+1, z)
         c, d = at(x, z-1), at(x, z+1)
         grid = (x-8) % 16 == 0 or (z-8) % 16 == 0
-        if t == ' ' and district == 5:
+        if t == ' ' and district in INDOOR:
             return int(grid)
-        if district == 5:
+        if district in INDOOR:
+            if district == 18:
+                if t == 'I':
+                    return 4 if c in 'Iu' else 3
+                if t == 'u':
+                    return 0
+                if t in 'lS':
+                    return 14
+            if t == 'C':
+                return 3
+            if district == 16 and t in '~o':
+                return 3 if a in '~o' and b in '~o' else 4
             if t == '#':
                 return 11 if d == '#' else 5
             if t == 'r':
@@ -149,10 +194,10 @@ def sheet(path, district):
             return 4 if d in '~ ' else 3
         if t == 'o':
             return 1 if d == 'o' else 12
-        if t in 'rv>#':
-            if c not in '#vr>':
+        if t in 'rv<>#':
+            if c not in '#vr<>':
                 return 7
-            return 12 if d not in '#vr>' else 5
+            return 12 if d not in '#vr<>' else 5
         if t in '=|':
             return 6 if t != '|' or z % 3 else 5
         if t == ':':
@@ -182,7 +227,7 @@ def sheet(path, district):
 
     indices = [[tint(x, z) for x in range(W)] for z in range(H)]
     # Short pairs of wavelets in open water, avoiding grid intersections.
-    if district != 5:
+    if district not in INDOOR:
         for z in range(7, H-4, 11):
             for x in range(5+(z*11 % 23), W-6, 29):
                 if all(depth[z][x+i] > 20 for i in range(-2, 6)):
@@ -195,17 +240,36 @@ def sheet(path, district):
 
 
 def build(directory):
-    return b''.join(sheet(directory/f'd{k}.dat', j) for j, k in enumerate(REGIONS))
+    pages = b''.join(sheet(directory/f'd{k}.dat', j) for j, k in enumerate(REGIONS))
+    return encode(pages, SIZE)
 
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--survey', type=Path, default=ROOT/'build/survey')
+    source = p.add_mutually_exclusive_group()
+    source.add_argument('--survey', type=Path, default=ROOT/'build/survey')
+    source.add_argument('--field', type=Path, help='run this host field surveyor in a temporary directory')
     p.add_argument('--check', action='store_true')
     a = p.parse_args()
-    bank = build(a.survey)
+    if a.field:
+        with scratch('sea-chart-') as tmp:
+            directory = Path(tmp)
+            env = scratch_env(tmp)
+            for area in REGIONS:
+                dest = directory / f'd{area}.dat'
+                subprocess.run([a.field.resolve(), dest, str(area)], env=env, check=True)
+                if dest.stat().st_size != 2+3*228*216 or dest.read_bytes()[:2] != bytes([228,216]):
+                    raise ValueError(f'Incomplete field survey for area {area}')
+            bank = build(directory)
+    else:
+        bank = build(a.survey)
     if a.check:
-        assert TARGET.read_bytes() == bank, TARGET
+        if TARGET.read_bytes() != bank:
+            current = decode(TARGET.read_bytes(), len(REGIONS), SIZE)
+            expected = decode(bank, len(REGIONS), SIZE)
+            stale = [j for j in range(len(REGIONS))
+                     if current[j*SIZE:(j+1)*SIZE] != expected[j*SIZE:(j+1)*SIZE]]
+            raise SystemExit(f'Rebuild {TARGET} with make chart. Changed districts {stale}')
     else:
         TARGET.write_bytes(bank)
-    print(f'{len(REGIONS)} Sea Map sheets, {len(bank)} bytes, {SIZE} per sheet')
+    print(f'{len(REGIONS)} Sea Map sheets, {len(bank)} bytes, {SIZE} decoded per sheet')

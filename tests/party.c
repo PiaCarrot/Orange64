@@ -118,7 +118,37 @@ static void play(void) {
     assert(!party_generate(&m,0,3,7) && !party_generate(&m,BD_PIDGEY,0,7));
 }
 
+static void caught_data(void) {
+    PartyMon mon;
+    assert(party_generate(&mon,BD_MEOWTH_GALAR,18,17));
+    party_owner(&mon,"AliciaX",402,true,2,19);
+    mon.ot[7]=0x80; // imported padding is not an eighth trainer character
+    mon.bytes[PM_CAUGHT_BALL]=0xc0|((BAG_GREAT_BALL+1)&63);
+    party_set_item(&mon,BAG_ORAN_BERRY);
+    mon.bytes[PM_LEVEL]=46;
+    PartyMon before=mon;
+    PartyOrigin o=party_origin(&mon);
+    assert(!strcmp(o.name,"AliciaX") && o.trainer==402);
+    assert(o.female && o.gender_known && !o.hatched);
+    assert(o.location==19 && o.level==18 && o.ball==BAG_GREAT_BALL);
+    assert(!memcmp(&before,&mon,sizeof(mon)));
+    mon.bytes[PM_CAUGHT_LEVEL]=1;
+    o=party_origin(&mon);
+    assert(o.hatched && !o.female && o.gender_known && o.level==5);
+    mon.bytes[PM_CAUGHT_BALL]=0x40;
+    mon.bytes[PM_CAUGHT_LEVEL]=0;
+    o=party_origin(&mon);
+    assert(!o.ball && !o.level && !o.gender_known && !o.hatched);
+    assert(party_ball(&mon)==BD_POKE_BALL);
+    mon.bytes[PM_CAUGHT_BALL]=0xff;
+    mon.bytes[PM_CAUGHT_LEVEL]=0x7f;
+    assert(!party_origin(&mon).ball && !party_origin(&mon).gender_known);
+    mon.bytes[PM_FORM]|=PARTY_EGG;
+    assert(!party_origin(&mon).name[0] && !party_origin(NULL).location);
+}
+
 int main(void) {
+    caught_data();
     for(int boosts=0;boosts<=3;boosts++) {
         assert(party_boosted_pp(40,boosts)==40+7*boosts);
         assert(party_boosted_pp(35,boosts)==35+7*boosts);

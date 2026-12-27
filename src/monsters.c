@@ -3,6 +3,10 @@
 #include "battle_data.h"
 #include "light.h"
 #include "pose_stream.h"
+#include "pose_dma.h"
+#include "mesh_batch.h"
+#include "party.h"
+#include "jump_paint.h"
 #include <malloc.h>
 #include <math.h>
 #include <string.h>
@@ -60,9 +64,9 @@ void monster_icon(uint16_t *fb,uint16_t species,bool shiny,int x,int y,int scale
 // Each terrain loan holds two actors. The compressed animation stream
 // stays in ROM. Two neighboring keys per slot feed Tiny3D skinning.
 // This also lets the shiny color set share every vertex and animation.
-enum { SIDES=4, SLOT_BYTES=37152, MAX_JOINTS=90, PREFIX_BYTES=2560, UNTEXTURED=65535,
+enum { SIDES=4, SLOT_BYTES=STAGE_MODEL_BYTES,
        ONE=8192, POSE_ONE=4096, ACTION_FRAMES=123, EXTENDED_FRAMES=150,
-       RETURN_FRAMES=163, VERTEX_TAG=160 };
+       RETURN_FRAMES=163 };
 // Start of each 30 Hz motion in the optional pose stream. See COUNTS in
 // tools/stadium_models.py. The idle loop precedes these and is variable.
 static const uint8_t action_start[]={0,0,27,60,81,ACTION_FRAMES,EXTENDED_FRAMES,RETURN_FRAMES};
@@ -97,18 +101,6 @@ static inline Schedule *schedule(Model *m) {
     return (Schedule *)&m->material[m->materials];
 }
 typedef struct {
-    int16_t x,y,z;
-    uint16_t bone;
-    int8_t nx,ny,nz,pad;
-    int16_t u,v;
-} Vertex;
-typedef struct {
-    uint16_t vertices;  // Physical vertices including padding after conversion.
-    union { uint16_t paired, live; }; // ROM paired count, then live RSP count.
-    uint16_t material, indices;
-    Vertex v[];
-} Batch;
-typedef struct {
     uint8_t joint, center;
     int16_t offset[3];
 } AttackPoint;
@@ -126,7 +118,8 @@ typedef struct {
     Batch *prefix;
     const AttackPoint *point;
     float launch[3];
-    bool posed;
+    bool posed,swimming;
+    float pull;
     pi_addr_t motion, pages, expressions, end;
     uint16_t last,previous; // one-based pose keys, zero if no previous action
     MotionCache *stream;
@@ -135,7 +128,7 @@ typedef struct {
     uint16_t species;
     RigStorage storage;
     bool shiny,has_run,returning;
-    uint8_t action,color;
+    uint8_t action,color,markings;
     bool daylight,attempted;
     uint16_t charge;
     rspq_block_t *block;
@@ -165,10 +158,6 @@ static inline int action_size(const Model *model) {
     return (model->bones*12+8+15)&~15;
 }
 
-static inline int16_t *strip(const Batch *b) { return (int16_t*)&b->v[b->vertices]; }
-static inline Batch *next_batch(const Batch *b) {
-    return (Batch*)(((uintptr_t)(strip(b)+b->indices)+7)&~(uintptr_t)7);
-}
 static inline void *at(Model *model, uint32_t offset) {
     return (uint8_t*)model+offset;
 }
@@ -176,87 +165,6 @@ static inline void *at(Model *model, uint32_t offset) {
 static inline bool in_texture_bank(const Entry *e, uint32_t page, uint32_t bytes) {
     return !(page&15) && bytes<=e->texture_bytes &&
            page-e->geometry_bytes<=e->texture_bytes-bytes;
-}
-
-// The bank stores the exact paired Tiny3D layout plus the odd vertices.
-// Validate the joint runs and the original strip bounds before converting
-// each strip to this build of Tiny3D's microcode addresses.
-static bool valid_batch(const Batch *b,const Model *m) {
-    if ((b->paired&1) || b->paired>b->vertices) return false;
-    for (int i=0;i<b->paired;) {
-        const T3DVertPacked *v=(const T3DVertPacked *)&b->v[i];
-        unsigned joint=(v->rgbaA&255u)-VERTEX_TAG;
-        unsigned n=(v->rgbaB&255u)-VERTEX_TAG;
-        if (joint>=m->bones || !n || (n&1) || i+n>b->paired) return false;
-        i+=n;
-    }
-    bool tail[MAX_JOINTS]={false};
-    for (int i=b->paired;i<b->vertices;i++) {
-        unsigned joint=b->v[i].pad;
-        if (joint>=m->bones || tail[joint]) return false;
-        tail[joint]=true;
-    }
-    for (int i=0;i<b->indices;i++)
-        if ((strip(b)[i]&32767)>=b->vertices) return false;
-    return true;
-}
-
-// Original vertices are paired by joint, with one leftover for each
-// odd-length run. Tiny3D reads complete pairs. Pad those runs at load
-// time and have the following load overwrite the unused DMEM entry.
-// Triangle order, UV seams and the number of active vertices stay fixed.
-static T3DVertPacked odd_pair(const Vertex *v) {
-    return (T3DVertPacked){.posA={v->x,v->y,v->z},.normA=v->bone,
-                           .rgbaA=0xffffffff,.stA={v->u,v->v}};
-}
-
-static void pack_batch(Batch *dst,const Batch *src) {
-    // src and dst can overlap. Finish reading the input before committing
-    // the output, including the remapped strip restarts.
-    T3DVertPacked pairs[54];
-    uint8_t map[54],odd[MAX_JOINTS]={0};
-    uint16_t indices[288];
-    int paired=src->paired,real=src->vertices;
-    int group=src->material,nidx=src->indices;
-    for(int i=paired;i<real;i++)odd[(unsigned)src->v[i].pad]=i+1;
-    int count=0,used=0;
-    for(int i=0;i<paired;) {
-        const T3DVertPacked *p=(const T3DVertPacked *)&src->v[i];
-        int joint=(p->rgbaA&255)-VERTEX_TAG;
-        int n=(p->rgbaB&255)-VERTEX_TAG;
-        int first=used;
-        memcpy(&pairs[used],p,n*16);
-        for(int k=0;k<n;k++)map[i+k]=count++;
-        i+=n;used+=n/2;
-        if(odd[joint]) {
-            unsigned tail=odd[joint]-1;
-            odd[joint]=0;
-            map[tail]=count++;
-            pairs[used++]=odd_pair(&src->v[tail]);
-            pairs[first].rgbaB++;
-        }
-    }
-    for(int i=paired;i<real;i++) {
-        unsigned joint=src->v[i].pad;
-        if(!odd[joint])continue;
-        map[i]=count++;
-        pairs[used]=odd_pair(&src->v[i]);
-        pairs[used].rgbaA=0xffffff00|((unsigned)VERTEX_TAG+joint);
-        pairs[used++].rgbaB=VERTEX_TAG+1;
-    }
-    assert(count==real && used*2==2*real-paired);
-    for(int i=0;i<nidx;i++) {
-        unsigned old=(uint16_t)strip(src)[i];
-        indices[i]=(old&0x8000)|map[old&32767];
-    }
-    dst->vertices=used*2;
-    dst->live=real;
-    dst->indices=nidx;
-    dst->material=group;
-    memcpy(dst->v,pairs,used*sizeof(*pairs));
-    memcpy(strip(dst),indices,nidx*2);
-    t3d_indexbuffer_convert(strip(dst),nidx);
-    data_cache_hit_writeback(dst,(uintptr_t)next_batch(dst)-(uintptr_t)dst);
 }
 
 #include "lapras_face.inc"
@@ -277,40 +185,8 @@ static bool prepare(Model *model, const Entry *entry, Batch *prefix,bool young) 
         if (size>4096 || !in_texture_bank(entry,m.page,size) ||
             (m.closed && !in_texture_bank(entry,m.closed,size))) return false;
     }
-    unsigned total=0,extra=0;
-    Batch *start=at(model,model->geometry);
-    for(Batch *b=start;b->vertices;b=next_batch(b)) {
-        if(b->vertices>54 || !b->indices || b->indices>288 ||
-           (b->material!=UNTEXTURED && b->material>=model->materials) ||
-           (uintptr_t)next_batch(b)+8>(uintptr_t)model+entry->geometry_bytes ||
-           !valid_batch(b,model))return false;
-        total+=(b->vertices+1)&~1;
-        extra+=(b->vertices-b->paired)*16;
-    }
-    if(total!=model->vertices)return false;
-    // Grow the batches in place. Store the first few whole batches in
-    // the space previously used to restage single vertices every frame.
-    // As soon as they cover the growth of the entire mesh, every remaining
-    // output ends inside already-read input.
-    Batch *head=prefix,*src=start,*dst=start;
-    while(src->vertices) {
-        Batch *next=next_batch(src);
-        if(young)partner_face(src);
-        if((uintptr_t)head-(uintptr_t)prefix<extra) {
-            size_t bytes=(uintptr_t)next-(uintptr_t)src+(src->vertices-src->paired)*16;
-            if((uintptr_t)head+bytes+8>(uintptr_t)prefix+PREFIX_BYTES)return false;
-            pack_batch(head,src);
-            head=next_batch(head);
-        } else {
-            pack_batch(dst,src);
-            dst=next_batch(dst);
-            assert((uintptr_t)dst<=(uintptr_t)next);
-        }
-        src=next;
-    }
-    memset(head,0,sizeof(Batch));
-    memset(dst,0,sizeof(Batch));
-    return true;
+    return mesh_prepare(at(model,model->geometry),entry->geometry_bytes-model->geometry,
+                        model->vertices,model->bones,model->materials,prefix,young?partner_face:NULL);
 }
 
 static void release(Actor *actor) {
@@ -334,45 +210,7 @@ static Model *reserve(int side,RigStorage storage,unsigned bytes,unsigned field_
     return slot?(Model *)(slot+skip):NULL;
 }
 
-// libdragon's block decoder is also used by the SDK's asset loader.
-// It can copy eight bytes past its output. Mesh blocks have that margin
-// inside their texture allocation. Each page stores its final eight bytes
-// literally, so a face change never writes to a neighboring image.
-extern int decompress_lz4_full_inplace(const uint8_t *,size_t,uint8_t *,size_t);
-static __attribute__((noinline)) bool load_page(uint16_t *pixels,pi_addr_t source,pi_addr_t limit,
-                                                unsigned size,unsigned mode) {
-    unsigned length=mode?(mode&0x3fff):size;
-    unsigned bytes=(length+15u)&~15u;
-    if (source>limit || bytes>limit-source || !length) return false;
-    if (!mode) {
-        read_rom(pixels,source,size);
-        return true;
-    }
-    uint16_t workspace[1088] __attribute__((aligned(16)));
-    if (bytes>sizeof(workspace)) return false;
-    read_rom(workspace,source,bytes);
-    if (mode&0x4000) {
-        const uint8_t *block=(uint8_t *)workspace;
-        if (length<=8 || bytes>=size ||
-            decompress_lz4_full_inplace(block,length-8,(uint8_t*)pixels,size-8)!=(int)size-8) return false;
-        memcpy((uint8_t*)pixels+size-8,block+length-8,8);
-    } else {
-        unsigned packed=mode&32768?size/4:size/2;
-        if (length!=bytes || length<=packed) return false;
-        uint8_t *indices=(uint8_t*)workspace+length-packed;
-        if (mode&32768) {
-            for (unsigned k=0;k<packed;k++) {
-                unsigned idx=indices[k];
-                pixels[2*k]=workspace[idx>>4];
-                pixels[2*k+1]=workspace[idx&15];
-            }
-        } else {
-            for (unsigned k=0;k<packed;k++) pixels[k]=workspace[indices[k]];
-        }
-    }
-    data_cache_hit_writeback(pixels,size);
-    return true;
-}
+#include "texture_page.h"
 
 static bool read_pages(Model *m,const Entry *e,pi_addr_t base,unsigned color,unsigned bytes,
                        uint16_t modes[3],bool predicted) {
@@ -408,13 +246,31 @@ static bool read_pages(Model *m,const Entry *e,pi_addr_t base,unsigned color,uns
     return true;
 }
 
+// This pass runs once per loaded page. A face replacement uses precisely
+// the same function, so blinking never flashes the original color.
+static void apply_markings(Actor *actor,const Material *mat,uint32_t address) {
+    if(!actor->markings)return;
+    int index=(int)(mat-actor->model->material);
+    uint16_t *pixels=at(actor->model,address);
+    unsigned pattern=actor->markings&PARTY_FORM_MASK;
+    // Skip fins and other unaffected pages once, outside the pixel loop.
+    // A Pinkan tint still applies to the whole model.
+    if(pattern && !(actor->markings&PARTY_PINK) && !jump_patch(index))return;
+    if(pattern)jump_paint(pixels,index,mat->width,mat->height,pattern,actor->shiny);
+    if(actor->markings&PARTY_PINK)
+        for(int k=0;k<mat->width*mat->height;k++)pixels[k]=pinkan_texel(pixels[k],actor->shiny);
+    data_cache_hit_writeback(pixels,mat->width*mat->height*2);
+}
+
 static void coin_tint(Actor *actor);
 
-static bool load_model(int side,uint16_t species,bool shiny,RigStorage storage) {
+static bool load_model(int side,uint16_t species,bool shiny,RigStorage storage,uint8_t form) {
     bool staged=storage==BATTLE_RIG;
     if ((unsigned)side>=SIDES || !species || (species>552 && (species<560 || species>=576))) return false;
     Actor *actor=&active[side];
-    if (actor->model && actor->species==species && actor->shiny==shiny && actor->storage==storage) return true;
+    uint8_t markings=form&(PARTY_PINK|(species==BD_MAGIKARP?PARTY_FORM_MASK:0));
+    if (actor->model && actor->species==species && actor->shiny==shiny &&
+        actor->storage==storage && actor->markings==markings) return true;
     // IW 254 is Wingull. Use the supplied flight rig only on the field.
     pi_addr_t base=0;
     unsigned size=0,n=0,color=0;
@@ -435,13 +291,17 @@ static bool load_model(int side,uint16_t species,bool shiny,RigStorage storage) 
         base=dfs_rom_addr(name);
         if (!base || size<sizeof(index)) return false;
         read_rom(&index,base,sizeof(index));
-        if (memcmp(index.magic,"IWM1",4) || (index.version!=4 && index.version!=5) || index.count>255 ||
+        if (memcmp(index.magic,"IWM1",4) || (index.version<4 || index.version>8) || index.count>0xfff ||
             index.lookup!=16u*(index.count+1) || species>=index.species ||
             (index.species&7) || index.lookup+2u*index.species>size) return false;
         uint8_t row[16] __attribute__((aligned(16)));
         read_rom(row,base+index.lookup+(species&~7u)*2,16);
         n=row[2*(species&7)];
         color=row[2*(species&7)+1];
+        // The palette only needs four bits. Slots 256+ use the spare high
+        // nibble, preserving the original two-byte aliases and aligned read.
+        n|=(color&0xf0)<<4;
+        color&=15;
         if (n) {from_pbr=bank==1;from_mega=bank==-1;from_forms=bank==-2;break;}
     }
     if (!n || n>index.count) return false;
@@ -462,7 +322,7 @@ static bool load_model(int side,uint16_t species,bool shiny,RigStorage storage) 
     if (!m) return false;
     base+=e.start;
     unsigned bytes=end-e.start;
-    Actor next={.model=m,.storage=storage,.species=species,.shiny=shiny,.end=base+bytes,.color=color};
+    Actor next={.model=m,.storage=storage,.species=species,.shiny=shiny,.end=base+bytes,.color=color,.markings=markings};
     read_rom(m,base,sizeof(Model));
     unsigned packed=m->fire>>16;
     m->fire&=0xffff;
@@ -488,9 +348,14 @@ static bool load_model(int side,uint16_t species,bool shiny,RigStorage storage) 
         next.prefix=(Batch *)(stage+STAGE_RING_BYTES-(side+1)*PREFIX_BYTES);
     } else next.prefix=at(m,allocation+sizeof(MotionCache));
     bool young=species==BD_LAPRAS_PARTNER && e.species==BD_LAPRAS && m->bones==24 && m->materials==15;
-    if (!prepare(m,&e,next.prefix,young) || !read_pages(m,&e,base,color,bytes,next.source_mode,index.version==5)) goto failed;
+    if (!prepare(m,&e,next.prefix,young) || !read_pages(m,&e,base,color,bytes,next.source_mode,index.version>=5)) goto failed;
     if(young && m->material[10].width==32 && m->material[10].height==32)
         partner_eyes(at(m,m->material[10].page));
+    if(markings)for(int i=0;i<m->materials;i++) {
+        Material *mat=m->material+i;
+        apply_markings(&next,mat,mat->page);
+        if(mat->closed)apply_markings(&next,mat,mat->closed);
+    }
     const AttackPoint *points=from_forms?forms_points:from_pbr?pbr_points:from_mega?mega_points:monsters_points;
     unsigned slots=from_forms?sizeof(forms_points):from_pbr?sizeof(pbr_points):from_mega?sizeof(mega_points):sizeof(monsters_points);
     if (slots!=index.count*sizeof(*points) || points[n-1].joint>=m->bones)goto failed;
@@ -498,7 +363,7 @@ static bool load_model(int side,uint16_t species,bool shiny,RigStorage storage) 
     Schedule *timing=schedule(m);
     next.motion=base+timing->motion;
     next.pages=base;
-    if(index.version==5) {
+    if(index.version>=5) {
         if(staged) {
             unsigned start=STAGE_RING_BYTES+side*sizeof(MotionCache);
             uint8_t *mem=overworld_borrow(2,start+sizeof(MotionCache));
@@ -506,7 +371,7 @@ static bool load_model(int side,uint16_t species,bool shiny,RigStorage storage) 
             next.stream=(MotionCache *)(mem+start);
         } else next.stream=(MotionCache *)at(m,allocation);
         unsigned used=motion_open(next.stream,next.motion,bytes-timing->motion,
-                                  timing->poses,m->bones,read_rom);
+                                  timing->poses,m->bones,index.version>=7,read_motion);
         if(!used)goto failed;
         next.expressions=next.motion+used;
     } else next.expressions=base+timing->expressions;
@@ -520,24 +385,36 @@ failed:
 }
 
 bool monster_load(int side,uint16_t species,bool shiny) {
-    return load_model(side,species,shiny,BATTLE_RIG);
+    return load_model(side,species,shiny,BATTLE_RIG,0);
 }
 #include "pbr_gender.inc"
-bool monster_load_gender(int side,uint16_t species,bool shiny,bool female) {
+static bool load_form(int side,uint16_t species,bool shiny,uint8_t form,RigStorage where) {
     // 560..575 are model-bank indices only. Never write a display
     // variant back into a PartyMon or use it for the icon or cry.
-    if(female && species>=272 && species<=337) {
+    if((form&PARTY_FEMALE) && species>=272 && species<=337) {
         for(unsigned i=0;i<sizeof(female_models)/sizeof(*female_models);i++)
-            if(species==female_models[i] && load_model(side,560+i,shiny,BATTLE_RIG))return true;
+            if(species==female_models[i] && load_model(side,560+i,shiny,where,form))return true;
     }
-    return monster_load(side,species,shiny);
+    return load_model(side,species,shiny,where,form);
+}
+bool monster_load_form(int side,uint16_t species,bool shiny,uint8_t form) {
+    return load_form(side,species,shiny,form,BATTLE_RIG);
+}
+bool monster_load_helper(int side,uint16_t species,bool shiny,uint8_t form) {
+    return load_form(side,species,shiny,form,FIELD_RIG);
+}
+bool monster_load_gender(int side,uint16_t species,bool shiny,bool female) {
+    return monster_load_form(side,species,shiny,female?PARTY_FEMALE:0);
+}
+bool monster_load_ride(uint16_t species,bool shiny,uint8_t form) {
+    return load_model(2,species,shiny,FIELD_RIG,form);
 }
 bool monster_load_field(int side,uint16_t species,bool shiny) {
-    return load_model(side,species,shiny,FIELD_RIG);
+    return load_model(side,species,shiny,FIELD_RIG,0);
 }
 bool monster_load_school(uint16_t species) {
     if(species!=BD_LUVDISC && species!=BD_FINNEON)return false;
-    return load_model(1,species,false,REEF_RIG);
+    return load_model(1,species,false,REEF_RIG,0);
 }
 void monsters_keep_field(unsigned mask) {
     for(int i=0;i<SIDES;i++)if(active[i].model && active[i].storage!=BATTLE_RIG && !(mask&(1u<<i)))
@@ -606,7 +483,12 @@ void monsters_begin(T3DVertPacked *vertices, int capacity) {
     _Static_assert(RING_LIMIT>=MAX_JOINTS*4+20,"Largest model must fit");
     available=capacity<RING_LIMIT?capacity:RING_LIMIT;
     tail_curl=bow=call=spread=0;
-    for(int i=0;i<SIDES;i++)active[i].posed=false;
+    for(int i=0;i<SIDES;i++)active[i].posed=active[i].swimming=false;
+}
+void monster_swim(unsigned side,float pull) {
+    if(side>=SIDES)return;
+    active[side].swimming=true;
+    active[side].pull=pull;
 }
 bool monster_launch_point(unsigned side,float xyz[3]) {
     if(side>=SIDES || !active[side].posed)return false;
@@ -662,7 +544,7 @@ static bool read_pose(PoseSpace *space,Actor *actor,unsigned id,int blend) {
         if(blend && id==actor->previous && stream->previous==(int)id-1)
             frame=stream->outgoing;
         else {
-            frame=motion_seek(stream,id-1,space->bytes,read_rom);
+            frame=motion_seek(stream,id-1,space->bytes,read_motion);
             if(!frame)return false;
             if(blend && id==actor->previous)motion_keep(stream,id-1);
         }
@@ -776,6 +658,37 @@ static void reveal_pose(const Hinge *h) {
 
 #include "flight_pose.inc"
 
+// The compact Stadium rig has separate shoulders, cannon covers, neck,
+// tail and hind legs. Roll the shell forward about its centre of buoyancy,
+// then set the head and paddles in that new frame. Never edit the battle
+// clip itself. The blend reverses as the winner reaches the sand.
+static void blastoise_swim(float seconds,float blend) {
+    float t=seconds*6.74f,beat=sinf(t),kick=cosf(t);
+    float pitch=blend*(1.22f+.024f*beat);
+    flight_turn(0,23,0,pitch);
+    int dy=(int)(.15f*(1-cosf(pitch))*POSE_ONE);
+    int dz=(int)(-.15f*sinf(pitch)*POSE_ONE);
+    for(int i=0;i<23;i++) {
+        keys[i][1][3]+=dy;
+        keys[i][2][3]+=dz;
+    }
+    flight_turn(9,2,0,-pitch-.13f*blend);
+    for(int i=9;i<=10;i++) {
+        keys[i][1][3]+=(int)(.072f*blend*POSE_ONE);
+        keys[i][2][3]+=(int)(.041f*blend*POSE_ONE);
+    }
+    for(int i=0;i<2;i++) {
+        float side=i?1.f:-1.f;
+        int shoulder=1+i*3,barrel=11+i*3,leg=17+i*3;
+        flight_turn(barrel,3,0,-pitch+.22f*blend);
+        flight_turn(shoulder,3,2,side*blend*(1.04f+.26f*kick));
+        flight_turn(shoulder,3,1,side*blend*(.25f+.87f*beat));
+        flight_turn(leg,3,0,blend*(-.47f+.34f*side*kick));
+        flight_turn(leg,3,1,blend*side*(-.31f+.11f*beat));
+    }
+    flight_turn(7,2,1,.23f*beat*blend);
+}
+
 static bool pose(PoseSpace *space, T3DMat4FP *mats, float tail[3], Actor *actor, float x, float y, float z,
                  float yaw, float height, float seconds,const float offset[3]) {
     Model *m=actor->model;
@@ -806,6 +719,11 @@ static bool pose(PoseSpace *space, T3DMat4FP *mats, float tail[3], Actor *actor,
         ticks=frame;
     }
     const FlightRig *fly=flight_rig(actor);
+    bool swimmer=actor->swimming && actor->species==BD_MAGIKARP && !action &&
+        m->bones==36 && m->frames>30;
+    bool turtle=ride_axis.on && actor->swimming && actor->species==BD_BLASTOISE && !action && m->bones==23;
+    if(turtle)ticks=0;
+    if(swimmer)ticks=30;
     if(fly)ticks=fly->first+((int)(seconds*30.f+.5f)%fly->frames);
     unsigned step=schedule(m)->steps[(int)ticks];
     actor->last=1+(step>>7);
@@ -816,7 +734,20 @@ static bool pose(PoseSpace *space, T3DMat4FP *mats, float tail[3], Actor *actor,
     }
     if (action && frame<3 && actor->previous &&
         !read_pose(space,actor,actor->previous,(3-frame)*32))return false;
-    if(fly)flight_pose(fly,height,seconds);
+    if(swimmer)jump_swim(seconds,actor->pull);
+    else if(turtle)blastoise_swim(seconds,actor->pull);
+    else if(fly)flight_pose(fly,height,seconds);
+    else if(ride_axis.on && actor->swimming && actor==active+2 && !action) {
+        // Keep the muzzle out of the wake and the curled tail clear of
+        // the rider. The Galarian rig uses model-space pivots.
+        if(actor->species==BD_SLOWPOKE && m->bones==28) {
+            flight_turn(1,8,0,-.68f+.060f*sinf(seconds*2.43f));
+            flight_turn(23,5,0,-.084f);
+        } else if(actor->species==BD_SLOWPOKE_GALAR && m->bones==18) {
+            static const Hinge neck={3,4,{0,2300,1610}};
+            hinge(&neck,0,-.26f+.024f*sinf(seconds*3.71f));
+        }
+    }
     if(call>0 || bow>0 || spread>0) {
         if(actor->species==BD_CHARIZARD_MEGA_X && m->bones==24)reveal_pose(call_502);
         if(actor->species==BD_CHARIZARD_MEGA_Y && m->bones==18)reveal_pose(call_503);
@@ -845,7 +776,7 @@ static bool pose(PoseSpace *space, T3DMat4FP *mats, float tail[3], Actor *actor,
     // original float rounding and the final truncation.
     float scale=k*65536.f;
     float translation=k*ONE;
-    bool riding=ride_axis.on && actor==active+2;
+    bool riding=ride_axis.on && (actor==active+2 || turtle);
     if(riding && actor->species==BD_GHOLDENGO && m->bones==COIN_JOINTS)coin_stance(seconds);
     float seat=riding?ride_axis.height*SCALE/translation:0;
     float forward=riding?ride_axis.forward*SCALE/translation:0;
@@ -1021,6 +952,7 @@ static uint32_t expression(Actor *actor,const Material *mat,bool blink) {
         if(!page && actor->species==BD_LAPRAS_PARTNER &&
            actor->model->materials==15 && mat==actor->model->material+10 && size==2048)
             partner_eyes(at(actor->model,mat->page));
+        apply_markings(actor,mat,mat->page);
         actor->face[channel]=page;
     }
     return mat->page;
@@ -1059,7 +991,9 @@ static inline void body_light(bool band) {
     else t3d_light_set_ambient((uint8_t[]){197,197,197,255});
 }
 
-static void body(Actor *actor,Model *m,T3DMat4FP *mats,bool closed,bool recording) {
+#include "flight_wings.inc"
+
+static void body(Actor *actor,Model *m,T3DMat4FP *mats,bool closed,bool recording,bool crow) {
     // Against the open water Wingull's cyan stripe can look like a
     // gap between feathers. Shade just the band during the glider ride.
     bool gull=ride_axis.flying && actor==active+2 && actor->storage==FIELD_RIG && actor->species==BD_WINGULL;
@@ -1068,6 +1002,7 @@ static void body(Actor *actor,Model *m,T3DMat4FP *mats,bool closed,bool recordin
     for (int pass=0;pass<2;pass++) {
         Batch *first=pass?at(m,m->geometry):actor->prefix;
         for (Batch *batch=first;batch->vertices;batch=next_batch(batch)) {
+            if(crow && (batch->material==2 || batch->material==3))continue;
             if (material!=batch->material) {
                 if(coin && material==0) {
                     t3d_state_set_vertex_fx(T3D_VERTEX_FX_NONE,0,0);
@@ -1134,6 +1069,8 @@ void monster_draw_pair(int side,float x,float y,float z,float yaw,float height,f
     bool blue=actor->species==BD_CHARIZARD_MEGA_X;
     int flare=blue?20:actor->species==BD_CHARIZARD_MEGA_Y?4:0;
     int needed=m->bones*4+(m->fire?4:flare);
+    bool crow=open_wings(actor);
+    if(crow)needed+=2*CROW_VERTS;
     if (needed>available) return;
     if (cursor+needed>available) {
         // Complete pending RSP reads before recycling the ring.
@@ -1171,7 +1108,7 @@ void monster_draw_pair(int side,float x,float y,float z,float yaw,float height,f
             before.free>=COMMAND_RESERVE+HEAP_FLOOR+(herd?SLOT_BYTES:0) &&
             before.free>=before.fragmented+COMMAND_RESERVE) {
             rspq_block_begin();
-            body(actor,m,t3d_segment_placeholder(T3D_SEGMENT_SKELETON),false,true);
+            body(actor,m,t3d_segment_placeholder(T3D_SEGMENT_SKELETON),false,true,false);
             rspq_block_t *block=rspq_block_end();
             sys_get_heap_stats(&after);
             unsigned cost=before.free-after.free;
@@ -1196,7 +1133,8 @@ void monster_draw_pair(int side,float x,float y,float z,float yaw,float height,f
     if (eligible) {
         t3d_segment_set(T3D_SEGMENT_SKELETON,mats);
         rspq_block_run(actor->block);
-    } else body(actor,m,mats,closed,false);
+    } else body(actor,m,mats,closed,false,crow);
+    if(crow)open_fan(mats,seconds,actor->shiny);
     t3d_matrix_pop(1);
     t3d_light_set_count(0);
     t3d_light_set_ambient((uint8_t[]){255,255,255,255});

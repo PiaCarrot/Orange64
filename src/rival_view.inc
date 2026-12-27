@@ -9,11 +9,11 @@ void scene_rental(const Game *g,const Practice *practice,float seconds,surface_t
     int role[2];
     assert(n<=2);
     for(int i=0;i<n;i++) {
-        if(tr)role[i]=actor_trainer(i?tr->partner_class:tr->class_id);
+        if(tr)role[i]=actor_opponent(tr,i!=0);
         else {
             const PartyMon *m=party_peek(&practice->opponent,i);
             role[i]=party_species(m);
-            bool ok=monster_load_gender(i,role[i],party_shiny(m),m->bytes[PM_FORM]&PARTY_FEMALE);
+            bool ok=monster_load_form(i,role[i],party_shiny(m),m->bytes[PM_FORM]);
             assert(ok);
             monster_play(i,MONSTER_IDLE,0);
         }

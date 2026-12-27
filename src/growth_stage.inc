@@ -28,6 +28,11 @@ static void egg_shell(float x,float z,float phase,float reveal,float yaw) {
 
 void scene_growth(const Game *g,const Adventure *a,surface_t *frame) {
     const Progression *p=&a->growth;
+    if(p->screen==GROW_ENTRY) {
+        // Keep the actual capture's palette, markings and gender.
+        scene_preview(progression_member(a),a->seconds,p->yaw,frame);
+        return;
+    }
     float t=p->elapsed;
     bool typing=p->screen==GROW_TYPING;
     bool question=p->screen==GROW_NAME || p->screen==GROW_FORGET ||
@@ -82,7 +87,7 @@ void scene_growth(const Game *g,const Adventure *a,surface_t *frame) {
         bool result=transform && t>=3.f;
         if(result)id=p->target;
         int slot=result?1:0;
-        bool ok=monster_load_gender(slot,id,party_shiny(raw),(raw->bytes[PM_FORM]&PARTY_FEMALE)!=0);
+        bool ok=monster_load_form(slot,id,party_shiny(raw),raw->bytes[PM_FORM]);
         assert(ok);
         monster_play(slot,MONSTER_IDLE,0);
         float h=hatch?emerge:transform?1-ease(t,2.43f,2.99f)+ease(t,3.01f,3.34f):1;

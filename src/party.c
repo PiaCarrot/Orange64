@@ -1,4 +1,5 @@
 #include "battle.h"
+#include "care.h"
 #include <string.h>
 
 _Static_assert(PM_SPD+2==PARTY_MON_SIZE,"party_struct size");
@@ -48,14 +49,19 @@ static void reconcile(Party *party,int slot) {
     party->species[slot]=(m->bytes[PM_FORM]&PARTY_EGG)?PARTY_EGG_ID:m->bytes[PM_SPECIES];
 }
 uint16_t party_species(const PartyMon *m) {return m?index_at(m,PM_SPECIES):0;}
-uint16_t party_ball(const PartyMon *m) {
+static uint16_t caught_ball(const PartyMon *m) {
     // SetBoxmonOrEggmonCaughtData puts time in bits 7..6 and the Ball's
     // one-based pocket index in 5..0. This is unrelated to the held item.
     unsigned code=m?m->bytes[PM_CAUGHT_BALL]&0x3f:0;
     enum { FIRST_BALL=0x0200, BALL_COUNT=BAG_GS_BALL-FIRST_BALL+1 };
-    return code && code<=BALL_COUNT?FIRST_BALL+code-1:BD_POKE_BALL;
+    return code && code<=BALL_COUNT?FIRST_BALL+code-1:0;
+}
+uint16_t party_ball(const PartyMon *m) {
+    uint16_t ball=caught_ball(m);
+    return ball?ball:BD_POKE_BALL;
 }
 bool party_shiny(const PartyMon *m) {return m && (m->bytes[PM_PERSONALITY]&PARTY_SHINY);}
+uint16_t party_item(const PartyMon *m) {return m?index_at(m,PM_ITEM):0;}
 void party_set_item(PartyMon *m,uint16_t item) {set_index(m,PM_ITEM,item);}
 
 // constants/charmap.asm. The OT allows 7 characters, but each OT slot in
@@ -93,13 +99,32 @@ static void name_bytes(uint8_t *dest,const char *name,int limit) {
 void party_set_nickname(PartyMon *m,const char *name) {
     name_bytes(m->nickname,name,10);
 }
-void party_name(const PartyMon *m,char out[PARTY_NAME_SIZE]) {
+static void read_name(const uint8_t *src,int limit,char *out) {
     int n=0;
-    while(n<10 && m && m->nickname[n]!=0x50) {
-        out[n]=decode(m->nickname[n]);
+    while(n<limit && src && src[n]!=0x50) {
+        out[n]=decode(src[n]);
         n++;
     }
     out[n]=0;
+}
+void party_name(const PartyMon *m,char out[PARTY_NAME_SIZE]) {
+    read_name(m?m->nickname:NULL,10,out);
+}
+PartyOrigin party_origin(const PartyMon *m) {
+    PartyOrigin o={0};
+    if(!m || party_is_egg(m))return o;
+    read_name(m->ot,7,o.name);
+    o.trainer=word(m->bytes+PM_ID);
+    o.location=m->bytes[PM_LOCATION];
+    o.ball=caught_ball(m);
+    // LoadOrangePageCaughtData treats level 1 as a hatch marker.
+    uint8_t capture=m->bytes[PM_CAUGHT_LEVEL];
+    unsigned level=capture&0x7f;
+    o.gender_known=capture && capture!=0x7f;
+    o.female=(capture&0x80)!=0;
+    o.hatched=level==CARE_CAUGHT_EGG_LEVEL;
+    o.level=o.hatched?CARE_EGG_LEVEL:level<=100?level:0;
+    return o;
 }
 void party_owner(PartyMon *m,const char *name,uint16_t id,bool female,int period,uint8_t location) {
     name_bytes(m->ot,name,7);
@@ -139,6 +164,38 @@ bool party_swap(Party *p,int a,int b) {
     uint8_t species=p->species[a];
     p->species[a]=p->species[b];p->species[b]=species;
     return true;
+}
+
+// MoveScreenLoop swaps a move and its complete PP byte. Move the stable
+// index with the original local handle so exports still use the same IDs.
+uint16_t party_move_id(const PartyMon *mon,int slot) {
+    return mon && (unsigned)slot<BD_MOVE_SLOTS?index_at(mon,PM_MOVES+slot):0;
+}
+
+bool party_swap_moves(PartyMon *m,int a,int b) {
+    if(!m || party_is_egg(m) || (unsigned)a>=BD_MOVE_SLOTS || (unsigned)b>=BD_MOVE_SLOTS ||
+       !index_at(m,PM_MOVES+a) || !index_at(m,PM_MOVES+b))return false;
+    uint8_t *x=m->index+2*(PM_MOVES+a),*y=m->index+2*(PM_MOVES+b);
+    uint8_t id=m->bytes[PM_MOVES+a],pp=m->bytes[PM_PP+a];
+    m->bytes[PM_MOVES+a]=m->bytes[PM_MOVES+b];
+    m->bytes[PM_MOVES+b]=id;
+    m->bytes[PM_PP+a]=m->bytes[PM_PP+b];
+    m->bytes[PM_PP+b]=pp;
+    for(int i=0;i<2;i++) {
+        uint8_t byte=x[i];x[i]=y[i];y[i]=byte;
+    }
+    return true;
+}
+
+const char *party_nature_name(unsigned nature) {
+    static const char names[25][8]={
+        "Hardy","Lonely","Brave","Adamant","Naughty",
+        "Bold","Docile","Relaxed","Impish","Lax",
+        "Timid","Hasty","Serious","Jolly","Naive",
+        "Modest","Mild","Quiet","Bashful","Rash",
+        "Calm","Gentle","Sassy","Careful","Quirky",
+    };
+    return nature<25?names[nature]:"?";
 }
 
 // home/ivs.asm packs four low five-bit fields, plus Speed and HP in the

@@ -12,34 +12,97 @@ static const FieldSlots places[AREAS+ROOM_COUNT] = {
     [RANCH] = {134, 10, 3},
     [THICKET] = {147, 5, 9},
     [ALTERING_CAVE] = {161, 7, 1},
-    [AREAS+ROOM_IVY_HOUSE] = {169, 2, 0},
-    [AREAS+ROOM_POKECENTER_2F] = {171, 3, 1},
-    [AREAS+ROOM_TRADE_CENTER] = {175, 2, 2},
-    [AREAS+ROOM_COLOSSEUM] = {179, 2, 2},
-    [AREAS+ROOM_TANGELO_NORTH_HOUSE] = {183, 1, 0},
-    [AREAS+ROOM_TANGELO_EAST_HOUSE] = {184, 2, 0},
-    [AREAS+ROOM_TANGELO_WEST_HOUSE] = {186, 3, 0},
-    [AREAS+ROOM_TANGELO_SOUTH_HOUSE] = {189, 2, 0},
-    [AREAS+ROOM_TANGELO_CENTER] = {191, 5, 0},
-    [AREAS+ROOM_TANGELO_MART] = {196, 3, 1},
-    [AREAS+ROOM_ROUTE_51_GATE] = {200, 3, 3},
-    [AREAS+ROOM_ROUTE_51_GATE_2F] = {206, 3, 2},
-    [AREAS+ROOM_ROUTE_52_GATE] = {211, 2, 2},
-    [AREAS+ROOM_ROUTE_52_GATE_2F] = {215, 1, 2},
-    [AREAS+ROOM_JUNGLE_HOUSE] = {218, 2, 0},
-    [AREAS+ROOM_ROUTE_52_CENTER] = {220, 3, 0},
-    [AREAS+ROOM_MIKAN_CENTER] = {223, 4, 0},
-    [AREAS+ROOM_MIKAN_MART] = {227, 3, 0},
-    [AREAS+ROOM_MIKAN_HOUSE] = {230, 1, 0},
-    [AREAS+ROOM_BERRY_MASTER_HOUSE] = {231, 3, 0},
-    [AREAS+ROOM_MIKAN_GYM] = {234, 15, 2},
-    [AREAS+ROOM_RANCH_BARN] = {251, 4, 12},
-    [AREAS+ROOM_RANCH_HOUSE] = {267, 1, 0},
-    [AREAS+ROOM_ARIAS_HOUSE] = {268, 2, 0},
-    [AREAS+ROOM_THICKET_HOUSE] = {270, 2, 0},
-    [AREAS+ROOM_CISSYS_HOUSE] = {272, 1, 0},
-    [AREAS+ROOM_ROUTE_53_GATE] = {273, 4, 2},
-    [AREAS+ROOM_ROUTE_53_GATE_2F] = {279, 1, 2},
+    [ROUTE53] = {169, 10, 3},
+    [ROUTE54] = {182, 6, 4},
+    [MANDARIN] = {192, 12, 6},
+    [ROUTE68_SOUTH] = {210, 3, 1},
+    [MILLSWEET] = {214, 3, 3},
+    [SUNBURST] = {220, 14, 10},
+    [CRYSTAL_1F] = {244, 6, 2},
+    [CRYSTAL_B1F] = {252, 4, 1},
+    [CRYSTAL_GATE] = {257, 3, 0},
+    [CRYSTAL_B2F] = {260, 1, 0},
+    [CRYSTAL_TREASURE] = {261, 8, 0},
+    [ROUTE55] = {269, 12, 8},
+    [ROUTE55_COVE] = {289, 1, 0},
+    [PINKAN] = {290, 4, 3},
+    [ROUTE56_WEST] = {297, 9, 3},
+    [FUKUHARA] = {309, 4, 3},
+    [ROUTE56_EAST] = {316, 7, 5},
+    [ROUTE57] = {328, 9, 2},
+    [OVALE] = {339, 5, 2},
+    [GRAPEFRUITS] = {346, 15, 6},
+    [ROUTE58] = {367, 4, 0},
+    [ROUTE58_EAST] = {371, 3, 4},
+    [NAVEL] = {378, 4, 4},
+    [ROUTE59] = {386, 1, 3},
+    [MORO] = {390, 0, 3},
+    [FUKUHARA_1F] = {393, 2, 2},
+    [FUKUHARA_2F] = {397, 2, 0},
+    [FUKUHARA_B1F] = {399, 5, 2},
+    [FUKUHARA_B2F] = {406, 3, 2},
+    [FUKUHARA_B3F] = {411, 0, 4},
+    [FUKUHARA_2F_PAST] = {415, 1, 0},
+    [NAVEL_1F] = {416, 1, 0},
+    [NAVEL_2F] = {417, 2, 0},
+    [NAVEL_B1F] = {419, 3, 0},
+    [NAVEL_GYM] = {422, 13, 20},
+    [AREAS+ROOM_IVY_HOUSE] = {455, 2, 0},
+    [AREAS+ROOM_POKECENTER_2F] = {457, 3, 1},
+    [AREAS+ROOM_TRADE_CENTER] = {461, 2, 2},
+    [AREAS+ROOM_COLOSSEUM] = {465, 2, 2},
+    [AREAS+ROOM_TANGELO_NORTH_HOUSE] = {469, 1, 0},
+    [AREAS+ROOM_TANGELO_EAST_HOUSE] = {470, 2, 0},
+    [AREAS+ROOM_TANGELO_WEST_HOUSE] = {472, 3, 0},
+    [AREAS+ROOM_TANGELO_SOUTH_HOUSE] = {475, 2, 0},
+    [AREAS+ROOM_TANGELO_CENTER] = {477, 5, 0},
+    [AREAS+ROOM_TANGELO_MART] = {482, 3, 1},
+    [AREAS+ROOM_ROUTE_51_GATE] = {486, 3, 3},
+    [AREAS+ROOM_ROUTE_51_GATE_2F] = {492, 3, 2},
+    [AREAS+ROOM_ROUTE_52_GATE] = {497, 2, 2},
+    [AREAS+ROOM_ROUTE_52_GATE_2F] = {501, 1, 2},
+    [AREAS+ROOM_JUNGLE_HOUSE] = {504, 2, 0},
+    [AREAS+ROOM_ROUTE_52_CENTER] = {506, 3, 0},
+    [AREAS+ROOM_MIKAN_CENTER] = {509, 4, 0},
+    [AREAS+ROOM_MIKAN_MART] = {513, 3, 0},
+    [AREAS+ROOM_MIKAN_HOUSE] = {516, 1, 0},
+    [AREAS+ROOM_BERRY_MASTER_HOUSE] = {517, 3, 0},
+    [AREAS+ROOM_MIKAN_GYM] = {520, 15, 2},
+    [AREAS+ROOM_RANCH_BARN] = {537, 4, 12},
+    [AREAS+ROOM_RANCH_HOUSE] = {553, 1, 0},
+    [AREAS+ROOM_ARIAS_HOUSE] = {554, 2, 0},
+    [AREAS+ROOM_THICKET_HOUSE] = {556, 2, 0},
+    [AREAS+ROOM_CISSYS_HOUSE] = {558, 1, 0},
+    [AREAS+ROOM_ROUTE_53_GATE] = {559, 4, 2},
+    [AREAS+ROOM_ROUTE_53_GATE_2F] = {565, 1, 2},
+    [AREAS+ROOM_ABANDONED_HOUSE] = {568, 1, 0},
+    [AREAS+ROOM_MANDARIN_HOUSE] = {569, 1, 0},
+    [AREAS+ROOM_CUT_MASTER_HOUSE] = {570, 3, 0},
+    [AREAS+ROOM_NAME_RATER_HOUSE] = {573, 2, 0},
+    [AREAS+ROOM_MANDARIN_CENTER] = {575, 3, 0},
+    [AREAS+ROOM_MANDARIN_MART] = {578, 3, 0},
+    [AREAS+ROOM_RADIO_B1] = {581, 15, 14},
+    [AREAS+ROOM_RADIO_B2] = {610, 8, 1},
+    [AREAS+ROOM_RADIO_LOBBY] = {619, 2, 1},
+    [AREAS+ROOM_MILLSWEET_LAB] = {622, 4, 2},
+    [AREAS+ROOM_MAGIKARP_HOUSE] = {628, 1, 2},
+    [AREAS+ROOM_SUNBURST_CENTER] = {631, 4, 0},
+    [AREAS+ROOM_MATEOS_HOUSE] = {635, 8, 2},
+    [AREAS+ROOM_GLASSBLOWERS_HOUSE_1] = {645, 3, 2},
+    [AREAS+ROOM_GLASSBLOWERS_HOUSE_2] = {650, 3, 2},
+    [AREAS+ROOM_CURIO_SHOP] = {655, 8, 2},
+    [AREAS+ROOM_SUNBURST_HOUSE] = {665, 1, 0},
+    [AREAS+ROOM_ROUTE_55_MANIACS_HOUSE] = {666, 4, 0},
+    [AREAS+ROOM_PINKAN_HOUSE] = {670, 1, 0},
+    [AREAS+ROOM_FUKUHARA_CENTER] = {671, 1, 0},
+    [AREAS+ROOM_ROUTE_56_GATE] = {672, 2, 0},
+    [AREAS+ROOM_ROUTE_57_GATE] = {674, 2, 0},
+    [AREAS+ROOM_ROUTE_58_GATE] = {676, 2, 0},
+    [AREAS+ROOM_NAVEL_LOWER] = {678, 4, 0},
+    [AREAS+ROOM_NAVEL_UPPER] = {682, 5, 0},
+    [AREAS+ROOM_NAVEL_CENTER] = {687, 3, 0},
+    [AREAS+ROOM_NAVEL_MART] = {690, 3, 0},
+    [AREAS+ROOM_ROUTE_59_GATE] = {693, 2, 0},
 };
 static const uint16_t defaults[] = {
     ISLE_ValenciaYoungsterText, // VALENCIA object 1 ValenciaYoungsterScript
@@ -211,6 +274,292 @@ static const uint16_t defaults[] = {
     ISLE_MaySmashText, // ALTERING_CAVE object 6 AlteringCaveRock
     ISLE_NONE, // ALTERING_CAVE object 7 AlteringCaveSecretStash
     ISLE_AlteringCaveStrangeDeviceText, // ALTERING_CAVE bg 1 AlteringCaveFeederScript
+    ISLE_Route53JennyText, // ROUTE53 object 1 Route53JennyScript
+    ISLE_Route53JennyText, // ROUTE53 object 2 Route53JennyScript
+    ISLE_Route53JennyText, // ROUTE53 object 3 Route53JennyScript
+    ISLE_NONE, // ROUTE53 object 4 ObjectEvent
+    ISLE_Route53CooltrainerText, // ROUTE53 object 5 Route53CooltrainerScript
+    ISLE_FruitBearingTreeText, // ROUTE53 object 6 Route53FruitTree
+    ISLE_NONE, // ROUTE53 object 7 Route53GreatBall
+    ISLE_NONE, // ROUTE53 object 8 Route53SuperPotion
+    ISLE_AthleteTommySeenText, // ROUTE53 object 9 AthleteTommyScript
+    ISLE_FisherBobbySeenText, // ROUTE53 object 10 FisherBobbyScript
+    ISLE_Route53SignText, // ROUTE53 bg 1 Route53Sign
+    ISLE_Route53JunctionSignText, // ROUTE53 bg 2 Route53JunctionSign
+    ISLE_NONE, // ROUTE53 bg 3 Route53HiddenItemTINY_BAMBOO
+    ISLE_Route54YoungsterSeenText, // ROUTE54 object 1 TrainerRoute54Youngster
+    ISLE_Route54LassSeenText, // ROUTE54 object 2 TrainerRoute54Lass
+    ISLE_Route54BeautySeenText, // ROUTE54 object 3 TrainerRoute54Beauty
+    ISLE_Route54AthleteSeenText, // ROUTE54 object 4 TrainerRoute54Athlete
+    ISLE_Route54FisherSeenText, // ROUTE54 object 5 TrainerRoute54Fisher
+    ISLE_NONE, // ROUTE54 object 6 Route54ItemROUTE_54_RARE_CANDY
+    ISLE_NONE, // ROUTE54 bg 1 Route54DigSpot
+    ISLE_NONE, // ROUTE54 bg 2 Route54DigSpot2
+    ISLE_Route54SignpostText, // ROUTE54 bg 3 Route54Signpost
+    ISLE_NONE, // ROUTE54 bg 4 Route54HiddenItemBEACH_GLASS
+    ISLE_NONE, // MANDARIN object 1 ObjectEvent
+    ISLE_MandarinNorthCooltrainerText1, // MANDARIN object 2 MandarinNorthCooltrainerScript
+    ISLE_MandarinNorthZoruaText, // MANDARIN object 3 MandarinNorthZoruaScript
+    ISLE_NONE, // MANDARIN object 4 ObjectEvent
+    ISLE_MandarinNorthTeacherMText1, // MANDARIN object 5 MandarinNorthTeacherMScript
+    ISLE_MandarinNorthPokefanFText3, // MANDARIN object 6 MandarinNorthPokefanFScript
+    ISLE_MandarinNorthGrowlitheText, // MANDARIN object 7 MandarinNorthGrowlitheScript
+    ISLE_MandarinNorthVoltorbText, // MANDARIN object 8 MandarinNorthVoltorbScript
+    ISLE_MandarinNorthPoliwagText, // MANDARIN object 9 MandarinNorthPoliwagScript
+    ISLE_MandarinNorthGrimerText, // MANDARIN object 10 MandarinNorthGrimerScript
+    ISLE_NONE, // MANDARIN object 11 MandarinNorthRareCandy
+    ISLE_NONE, // MANDARIN object 12 MandarinNorthTMDarkPulse
+    ISLE_MandarinNorthSignText, // MANDARIN bg 1 MandarinNorthSign
+    ISLE_MandarinNorthCutMasterSignText, // MANDARIN bg 2 MandarinNorthCutMasterSign
+    ISLE_MandarinNorthNameRaterSignText, // MANDARIN bg 3 MandarinNorthNameRaterSign
+    ISLE_MandarinNorthRadioTowerSignText, // MANDARIN bg 4 MandarinNorthRadioTowerSign
+    ISLE_NONE, // MANDARIN bg 5 MandarinNorthHiddenHyperPotion
+    ISLE_NONE, // MANDARIN bg 6 MandarinNorthHiddenDuskBall
+    ISLE_NONE, // ROUTE68_SOUTH object 1 Route68TMOverheat
+    ISLE_NONE, // ROUTE68_SOUTH object 2 Route68SouthPPMax
+    ISLE_DepthsMonScriptText, // ROUTE68_SOUTH object 3 Route68SouthDepths1
+    ISLE_Route68SouthSignText, // ROUTE68_SOUTH bg 1 Route68SouthSign
+    ISLE_MillsweetCampFisherText, // MILLSWEET object 1 MillsweetCampFisherScript
+    ISLE_MillsweetCampFisher2Text, // MILLSWEET object 2 MillsweetCampFisher2Script
+    ISLE_MillsweetCampFisher3Text, // MILLSWEET object 3 MillsweetCampFisher3Script
+    ISLE_MillsweetCampSignText, // MILLSWEET bg 1 MillsweetCampSign
+    ISLE_QuackenpokerLabSignText, // MILLSWEET bg 2 QuackenpokerLabSign
+    ISLE_AppraisalHouseSignText, // MILLSWEET bg 3 AppraisalHouseSign
+    ISLE_OnixRockText, // SUNBURST object 1 OnixRockScript
+    ISLE_MartWelcomeText, // SUNBURST object 2 SunburstEnergyGuru
+    ISLE_MartWelcomeText, // SUNBURST object 3 SunburstStoneShop
+    ISLE_MartWelcomeText, // SUNBURST object 4 SunburstSurvivalShop
+    ISLE_MartWelcomeText, // SUNBURST object 5 SunburstIncenseShop
+    ISLE_MartWelcomeText, // SUNBURST object 6 SunburstHerbShop
+    ISLE_SunburstLassText, // SUNBURST object 7 SunburstLassScript
+    ISLE_SunburstGlassblowerText, // SUNBURST object 8 SunburstGlassblowerScript
+    ISLE_SunburstTraceyText, // SUNBURST object 9 SunburstTraceyScript
+    ISLE_SunburstMarillText, // SUNBURST object 10 SunburstMarillScript
+    ISLE_NONE, // SUNBURST object 11 ObjectEvent
+    ISLE_NONE, // SUNBURST object 12 ObjectEvent
+    ISLE_SunburstYellowText, // SUNBURST object 13 SunburstYellowScript
+    ISLE_NONE, // SUNBURST object 14 SunburstIslandGreatBall
+    ISLE_SunburstIslandSignText, // SUNBURST bg 1 SunburstIslandSign
+    ISLE_SunburstBazaarSignText, // SUNBURST bg 2 SunburstBazaarSign
+    ISLE_SunburstMateosShopSignText, // SUNBURST bg 3 SunburstMateosShopSign
+    ISLE_SunburstArtisansCaveSignText, // SUNBURST bg 4 SunburstArtisansCaveSign
+    ISLE_SunburstCurioShopSignText, // SUNBURST bg 5 SunburstCurioShopSign
+    ISLE_NONE, // SUNBURST bg 6 SunburstHiddenRareCandy
+    ISLE_NONE, // SUNBURST bg 7 SunburstHiddenPrettyShell
+    ISLE_NONE, // SUNBURST bg 8 SunburstHiddenBigMushroom
+    ISLE_NONE, // SUNBURST bg 9 SunburstHiddenPearl
+    ISLE_NONE, // SUNBURST bg 10 SunburstHiddenSunStone
+    ISLE_NONE, // CRYSTAL_1F object 1 ObjectEvent
+    ISLE_CrystalCave1FMateoText1, // CRYSTAL_1F object 2 CrystalCave1FMateoScript
+    ISLE_NONE, // CRYSTAL_1F object 3 CrystalCave1FItemCRYSTAL_CAVE_1F_NUGGET
+    ISLE_NONE, // CRYSTAL_1F object 4 CrystalCave1FItemCRYSTAL_CAVE_1F_RARE_CANDY
+    ISLE_NONE, // CRYSTAL_1F object 5 CrystalCave1FItemCRYSTAL_CAVE_1F_DUSK_BALL
+    ISLE_NONE, // CRYSTAL_1F object 6 CrystalCave1FItemCRYSTAL_CAVE_1F_CARBOS
+    ISLE_NONE, // CRYSTAL_1F bg 1 CrystalCave1FHiddenItemBLUE_SHARD
+    ISLE_NONE, // CRYSTAL_1F bg 2 CrystalCave1FHiddenItemSUPER_REPEL
+    ISLE_CrystalCaveB1FBrockText1, // CRYSTAL_B1F object 1 CrystalCaveB1FBrockScript
+    ISLE_CrystalCaveB1FMateoText, // CRYSTAL_B1F object 2 CrystalCaveB1FMateoScript
+    ISLE_CrystalCaveB1FCrystalOnixText, // CRYSTAL_B1F object 3 CrystalCaveB1FCrystalOnixScript
+    ISLE_NONE, // CRYSTAL_B1F object 4 CrystalCaveB1TMDragonPulse
+    ISLE_NONE, // CRYSTAL_B1F bg 1 CrystalCaveB1FHiddenItemSUN_STONE
+    ISLE_CrystalCaveGateGlassBlowerText1, // CRYSTAL_GATE object 1 CrystalCaveGateGlassBlower1Script
+    ISLE_CrystalCaveGateGlassBlower2Text1, // CRYSTAL_GATE object 2 CrystalCaveGateGlassBlower2Script
+    ISLE_NONE, // CRYSTAL_GATE object 3 CrystalCaveGateSootheBell
+    ISLE_BouldersMayMoveText, // CRYSTAL_B2F object 1 CrystalCaveB2FBoulder
+    ISLE_BouldersMayMoveText, // CRYSTAL_TREASURE object 1 CrystalCaveB2FTreasureRoomBoulder
+    ISLE_BouldersMayMoveText, // CRYSTAL_TREASURE object 2 CrystalCaveB2FTreasureRoomBoulder
+    ISLE_BouldersMayMoveText, // CRYSTAL_TREASURE object 3 CrystalCaveB2FTreasureRoomBoulder
+    ISLE_BouldersMayMoveText, // CRYSTAL_TREASURE object 4 CrystalCaveB2FTreasureRoomBoulder
+    ISLE_BouldersMayMoveText, // CRYSTAL_TREASURE object 5 CrystalCaveB2FTreasureRoomBoulder
+    ISLE_BouldersMayMoveText, // CRYSTAL_TREASURE object 6 CrystalCaveB2FTreasureRoomBoulder
+    ISLE_NONE, // CRYSTAL_TREASURE object 7 CrystalCaveB2FTreasureRoomHugeCrystal
+    ISLE_NONE, // CRYSTAL_TREASURE object 8 CrystalCaveB2FTreasureRoomTMDazzlingGleam
+    ISLE_NONE, // ROUTE55 object 1 Route55SuperPotion
+    ISLE_NONE, // ROUTE55 object 2 Route55SoftSand
+    ISLE_FruitBearingTreeText, // ROUTE55 object 3 Route55FruitTree
+    ISLE_FruitBearingTreeText, // ROUTE55 object 4 Route55FruitTree2
+    ISLE_Route55AthleteZackSeenText, // ROUTE55 object 5 Route55AthleteZackScript
+    ISLE_Route55YoungsterJosephSeenText, // ROUTE55 object 6 Route55YoungsterJosephScript
+    ISLE_Route55SwimmerFLaraSeenText, // ROUTE55 object 7 Route55SwimmerFLaraScript
+    ISLE_Route55SwimmerFMinnieSeenText, // ROUTE55 object 8 Route55SwimmerFMinnieScript
+    ISLE_NONE, // ROUTE55 object 9 Route55PrettyShell
+    ISLE_NONE, // ROUTE55 object 10 Route55UltraBall
+    ISLE_NONE, // ROUTE55 object 11 Route55TMBrickBreak
+    ISLE_NONE, // ROUTE55 object 12 ObjectEvent
+    ISLE_Route55SignText, // ROUTE55 bg 1 Route55Sign
+    ISLE_RangiIslandSignText, // ROUTE55 bg 2 RangiIslandSign
+    ISLE_ZigsDigsSignText, // ROUTE55 bg 3 ZigsDigsSign
+    ISLE_NONE, // ROUTE55 bg 4 Route55HiddenStardust
+    ISLE_NONE, // ROUTE55 bg 5 Route55HiddenBeachGlass
+    ISLE_NONE, // ROUTE55 bg 6 Route55HiddenIceStone
+    ISLE_NONE, // ROUTE55 bg 7 Route55DigSpot
+    ISLE_NONE, // ROUTE55 bg 8 Route55HiddenItemREVIVE
+    ISLE_NONE, // ROUTE55_COVE object 1 Route55CoveTMGyroBall
+    ISLE_FruitBearingTreeText, // PINKAN object 1 PinkanIslandFruitTree
+    ISLE_FruitBearingTreeText, // PINKAN object 2 PinkanIslandFruitTree2
+    ISLE_FruitBearingTreeText, // PINKAN object 3 PinkanIslandFruitTree3
+    ISLE_NONE, // PINKAN object 4 PinkanJennyTalkScript
+    ISLE_PinkanIslandFeederWantToPutInABlock, // PINKAN bg 1 PinkanIslandFeederScript
+    ISLE_PinkanIslandSignText, // PINKAN bg 2 PinkanIslandSign
+    ISLE_PinkanHouseSignText, // PINKAN bg 3 PinkanHouseSign
+    ISLE_Route56WestBarrySeenText, // ROUTE56_WEST object 1 Route56WestBarryScript
+    ISLE_Route56WestRondellSeenText, // ROUTE56_WEST object 2 Route56WestRondellScript
+    ISLE_Route56WestStaceySeenText, // ROUTE56_WEST object 3 Route56WestStaceyScript
+    ISLE_Route56WestCindySeenText, // ROUTE56_WEST object 4 Route56WestCindyScript
+    ISLE_Route56WestWallaceSeenText, // ROUTE56_WEST object 5 Route56WestWallaceScript
+    ISLE_Route56WestBrentSeenText, // ROUTE56_WEST object 6 Route56WestBrentScript
+    ISLE_Route56WestKevinSeenText, // ROUTE56_WEST object 7 Route56WestKevinScript
+    ISLE_NONE, // ROUTE56_WEST object 8 Route56WestItemROUTE_56_WEST_LINKING_CORD
+    ISLE_NONE, // ROUTE56_WEST object 9 Route56WestItemROUTE_56_WEST_SUPER_LURE
+    ISLE_NONE, // ROUTE56_WEST bg 1 Route56WestHiddenItemPP_MAX
+    ISLE_Route56WestSignpostText, // ROUTE56_WEST bg 2 Route56WestSignpost
+    ISLE_NONE, // ROUTE56_WEST bg 3 Route56WestHiddenItemBIG_PEARL
+    ISLE_FruitBearingTreeText, // FUKUHARA object 1 FukuharaNo4FruitTree
+    ISLE_NONE, // FUKUHARA object 2 FukuharaNo4UltraBall
+    ISLE_NONE, // FUKUHARA object 3 FukuharaNo4Ether
+    ISLE_SkyMonScriptText, // FUKUHARA object 4 FukuharaNo4Sky1
+    ISLE_FukuharaNo4WarningSignText, // FUKUHARA bg 1 FukuharaNo4WarningSign
+    ISLE_NONE, // FUKUHARA bg 2 FukuharaNo4HiddenSuperPotion
+    ISLE_NONE, // FUKUHARA bg 3 FukuharaNo4HiddenRevive
+    ISLE_NONE, // ROUTE56_EAST object 1 unused
+    ISLE_FruitBearingTreeText, // ROUTE56_EAST object 2 Route56EastFruitTree
+    ISLE_NONE, // ROUTE56_EAST object 3 Route56EastItemROUTE_56_EAST_TM_ROCK_POLISH
+    ISLE_NONE, // ROUTE56_EAST object 4 Route56EastItemROUTE_56_X_ATTACK
+    ISLE_Route56EastNPC1Text, // ROUTE56_EAST object 5 Route56EastNPC1
+    ISLE_DepthsMonScriptText, // ROUTE56_EAST object 6 Route56EastDepths1
+    ISLE_DepthsMonScriptText, // ROUTE56_EAST object 7 Route56EastDepths2
+    ISLE_NONE, // ROUTE56_EAST bg 1 unused
+    ISLE_NONE, // ROUTE56_EAST bg 2 Route56EastDigSpotRARE_BONE
+    ISLE_NONE, // ROUTE56_EAST bg 3 Route56EastHiddenItemPEARL
+    ISLE_NONE, // ROUTE56_EAST bg 4 Route56EastHiddenItemSUPER_POTION
+    ISLE_Route56EastSignpostText, // ROUTE56_EAST bg 5 Route56EastSignpost
+    ISLE_FruitBearingTreeText, // ROUTE57 object 1 Route57BerryTree1
+    ISLE_NONE, // ROUTE57 object 2 Route57ItemROUTE_57_RARE_CANDY
+    ISLE_NONE, // ROUTE57 object 3 Route57ItemROUTE_57_ICE_HEAL
+    ISLE_Route57Trainer1SeenText, // ROUTE57 object 4 Route57Trainer1
+    ISLE_Route57IvoSeenText, // ROUTE57 object 5 Route57IvoScript
+    ISLE_Route57ReedSeenText, // ROUTE57 object 6 Route57ReedScript
+    ISLE_Route57FinnSeenText, // ROUTE57 object 7 Route57FinnScript
+    ISLE_Route57NellSeenText, // ROUTE57 object 8 Route57NellScript
+    ISLE_Route57PaxSeenText, // ROUTE57 object 9 Route57PaxScript
+    ISLE_Route57SignpostText, // ROUTE57 bg 1 Route57Signpost
+    ISLE_Route57Signpost_2Text, // ROUTE57 bg 2 Route57Signpost_2
+    ISLE_NONE, // OVALE object 1 UnnamedIsland1ItemUNNAMED_ISLAND_1_SUPER_REPEL
+    ISLE_NONE, // OVALE object 2 UnnamedIsland1ItemUNNAMED_ISLAND_1_LINKING_CORD
+    ISLE_UnnamedIsland1AmosSeenText, // OVALE object 3 UnnamedIsland1AmosScript
+    ISLE_UnnamedIsland1HazelSeenText, // OVALE object 4 UnnamedIsland1HazelScript
+    ISLE_UnnamedIsland1OrinSeenText, // OVALE object 5 UnnamedIsland1OrinScript
+    ISLE_UnnamedIsland1SignpostText, // OVALE bg 1 UnnamedIsland1Signpost
+    ISLE_NONE, // OVALE bg 2 UnnamedIsland1HiddenItemBLUE_SHARD
+    ISLE_NONE, // GRAPEFRUITS object 1 SevenGrapefruitsMysteriousShell1
+    ISLE_FruitBearingTreeText, // GRAPEFRUITS object 2 SevenGrapefruitsBerryTree1
+    ISLE_FruitBearingTreeText, // GRAPEFRUITS object 3 SevenGrapefruitsBerryTree2
+    ISLE_FruitBearingTreeText, // GRAPEFRUITS object 4 SevenGrapefruitsBerryTree3
+    ISLE_NONE, // GRAPEFRUITS object 5 SevenGrapefruitsItemSEVEN_GRAPEFRUITS_ULTRA_BALL
+    ISLE_NONE, // GRAPEFRUITS object 6 SevenGrapefruitsItemSEVEN_GRAPEFRUITS_ELIXIR
+    ISLE_FruitBearingTreeText, // GRAPEFRUITS object 7 SevenGrapefruitsBerryTree4
+    ISLE_DepthsMonScriptText, // GRAPEFRUITS object 8 SevenGrapefruitsDepths1
+    ISLE_DepthsMonScriptText, // GRAPEFRUITS object 9 SevenGrapefruitsDepths2
+    ISLE_NONE, // GRAPEFRUITS object 10 SevenGrapefruitsItemSEVEN_GRAPEFRUITS_TM_RECYCLE
+    ISLE_NONE, // GRAPEFRUITS object 11 SevenGrapefruitsItemSEVEN_GRAPEFRUITS_PP_UP
+    ISLE_SevenGrapefruitsNPC1Text, // GRAPEFRUITS object 12 SevenGrapefruitsNPC1
+    ISLE_SevenGrapefruitsNPC2Text, // GRAPEFRUITS object 13 SevenGrapefruitsNPC2
+    ISLE_SevenGrapefruitsNPC3Text, // GRAPEFRUITS object 14 SevenGrapefruitsNPC3
+    ISLE_SevenGrapefruitsClementineSeenText, // GRAPEFRUITS object 15 SevenGrapefruitsClementineScript
+    ISLE_SevenGrapefruitsSignpostText, // GRAPEFRUITS bg 1 SevenGrapefruitsSignpost
+    ISLE_NONE, // GRAPEFRUITS bg 2 SevenGrapefruitsDigSpotCANDYTRUFFLE
+    ISLE_NONE, // GRAPEFRUITS bg 3 SevenGrapefruitsDigSpotENERGY_ROOT
+    ISLE_NONE, // GRAPEFRUITS bg 4 SevenGrapefruitsHiddenItemETHER
+    ISLE_NONE, // GRAPEFRUITS bg 5 SevenGrapefruitsHiddenItemX_SP_ATK
+    ISLE_NONE, // GRAPEFRUITS bg 6 SevenGrapefruitsHiddenItemLIGHT_CLAY
+    ISLE_NONE, // ROUTE58 object 1 Route58ItemROUTE_58_ABILITY_SHIELD
+    ISLE_Route58CoraSeenText, // ROUTE58 object 2 Route58CoraScript
+    ISLE_Route58WadeSeenText, // ROUTE58 object 3 Route58WadeScript
+    ISLE_Route58HankSeenText, // ROUTE58 object 4 Route58HankScript
+    ISLE_Route58EastLyraSeenText, // ROUTE58_EAST object 1 Route58EastLyraScript
+    ISLE_Route58EastDaneSeenText, // ROUTE58_EAST object 2 Route58EastDaneScript
+    ISLE_Route58EastOtisSeenText, // ROUTE58_EAST object 3 Route58EastOtisScript
+    ISLE_Route58EastSignpostText, // ROUTE58_EAST bg 1 Route58EastSignpost
+    ISLE_Route58EastSignpost_2Text, // ROUTE58_EAST bg 2 Route58EastSignpost_2
+    ISLE_NONE, // ROUTE58_EAST bg 3 Route58EastShellDigSpotSHELL_BOX
+    ISLE_NONE, // ROUTE58_EAST bg 4 Route58EastHiddenItemCARBOS
+    ISLE_NavelIslandNPC1Text, // NAVEL object 1 NavelIslandNPC1
+    ISLE_NavelIslandNPC2Text, // NAVEL object 2 NavelIslandNPC2
+    ISLE_NavelSummitDanny_Gift, // NAVEL object 3 NavelSummitDanny
+    ISLE_DannyNavelText1, // NAVEL object 4 DannyNavelScript1
+    ISLE_NavelIslandSignpostText, // NAVEL bg 1 NavelIslandSignpost
+    ISLE_NavelIslandSignpost_2Text, // NAVEL bg 2 NavelIslandSignpost_2
+    ISLE_NavelIslandSignpost_3Text, // NAVEL bg 3 NavelIslandSignpost_3
+    ISLE_NavelIslandSignpost_4Text, // NAVEL bg 4 NavelIslandSignpost_4
+    ISLE_Route59NPC1Text, // ROUTE59 object 1 Route59NPC1
+    ISLE_NONE, // ROUTE59 bg 1 Route59HiddenItemHEART_SCALE
+    ISLE_NONE, // ROUTE59 bg 2 Route59HiddenItemCLAY_SHARD
+    ISLE_Route59SignpostText, // ROUTE59 bg 3 Route59Signpost
+    ISLE_MoroIslandSignpostText, // MORO bg 1 MoroIslandSignpost
+    ISLE_MoroIslandSignpost_2Text, // MORO bg 2 MoroIslandSignpost_2
+    ISLE_MoroIslandSignpost_3Text, // MORO bg 3 MoroIslandSignpost_3
+    ISLE_FukuharaTraceyChallengeText, // FUKUHARA_1F object 1 FukuharaTraceyTalkScript
+    ISLE_MaySmashText, // FUKUHARA_1F object 2 FukuharaNo41FSmashRockScript
+    ISLE_NONE, // FUKUHARA_1F bg 1 FukuharaNo41FHiddenBigPearl
+    ISLE_NONE, // FUKUHARA_1F bg 2 FukuharaNo41FHiddenStarPiece
+    ISLE_NONE, // FUKUHARA_2F object 1 FukuharaF2CelebiNothing
+    ISLE_NONE, // FUKUHARA_2F object 2 FukuharaF2TMShadowBall
+    ISLE_NONE, // FUKUHARA_B1F object 1 FukuharaNo4BF1BloodMoonScript
+    ISLE_NONE, // FUKUHARA_B1F object 2 FukuharaNo4BF1UltraBall
+    ISLE_NONE, // FUKUHARA_B1F object 3 FukuharaNo4BF1MaxEther
+    ISLE_NONE, // FUKUHARA_B1F object 4 FukuharaNo4BF1Revive
+    ISLE_NONE, // FUKUHARA_B1F object 5 FukuharaNo4BF1Carbos
+    ISLE_NONE, // FUKUHARA_B1F bg 1 FukuharaNo4BF1HiddenBigNugget
+    ISLE_NONE, // FUKUHARA_B1F bg 2 FukuharaNo4BF1HiddenHugeTopaz
+    ISLE_NONE, // FUKUHARA_B2F object 1 FukuharaNo4BF2SuperRepel
+    ISLE_NONE, // FUKUHARA_B2F object 2 FukuharaNo4BF2RareCandy
+    ISLE_NONE, // FUKUHARA_B2F object 3 FukuharaNo4BF2LinkingCord
+    ISLE_NONE, // FUKUHARA_B2F bg 1 FukuharaNo4BF2HiddenPearlString
+    ISLE_NONE, // FUKUHARA_B2F bg 2 FukuharaNo4BF2HiddenHugeTopaz
+    ISLE_NONE, // FUKUHARA_B3F bg 1 FukuharaNo4BF3HiddenCometShard
+    ISLE_NONE, // FUKUHARA_B3F bg 2 FukuharaNo4BF3HiddenHugeTopaz
+    ISLE_FukuharaOldAmberPromptText, // FUKUHARA_B3F bg 3 FukuharaOldAmberScript
+    ISLE_FukuharaOldAmberPromptText, // FUKUHARA_B3F bg 4 FukuharaOldAmberScript
+    ISLE_NONE, // FUKUHARA_2F_PAST object 1 FukuharaPastUrsaluna
+    ISLE_MtNavelNils_Seen, // NAVEL_1F object 1 MtNavelNils
+    ISLE_NONE, // NAVEL_2F object 1 ObjectEvent
+    ISLE_MtNavelFaye_Seen, // NAVEL_2F object 2 MtNavelFaye
+    ISLE_MtNavelTess_Seen, // NAVEL_B1F object 1 MtNavelTess
+    ISLE_MtNavelBryn_Seen, // NAVEL_B1F object 2 MtNavelBryn
+    ISLE_NONE, // NAVEL_B1F object 3 MtNavelB1FNeverMeltIce
+    ISLE_NavelGymDanny_Challenge, // NAVEL_GYM object 1 NavelGymDanny
+    ISLE_NavelGymKit_Seen, // NAVEL_GYM object 2 NavelGymKit
+    ISLE_NavelGymMina_Seen, // NAVEL_GYM object 3 NavelGymMina
+    ISLE_NavelGymClive_Seen, // NAVEL_GYM object 4 NavelGymClive
+    ISLE_NavelGymRoan_Seen, // NAVEL_GYM object 5 NavelGymRoan
+    ISLE_NavelGymEira_Seen, // NAVEL_GYM object 6 NavelGymEira
+    ISLE_NavelGymGuide_Advice, // NAVEL_GYM object 7 NavelGymGuide
+    ISLE_NavelGymCableCar_LockedText, // NAVEL_GYM object 8 NavelGymCableCar
+    ISLE_NavelGymCableCar_LockedText, // NAVEL_GYM object 9 NavelGymCableCar
+    ISLE_NavelGymCableCar_LockedText, // NAVEL_GYM object 10 NavelGymCableCar
+    ISLE_NavelGymCableCar_LockedText, // NAVEL_GYM object 11 NavelGymCableCar
+    ISLE_NavelGymCableCar_LockedText, // NAVEL_GYM object 12 NavelGymCableCar
+    ISLE_NavelGymCableCar_LockedText, // NAVEL_GYM object 13 NavelGymCableCar
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 1 NavelGymGreenYellow
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 2 NavelGymGreenYellow
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 3 NavelGymBlueGreen
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 4 NavelGymBlueGreen
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 5 NavelGymRedYellow
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 6 NavelGymRedYellow
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 7 NavelGymRedGreen
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 8 NavelGymRedGreen
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 9 NavelGymGreenYellow
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 10 NavelGymGreenYellow
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 11 NavelGymRedYellow
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 12 NavelGymRedYellow
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 13 NavelGymBlueGreen
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 14 NavelGymBlueGreen
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 15 NavelGymGreenYellow
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 16 NavelGymGreenYellow
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 17 NavelGymRedBlue
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 18 NavelGymRedBlue
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 19 NavelGymRedBlue
+    ISLE_NavelGymSwitch_LockedText, // NAVEL_GYM bg 20 NavelGymRedBlue
     ISLE_HopeText, // AREAS+ROOM_IVY_HOUSE object 1 ValenciaHopeScript
     ISLE_FaithOfferNumberText, // AREAS+ROOM_IVY_HOUSE object 2 ValenciaFaithScript
     ISLE_Text_TradeReceptionistIntro, // AREAS+ROOM_POKECENTER_2F object 1 LinkReceptionistScript_Trade
@@ -324,6 +673,133 @@ static const uint16_t defaults[] = {
     ISLE_CharlieTradeIntroText, // AREAS+ROOM_ROUTE_53_GATE_2F object 1 Charlie
     ISLE_MikanIslandRoute53Gate2FBinocularsDayText, // AREAS+ROOM_ROUTE_53_GATE_2F bg 1 MikanIslandRoute53Gate2FBinoculars
     ISLE_MikanIslandRoute53Gate2FBinocularsDayText, // AREAS+ROOM_ROUTE_53_GATE_2F bg 2 MikanIslandRoute53Gate2FBinoculars
+    ISLE_AbandonedHouseZoruaText, // AREAS+ROOM_ABANDONED_HOUSE object 1 AbandonedHouseZoruaScript
+    ISLE_MandarinNorthHouseRockerText1, // AREAS+ROOM_MANDARIN_HOUSE object 1 MandarinNorthHouseRockerScript
+    ISLE_MandarinNorthCutMasterText1, // AREAS+ROOM_CUT_MASTER_HOUSE object 1 MandarinNorthCutMasterScript
+    ISLE_MandarinNorthFarfetchdText, // AREAS+ROOM_CUT_MASTER_HOUSE object 2 MandarinNorthFarfetchdScript
+    ISLE_CutMasterHouseCrossText, // AREAS+ROOM_CUT_MASTER_HOUSE object 3 CutMasterHouseCrossScript
+    ISLE_NONE, // AREAS+ROOM_NAME_RATER_HOUSE object 1 MandarinNorthNameRater
+    ISLE_NONE, // AREAS+ROOM_NAME_RATER_HOUSE object 2 MandarinNorthMoveReminder
+    ISLE_NurseDayText, // AREAS+ROOM_MANDARIN_CENTER object 1 MandarinNorthPokecenter1FNurseScript
+    ISLE_MandarinNorthPokecenter1FPCGuyText, // AREAS+ROOM_MANDARIN_CENTER object 2 MandarinNorthPokecenter1FPCGuyScript
+    ISLE_MandarinNorthPCBugCatcherFText, // AREAS+ROOM_MANDARIN_CENTER object 3 MandarinNorthPCBugCatcherFScript
+    ISLE_MartWelcomeText, // AREAS+ROOM_MANDARIN_MART object 1 MandarinNorthMartClerkScript
+    ISLE_MartWelcomeText, // AREAS+ROOM_MANDARIN_MART object 2 MandarinNorthMartClerk2Script
+    ISLE_MandarinNorthMartCooltrainerMText, // AREAS+ROOM_MANDARIN_MART object 3 MandarinNorthMartCooltrainerMScript
+    ISLE_RaticateRadioB1FGrunt1SeenText, // AREAS+ROOM_RADIO_B1 object 1 RaticateRadioB1FGrunt1Script
+    ISLE_RaticateRadioB1FGrunt2SeenText, // AREAS+ROOM_RADIO_B1 object 2 RaticateRadioB1FGrunt2Script
+    ISLE_RaticateRadioB1FGrunt3SeenText, // AREAS+ROOM_RADIO_B1 object 3 RaticateRadioB1FGrunt3Script
+    ISLE_RaticateRadioB1FGrunt4SeenText, // AREAS+ROOM_RADIO_B1 object 4 RaticateRadioB1FGrunt4Script
+    ISLE_RaticateRadioB1FGrunt5SeenText, // AREAS+ROOM_RADIO_B1 object 5 RaticateRadioB1FGrunt5Script
+    ISLE_RaticateRadioB1FGrunt6SeenText, // AREAS+ROOM_RADIO_B1 object 6 RaticateRadioB1FGrunt6Script
+    ISLE_RaticateRadioB1FGrunt7SeenText, // AREAS+ROOM_RADIO_B1 object 7 RaticateRadioB1FGrunt7Script
+    ISLE_RaticateRadioB1FGrunt8SeenText, // AREAS+ROOM_RADIO_B1 object 8 RaticateRadioB1FGrunt8Script
+    ISLE_RaticateRadioB1FScientistSeenText, // AREAS+ROOM_RADIO_B1 object 9 RaticateRadioB1FScientistScript
+    ISLE_NONE, // AREAS+ROOM_RADIO_B1 object 10 RaticateRadioEscapeRope
+    ISLE_NONE, // AREAS+ROOM_RADIO_B1 object 11 RaticateRadioSmokeBall
+    ISLE_NONE, // AREAS+ROOM_RADIO_B1 object 12 RaticateRadioTMThief
+    ISLE_RaticateRadioB1FButchText1, // AREAS+ROOM_RADIO_B1 object 13 RaticateRadioB1FButchScript
+    ISLE_RaticateRadioB1FCassidyText1, // AREAS+ROOM_RADIO_B1 object 14 RaticateRadioB1FCassidyScript
+    ISLE_NONE, // AREAS+ROOM_RADIO_B1 object 15 ObjectEvent
+    ISLE_RaticateRadioPC1Text, // AREAS+ROOM_RADIO_B1 bg 1 RaticateRadioPC1
+    ISLE_RaticateRadioPC2Text, // AREAS+ROOM_RADIO_B1 bg 2 RaticateRadioPC2
+    ISLE_RaticateRadioPC3Text, // AREAS+ROOM_RADIO_B1 bg 3 RaticateRadioPC3
+    ISLE_RaticateRadioPC4Text, // AREAS+ROOM_RADIO_B1 bg 4 RaticateRadioPC4
+    ISLE_RaticateRadioPC4Text, // AREAS+ROOM_RADIO_B1 bg 5 RaticateRadioPC4
+    ISLE_RaticateRadioPC5Text, // AREAS+ROOM_RADIO_B1 bg 6 RaticateRadioPC5
+    ISLE_RaticateRadioPC5Text, // AREAS+ROOM_RADIO_B1 bg 7 RaticateRadioPC5
+    ISLE_RaticateRadioPC6Text, // AREAS+ROOM_RADIO_B1 bg 8 RaticateRadioPC6
+    ISLE_RaticateRadioPC6Text, // AREAS+ROOM_RADIO_B1 bg 9 RaticateRadioPC6
+    ISLE_RaticateRadioPC0Text, // AREAS+ROOM_RADIO_B1 bg 10 RaticateRadioPC0
+    ISLE_RaticateRadioPC0Text, // AREAS+ROOM_RADIO_B1 bg 11 RaticateRadioPC0
+    ISLE_RaticateRadioPC7Text, // AREAS+ROOM_RADIO_B1 bg 12 RaticateRadioPC7
+    ISLE_NONE, // AREAS+ROOM_RADIO_B1 bg 13 RaticateRadioB1FHiddenEther
+    ISLE_RaticateRadioPC8Text, // AREAS+ROOM_RADIO_B1 bg 14 RaticateRadioPC8
+    ISLE_NONE, // AREAS+ROOM_RADIO_B2 object 1 ObjectEvent
+    ISLE_NONE, // AREAS+ROOM_RADIO_B2 object 2 ObjectEvent
+    ISLE_NONE, // AREAS+ROOM_RADIO_B2 object 3 ObjectEvent
+    ISLE_NONE, // AREAS+ROOM_RADIO_B2 object 4 ObjectEvent
+    ISLE_NONE, // AREAS+ROOM_RADIO_B2 object 5 ObjectEvent
+    ISLE_NONE, // AREAS+ROOM_RADIO_B2 object 6 ObjectEvent
+    ISLE_NONE, // AREAS+ROOM_RADIO_B2 object 7 ObjectEvent
+    ISLE_NONE, // AREAS+ROOM_RADIO_B2 object 8 ObjectEvent
+    ISLE_NONE, // AREAS+ROOM_RADIO_B2 bg 1 RaticateRadioB2FHiddenBlackglasses
+    ISLE_RaticateRadioLobbyReceptionistText1, // AREAS+ROOM_RADIO_LOBBY object 1 RaticateRadioLobbyReceptionistScript
+    ISLE_RaticateRadioLobbyLookerText, // AREAS+ROOM_RADIO_LOBBY object 2 RaticateRadioLobbyLookerScript
+    ISLE_RaticateRadioFoundASwitchText, // AREAS+ROOM_RADIO_LOBBY bg 1 RaticateRadioLobbySwitch
+    ISLE_MillsweetLabQuackenpokerText1, // AREAS+ROOM_MILLSWEET_LAB object 1 MillsweetLabQuackenpokerScript
+    ISLE_MillsweetLabMagikarpText, // AREAS+ROOM_MILLSWEET_LAB object 2 MillsweetLabMagikarp
+    ISLE_MillsweetLabMagikarpText, // AREAS+ROOM_MILLSWEET_LAB object 3 MillsweetLabMagikarp
+    ISLE_MillsweetLabTankText, // AREAS+ROOM_MILLSWEET_LAB object 4 MillsweetLabIncubator
+    ISLE_MillsweetLabTankText, // AREAS+ROOM_MILLSWEET_LAB bg 1 MillsweetLabIncubator
+    ISLE_MillsweetLabTankText, // AREAS+ROOM_MILLSWEET_LAB bg 2 MillsweetLabIncubator
+    ISLE_MagikarpLengthRaterText_WorldsLargestMagikarp, // AREAS+ROOM_MAGIKARP_HOUSE object 1 MagikarpLengthRaterScript
+    ISLE_DifficultBookshelfText, // AREAS+ROOM_MAGIKARP_HOUSE bg 1 MagikarpHouseBookshelf
+    ISLE_DifficultBookshelfText, // AREAS+ROOM_MAGIKARP_HOUSE bg 2 MagikarpHouseBookshelf
+    ISLE_NurseDayText, // AREAS+ROOM_SUNBURST_CENTER object 1 SunburstIslandPokecenter1FNurseScript
+    ISLE_SunburstIslandPokecenter1FPCGuyText, // AREAS+ROOM_SUNBURST_CENTER object 2 SunburstIslandPokecenter1FPCGuyScript
+    ISLE_SunburstIslandPokecenter1FPCGirlText, // AREAS+ROOM_SUNBURST_CENTER object 3 SunburstIslandPokecenter1FPCGirlScript
+    ISLE_SunburstIslandPokecenter1FGameboyKidText, // AREAS+ROOM_SUNBURST_CENTER object 4 SunburstIslandPokecenter1FGameboyKidScript
+    ISLE_MateosHouseCrystalText, // AREAS+ROOM_MATEOS_HOUSE object 1 MateosHouseCrystalScript
+    ISLE_MateosHouseCrystalText, // AREAS+ROOM_MATEOS_HOUSE object 2 MateosHouseCrystalScript
+    ISLE_MateosHouseCrystalText, // AREAS+ROOM_MATEOS_HOUSE object 3 MateosHouseCrystalScript
+    ISLE_CrystalOnixFigurineText, // AREAS+ROOM_MATEOS_HOUSE object 4 CrystalOnixFigurineScript
+    ISLE_NONE, // AREAS+ROOM_MATEOS_HOUSE object 5 ObjectEvent
+    ISLE_MarissaText1, // AREAS+ROOM_MATEOS_HOUSE object 6 MarissaScript
+    ISLE_NONE, // AREAS+ROOM_MATEOS_HOUSE object 7 ObjectEvent
+    ISLE_MateoScriptText1, // AREAS+ROOM_MATEOS_HOUSE object 8 MateoScript
+    ISLE_MateosCrucibleText, // AREAS+ROOM_MATEOS_HOUSE bg 1 MateosCrucibleScript
+    ISLE_MateosOvenText, // AREAS+ROOM_MATEOS_HOUSE bg 2 MateosOvenScript
+    ISLE_GlassBlowersHouse1CrystalText, // AREAS+ROOM_GLASSBLOWERS_HOUSE_1 object 1 GlassBlowersHouse1CrystalScript
+    ISLE_GlassBlowersHouse1CrystalText, // AREAS+ROOM_GLASSBLOWERS_HOUSE_1 object 2 GlassBlowersHouse1CrystalScript
+    ISLE_GlassBlower1Text1, // AREAS+ROOM_GLASSBLOWERS_HOUSE_1 object 3 GlassBlower1Script
+    ISLE_GlassBlowersHouse1CrucibleText, // AREAS+ROOM_GLASSBLOWERS_HOUSE_1 bg 1 GlassBlowersHouse1CrucibleScript
+    ISLE_GlassBlowersHouse1OvenText, // AREAS+ROOM_GLASSBLOWERS_HOUSE_1 bg 2 GlassBlowersHouse1OvenScript
+    ISLE_GlassBlowersHouse2CrystalText, // AREAS+ROOM_GLASSBLOWERS_HOUSE_2 object 1 GlassBlowersHouse2CrystalScript
+    ISLE_GlassBlowersHouse2CrystalText, // AREAS+ROOM_GLASSBLOWERS_HOUSE_2 object 2 GlassBlowersHouse2CrystalScript
+    ISLE_Text_MillionDollarSunburstGlass, // AREAS+ROOM_GLASSBLOWERS_HOUSE_2 object 3 GlassBlower2Script
+    ISLE_GlassBlowersHouse1CrucibleText, // AREAS+ROOM_GLASSBLOWERS_HOUSE_2 bg 1 GlassBlowersHouse2CrucibleScript
+    ISLE_GlassBlowersHouse1OvenText, // AREAS+ROOM_GLASSBLOWERS_HOUSE_2 bg 2 GlassBlowersHouse2OvenScript
+    ISLE_CurioShopOwnerText, // AREAS+ROOM_CURIO_SHOP object 1 CurioShopOwnerScript
+    ISLE_CurioShopOwnerRotomOvenText, // AREAS+ROOM_CURIO_SHOP object 2 CurioShopRotomOvenScript
+    ISLE_CurioShopOwnerRotomWashText, // AREAS+ROOM_CURIO_SHOP object 3 CurioShopRotomWashScript
+    ISLE_CurioShopOwnerRotomFrostText, // AREAS+ROOM_CURIO_SHOP object 4 CurioShopRotomFrostScript
+    ISLE_CurioShopOwnerRotomFanText, // AREAS+ROOM_CURIO_SHOP object 5 CurioShopRotomFanScript
+    ISLE_CurioShopOwnerRotomMowText, // AREAS+ROOM_CURIO_SHOP object 6 CurioShopRotomMowScript
+    ISLE_CurioShopOwnerTentacoolDollText, // AREAS+ROOM_CURIO_SHOP object 7 CurioShopTentacoolDollScript
+    ISLE_CurioShopOwnerEvoItemText, // AREAS+ROOM_CURIO_SHOP object 8 CurioShopEvoItemScript
+    ISLE_CurioShopOwnerPikachuBedText, // AREAS+ROOM_CURIO_SHOP bg 1 CurioShopPikachuBedScript
+    ISLE_CurioShopOwnerPikachuBedText, // AREAS+ROOM_CURIO_SHOP bg 2 CurioShopPikachuBedScript
+    ISLE_SunburstHouseCooltrainerText, // AREAS+ROOM_SUNBURST_HOUSE object 1 SunburstHouseCooltrainerScript
+    ISLE_Route55GemManiacGreetingText, // AREAS+ROOM_ROUTE_55_MANIACS_HOUSE object 1 Route55GemManiacScript
+    ISLE_Route55RuinManiacGreetingText, // AREAS+ROOM_ROUTE_55_MANIACS_HOUSE object 2 Route55RuinManiacScript
+    ISLE_Route55GourmetManiacGreetingText, // AREAS+ROOM_ROUTE_55_MANIACS_HOUSE object 3 Route55GourmetManiacScript
+    ISLE_Route55ManiacHouseOwnerText, // AREAS+ROOM_ROUTE_55_MANIACS_HOUSE object 4 Route55ManiacHouseOwnerScript
+    ISLE_PinkanHouseOfficerText, // AREAS+ROOM_PINKAN_HOUSE object 1 PinkanHouseOfficerScript
+    ISLE_NurseDayText, // AREAS+ROOM_FUKUHARA_CENTER object 1 FukuharaPokemonCenterNurseScript
+    ISLE_Route56KinnowGate_MapEvents_DayText, // AREAS+ROOM_ROUTE_56_GATE object 1 Route56KinnowGate_MapEvents_JennyDay
+    ISLE_Route56KinnowGate_MapEvents_NightText, // AREAS+ROOM_ROUTE_56_GATE object 2 Route56KinnowGate_MapEvents_JennyNight
+    ISLE_KinnowIslandRoute57Gate_MapEvents_DayText, // AREAS+ROOM_ROUTE_57_GATE object 1 KinnowIslandRoute57Gate_MapEvents_JennyDay
+    ISLE_KinnowIslandRoute57Gate_MapEvents_NightText, // AREAS+ROOM_ROUTE_57_GATE object 2 KinnowIslandRoute57Gate_MapEvents_JennyNight
+    ISLE_Route58NavelGate_MapEvents_DayText, // AREAS+ROOM_ROUTE_58_GATE object 1 Route58NavelGate_MapEvents_JennyDay
+    ISLE_Route58NavelGate_MapEvents_NightText, // AREAS+ROOM_ROUTE_58_GATE object 2 Route58NavelGate_MapEvents_JennyNight
+    ISLE_NavelLowerStationBoard_Prompt, // AREAS+ROOM_NAVEL_LOWER object 1 NavelLowerStationBoard
+    ISLE_NONE, // AREAS+ROOM_NAVEL_LOWER object 2 NavelDockedCar
+    ISLE_NONE, // AREAS+ROOM_NAVEL_LOWER object 3 NavelDockedCar
+    ISLE_NONE, // AREAS+ROOM_NAVEL_LOWER object 4 NavelDockedCar
+    ISLE_NavelUpperStationBoard_Prompt, // AREAS+ROOM_NAVEL_UPPER object 1 NavelUpperStationBoard
+    ISLE_NONE, // AREAS+ROOM_NAVEL_UPPER object 2 NavelDockedCar
+    ISLE_NONE, // AREAS+ROOM_NAVEL_UPPER object 3 NavelDockedCar
+    ISLE_NONE, // AREAS+ROOM_NAVEL_UPPER object 4 NavelDockedCar
+    ISLE_NavelUpperStationRangi_Dialogue, // AREAS+ROOM_NAVEL_UPPER object 5 NavelUpperStationRangi
+    ISLE_NurseDayText, // AREAS+ROOM_NAVEL_CENTER object 1 NavelIslandPokecenter1FNurse
+    ISLE_NavelIslandPokecenter1FPCGirl_Text, // AREAS+ROOM_NAVEL_CENTER object 2 NavelIslandPokecenter1FPCGirl
+    ISLE_NavelIslandPokecenter1FBoarder_Text, // AREAS+ROOM_NAVEL_CENTER object 3 NavelIslandPokecenter1FBoarder
+    ISLE_MartWelcomeText, // AREAS+ROOM_NAVEL_MART object 1 NavelIslandMartClerk
+    ISLE_MartWelcomeText, // AREAS+ROOM_NAVEL_MART object 2 NavelIslandMartXClerk
+    ISLE_NavelIslandMartLass_Text, // AREAS+ROOM_NAVEL_MART object 3 NavelIslandMartLass
+    ISLE_Route59MoroGate_MapEvents_DayText, // AREAS+ROOM_ROUTE_59_GATE object 1 Route59MoroGate_MapEvents_JennyDay
+    ISLE_Route59MoroGate_MapEvents_NightText, // AREAS+ROOM_ROUTE_59_GATE object 2 Route59MoroGate_MapEvents_JennyNight
 };
 static const uint16_t encounters[][3] = {
     {ISLE_YoungsterDonnySeenText, ISLE_YoungsterDonnyBeatenText, ISLE_YoungsterDonnyAfterText},
@@ -345,18 +821,79 @@ static const uint16_t encounters[][3] = {
     {ISLE_SwimmerMLukeSeenText, ISLE_SwimmerMLukeBeatenText, ISLE_SwimmerMLukeAfterText},
     {ISLE_LassMillieSeenText, ISLE_LassMillieBeatenText, ISLE_LassMillieAfterText},
     {ISLE_LassSandySeenText, ISLE_LassSandyBeatenText, ISLE_LassSandyAfterText},
+    {ISLE_AthleteTommySeenText, ISLE_AthleteTommyBeatenText, ISLE_AthleteTommyAfterText},
+    {ISLE_FisherBobbySeenText, ISLE_FisherBobbyBeatenText, ISLE_FisherBobbyAfterText},
+    {ISLE_Route54YoungsterSeenText, ISLE_Route54YoungsterBeatenText, ISLE_Route54YoungsterAfterText},
+    {ISLE_Route54LassSeenText, ISLE_Route54LassBeatenText, ISLE_Route54LassAfterText},
+    {ISLE_Route54BeautySeenText, ISLE_Route54BeautyBeatenText, ISLE_Route54BeautyAfterText},
+    {ISLE_Route54AthleteSeenText, ISLE_Route54AthleteBeatenText, ISLE_Route54AthleteAfterText},
+    {ISLE_Route54FisherSeenText, ISLE_Route54FisherBeatenText, ISLE_Route54FisherAfterText},
+    {ISLE_Route55AthleteZackSeenText, ISLE_Route55AthleteZackBeatenText, ISLE_Route55AthleteZackAfterText},
+    {ISLE_Route55YoungsterJosephSeenText, ISLE_Route55YoungsterJosephBeatenText, ISLE_Route55YoungsterJosephAfterText},
+    {ISLE_Route55SwimmerFLaraSeenText, ISLE_Route55SwimmerFLaraBeatenText, ISLE_Route55SwimmerFLaraAfterText},
+    {ISLE_Route55SwimmerFMinnieSeenText, ISLE_Route55SwimmerFMinnieBeatenText, ISLE_Route55SwimmerFMinnieAfterText},
+    {ISLE_Route56WestBarrySeenText, ISLE_Route56WestBarryBeatenText, ISLE_Route56WestBarryAfterText},
+    {ISLE_Route56WestRondellSeenText, ISLE_Route56WestRondellBeatenText, ISLE_Route56WestRondellAfterText},
+    {ISLE_Route56WestStaceySeenText, ISLE_Route56WestStaceyBeatenText, ISLE_Route56WestStaceyAfterText},
+    {ISLE_Route56WestCindySeenText, ISLE_Route56WestCindyBeatenText, ISLE_Route56WestCindyAfterText},
+    {ISLE_Route56WestWallaceSeenText, ISLE_Route56WestWallaceBeatenText, ISLE_Route56WestWallaceAfterText},
+    {ISLE_Route56WestBrentSeenText, ISLE_Route56WestBrentBeatenText, ISLE_Route56WestBrentAfterText},
+    {ISLE_Route56WestKevinSeenText, ISLE_Route56WestKevinBeatenText, ISLE_Route56WestKevinAfterText},
+    {ISLE_Route57Trainer1SeenText, ISLE_Route57Trainer1BeatenText, ISLE_Route57Trainer1Text},
+    {ISLE_Route57IvoSeenText, ISLE_Route57IvoBeatenText, ISLE_Route57IvoAfterText},
+    {ISLE_Route57ReedSeenText, ISLE_Route57ReedBeatenText, ISLE_Route57ReedAfterText},
+    {ISLE_Route57FinnSeenText, ISLE_Route57FinnBeatenText, ISLE_Route57FinnAfterText},
+    {ISLE_Route57NellSeenText, ISLE_Route57NellBeatenText, ISLE_Route57NellAfterText},
+    {ISLE_Route57PaxSeenText, ISLE_Route57PaxBeatenText, ISLE_Route57PaxAfterText},
+    {ISLE_UnnamedIsland1AmosSeenText, ISLE_UnnamedIsland1AmosBeatenText, ISLE_UnnamedIsland1AmosAfterText},
+    {ISLE_UnnamedIsland1HazelSeenText, ISLE_UnnamedIsland1HazelBeatenText, ISLE_UnnamedIsland1HazelAfterText},
+    {ISLE_UnnamedIsland1OrinSeenText, ISLE_UnnamedIsland1OrinBeatenText, ISLE_UnnamedIsland1OrinAfterText},
+    {ISLE_SevenGrapefruitsClementineSeenText, ISLE_SevenGrapefruitsClementineBeatenText, ISLE_SevenGrapefruitsClementineAfterText},
+    {ISLE_Route58CoraSeenText, ISLE_Route58CoraBeatenText, ISLE_Route58CoraAfterText},
+    {ISLE_Route58WadeSeenText, ISLE_Route58WadeBeatenText, ISLE_Route58WadeAfterText},
+    {ISLE_Route58HankSeenText, ISLE_Route58HankBeatenText, ISLE_Route58HankAfterText},
+    {ISLE_Route58EastLyraSeenText, ISLE_Route58EastLyraBeatenText, ISLE_Route58EastLyraAfterText},
+    {ISLE_Route58EastDaneSeenText, ISLE_Route58EastDaneBeatenText, ISLE_Route58EastDaneAfterText},
+    {ISLE_Route58EastOtisSeenText, ISLE_Route58EastOtisBeatenText, ISLE_Route58EastOtisAfterText},
+    {ISLE_MtNavelNils_Seen, ISLE_MtNavelNils_Beaten, ISLE_MtNavelNils_Chat},
+    {ISLE_MtNavelFaye_Seen, ISLE_MtNavelFaye_Beaten, ISLE_MtNavelFaye_Chat},
+    {ISLE_MtNavelTess_Seen, ISLE_MtNavelTess_Beaten, ISLE_MtNavelTess_Chat},
+    {ISLE_MtNavelBryn_Seen, ISLE_MtNavelBryn_Beaten, ISLE_MtNavelBryn_Chat},
+    {ISLE_NavelGymKit_Seen, ISLE_NavelGymKit_Beaten, ISLE_NavelGymKit_Chat},
+    {ISLE_NavelGymMina_Seen, ISLE_NavelGymMina_Beaten, ISLE_NavelGymMina_Chat},
+    {ISLE_NavelGymClive_Seen, ISLE_NavelGymClive_Beaten, ISLE_NavelGymClive_Chat},
+    {ISLE_NavelGymRoan_Seen, ISLE_NavelGymRoan_Beaten, ISLE_NavelGymRoan_Chat},
+    {ISLE_NavelGymEira_Seen, ISLE_NavelGymEira_Beaten, ISLE_NavelGymEira_Chat},
     {ISLE_SwimmerFAllieSeenText, ISLE_SwimmerFAllieBeatenText, ISLE_SwimmerFAllieAfterText},
     {ISLE_SwimmerFMorganSeenText, ISLE_SwimmerFMorganBeatenText, ISLE_SwimmerFMorganAfterText},
     {ISLE_BeautyYevonSeenText, ISLE_BeautyYevonBeatenText, ISLE_BeautyYevonAfterText},
     {ISLE_SwimmerMBradSeenText, ISLE_SwimmerMBradBeatenText, ISLE_SwimmerMBradAfterText},
     {ISLE_SwimmerMLoganSeenText, ISLE_SwimmerMLoganBeatenText, ISLE_SwimmerMLoganAfterText},
     {ISLE_FisherPikeSeenText, ISLE_FisherPikeBeatenText, ISLE_FisherPikeAfterText},
+    {ISLE_RaticateRadioB1FGrunt1SeenText, ISLE_RaticateRadioB1FGrunt1BeatenText, ISLE_RaticateRadioB1FGrunt1AfterText},
+    {ISLE_RaticateRadioB1FGrunt2SeenText, ISLE_RaticateRadioB1FGrunt2BeatenText, ISLE_RaticateRadioB1FGrunt2AfterText},
+    {ISLE_RaticateRadioB1FGrunt3SeenText, ISLE_RaticateRadioB1FGrunt3BeatenText, ISLE_RaticateRadioB1FGrunt3AfterText},
+    {ISLE_RaticateRadioB1FGrunt4SeenText, ISLE_RaticateRadioB1FGrunt4BeatenText, ISLE_RaticateRadioB1FGrunt4AfterText},
+    {ISLE_RaticateRadioB1FGrunt5SeenText, ISLE_RaticateRadioB1FGrunt5BeatenText, ISLE_RaticateRadioB1FGrunt5AfterText},
+    {ISLE_RaticateRadioB1FGrunt6SeenText, ISLE_RaticateRadioB1FGrunt6BeatenText, ISLE_RaticateRadioB1FGrunt6AfterText},
+    {ISLE_RaticateRadioB1FGrunt7SeenText, ISLE_RaticateRadioB1FGrunt7BeatenText, ISLE_RaticateRadioB1FGrunt7AfterText},
+    {ISLE_RaticateRadioB1FGrunt8SeenText, ISLE_RaticateRadioB1FGrunt8BeatenText, ISLE_RaticateRadioB1FGrunt8AfterText},
+    {ISLE_RaticateRadioB1FScientistSeenText, ISLE_RaticateRadioB1FScientistBeatenText, ISLE_RaticateRadioB1FScientistAfterText},
 };
 static const uint16_t continuations[][2] = {
     {ISLE_TangeloRocketText1, ISLE_TangeloRocketText1_Part2},
     {ISLE_LaprasText, ISLE_LaprasText_Part2},
     {ISLE_TangeloCrossDratiniText, ISLE_TangeloCrossDratiniText_Part2},
     {ISLE_TangeloCrossEncounterText, ISLE_TangeloCrossEncounterText_Part2},
+    {ISLE_MandarinNorthLookerText3, ISLE_MandarinNorthLookerText3_Part2},
+    {ISLE_SunburstIslandBrockText2, ISLE_SunburstIslandBrockText2_Part2},
+    {ISLE_SunburstIslandBrockText3, ISLE_SunburstIslandBrockText3_Part2},
+    {ISLE_CrystalCaveB1FCrystalOnixEventText1, ISLE_CrystalCaveB1FCrystalOnixEventText1_Part2},
+    {ISLE_CrystalCaveB1FCrystalOnixEventText2, ISLE_CrystalCaveB1FCrystalOnixEventText2_Part2},
+    {ISLE_CrystalCaveB1FCrystalOnixEventText3, ISLE_CrystalCaveB1FCrystalOnixEventText3_Part2},
+    {ISLE_CrystalCaveB1FCrystalOnixEventText4, ISLE_CrystalCaveB1FCrystalOnixEventText4_Part2},
+    {ISLE_CrystalCaveB1FCrystalOnixText3, ISLE_CrystalCaveB1FCrystalOnixText3_Part2},
+    {ISLE_CrystalCaveB1FCrystalOnixText3a, ISLE_CrystalCaveB1FCrystalOnixText3a_Part2},
     {ISLE_TraceyTangeloCenterText2, ISLE_TraceyTangeloCenterText2_Part2},
     {ISLE_Gossip1Text2, ISLE_Gossip1Text2_Part2},
     {ISLE_Gossip2Text, ISLE_Gossip2Text_Part2},
@@ -365,5 +902,17 @@ static const uint16_t continuations[][2] = {
     {ISLE_Gossip4Text2, ISLE_Gossip4Text2_Part2},
     {ISLE_Gossip5Text2, ISLE_Gossip5Text2_Part2},
     {ISLE_Gossip6Text2, ISLE_Gossip6Text2_Part2},
+    {ISLE_RaticateRadioB2FLookerText1, ISLE_RaticateRadioB2FLookerText1_Part2},
+    {ISLE_RaticateRadioB2FLookerText2, ISLE_RaticateRadioB2FLookerText2_Part2},
+    {ISLE_RaticateRadioB2FYellowText, ISLE_RaticateRadioB2FYellowText_Part2},
+    {ISLE_RaticateRadioB2FYellowText2, ISLE_RaticateRadioB2FYellowText2_Part2},
+    {ISLE_RaticateRadioB2FButchCassidyText, ISLE_RaticateRadioB2FButchCassidyText_Part2},
+    {ISLE_RaticateRadioB2FYellowText3, ISLE_RaticateRadioB2FYellowText3_Part2},
+    {ISLE_MateosHouseBrockText1, ISLE_MateosHouseBrockText1_Part2},
+    {ISLE_SunburstIslandBrockText3_Part2, ISLE_SunburstIslandBrockText3_Part3},
+    {ISLE_CrystalCaveB1FCrystalOnixEventText1_Part2, ISLE_CrystalCaveB1FCrystalOnixEventText1_Part3},
     {ISLE_Gossip1Text2_Part2, ISLE_Gossip1Text2_Part3},
+    {ISLE_RaticateRadioB2FLookerText1_Part2, ISLE_RaticateRadioB2FLookerText1_Part3},
+    {ISLE_RaticateRadioB2FLookerText2_Part2, ISLE_RaticateRadioB2FLookerText2_Part3},
+    {ISLE_RaticateRadioB2FYellowText2_Part2, ISLE_RaticateRadioB2FYellowText2_Part3},
 };

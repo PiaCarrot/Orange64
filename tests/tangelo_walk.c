@@ -69,7 +69,7 @@ int main(void) {
     };
     for(unsigned i=0;i<sizeof(trail)/sizeof(*trail);i++)
         walk(trail[i][0],trail[i][1]);
-    assert((g.visited&(1<<ROUTE)) && wading);
+    assert(field_visited(&g.visited,ROUTE) && wading);
     // The next strip south is still shallow on North, but the
     // corresponding entry to Tangelo would put Orange on deep water.
     for(int n=0;n<8;n++)tick((Controls){.right=-1,.digital=true},1.f/30);

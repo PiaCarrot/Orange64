@@ -20,7 +20,11 @@ typedef struct {
     T3DMat4FP pose[ENVELOPES] __attribute__((aligned(16)));
     uint32_t magic;
 } SkyCluster;
-_Static_assert(sizeof(SkyCluster)<=32768,"balloon cache");
+#if AIR_WIDE
+_Static_assert(sizeof(SkyCluster)<=AIR_RELIEF_OFFSET,"balloons overlap the Fly relief cache");
+#else
+_Static_assert(sizeof(SkyCluster)<=STAGE_FX_BYTES,"balloon cache");
+#endif
 static const Color rubber[ENVELOPES]={0xf9283c,0x1ba1ed,0xffbd12,0x34bf83,0xec6292};
 
 static void inflate(SkyCluster *cluster) {

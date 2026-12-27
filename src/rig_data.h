@@ -50,6 +50,7 @@ enum {
     MOTION_SIT_DOWN,
     MOTION_BATTLE_GUARD,
     MOTION_BATTLE_ORDER,
+    MOTION_TREAD_WATER,
     MOTIONS
 };
 static const struct {int parent; float x,y,z;} rig[BONES]={
@@ -101,6 +102,7 @@ static const struct {int first,steps;float seconds;} clips[MOTIONS]={
     {818,16,0.50000f},
     {835,20,2.80000f},
     {856,27,1.08000f},
+    {884,20,2.36000f},
 };
 static const int16_t finger_base[3]={-610,1589,139};
 static const struct {int16_t x,y,z; uint32_t color;} fingers[]={

@@ -13,6 +13,15 @@ typedef struct {
 } FlightRig;
 
 static const FlightRig flight_rigs[]={
+    {BD_CHARIZARD_MEGA_X,    0, 1, 0,24, 0, 0, 33, 17,{ 127,   0,   0,   0,  93, -87,   0,  87,  93}},
+    {BD_CHARIZARD_MEGA_Y,    0, 1, 0,18, 0, 0, 30, 21,{ 127,   0,   0,   0, 103, -75,   0,  75, 103}},
+    {BD_PIDGEOT_MEGA,        0, 1, 0,14, 0, 0, 18, 19,{ 127,   0,   0,   0,  65,-109,   0, 109,  65}},
+    {BD_AERODACTYL_MEGA,     0, 1, 0,18, 0, 0, 40, 16,{ 127,   0,   0,   0, 108, -66,   0,  66, 108}},
+    {BD_DRAGONITE_MEGA,      0, 1, 0,24, 0, 0, 36, 28,{ 127,   0,   0,   0,  70,-106,   0, 106,  70}},
+    {BD_SKARMORY_MEGA,       0, 1, 0,14, 0, 0, 44, 16,{ 127,   0,   0,   0, 112, -60,   0,  60, 112}},
+    {BD_ALTARIA_MEGA,        0, 1, 0,19, 0, 0, 67, 13,{ 127,   0,   0,   0, 123, -31,   0,  31, 123}},
+    {BD_LATIAS_MEGA,         0, 1, 0,13, 0, 0, 56,  0,{ 127,   0,   0,   0, 125, -20,   0,  20, 125}},
+    {BD_LATIOS_MEGA,         0, 1, 0,13, 0, 0, 56,  0,{ 127,   0,   0,   0, 125, -20,   0,  20, 125}},
     {BD_CHARIZARD,           0,60, 5,31, 0, 0, 18,  0,{   0,   0, 127,  92, -87,   0,  87,  92,   0}},
     {BD_PIDGEY,             10, 1, 0,46,37,42, -3, -2,{ 127,   0,   0,   0, 126, -15,   0,  15, 126}},
     {BD_PIDGEOTTO,          10, 1, 0,60, 0, 0,  8, -2,{ 127,   0,   0,   0, 124, -25,   0,  25, 124}},
@@ -55,9 +64,9 @@ static const FlightRig flight_rigs[]={
     {BD_TOUCANNON,           0,78, 0,18,13,15, -1,  0,{ 127,   0,   0,   0, 127,   0,   0,   0, 127}},
     {BD_FLAPPLE,             0,70, 0,19, 0, 0,-14, -8,{ 127,   0,   0,   0, 127,   0,   0,   0, 127}},
     {BD_MEW,                 0,69, 0,32,15,20, -1,  2,{ 127,   0,   0,   0, 124,  26,   0, -26, 124}},
-    {BD_ARTICUNO_GALAR,      0,78, 0,20, 0, 0, 22,  7,{ 127,   0,   0,   0, 110, -64,   0,  64, 110}},
+    {BD_ARTICUNO_GALAR,      0,78, 0,20, 0, 0, 20,  3,{ 127,   0,   0,   0, 110, -64,   0,  64, 110}},
     {BD_ZAPDOS_GALAR,        0,70, 0,12, 0, 0, 58, 12,{ 127,   0,   0,   0, 116, -52,   0,  52, 116}},
-    {BD_MOLTRES_GALAR,       0,78, 0,18, 0, 0, 18,  3,{ 127,   0,   0,   0, 122, -35,   0,  35, 122}},
+    {BD_MOLTRES_GALAR,       0,78, 0,18, 0, 0, 19, -1,{ 127,   0,   0,   0, 122, -35,   0,  35, 122}},
 };
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -93,7 +102,7 @@ static void flight_cross(float *v,const float *a,const float *b) {
     v[2]=a[0]*b[1]-a[1]*b[0];
 }
 
-static void flight_lock(const FlightRig *r,float height) {
+static void pose_lock(const FlightRig *r,float anchor_y,float anchor_z) {
     float axis[3][3],rot[3][3],origin[3];
     for(int i=0;i<3;i++) {
         const int16_t *q=keys[r->root][i];
@@ -109,8 +118,8 @@ static void flight_lock(const FlightRig *r,float height) {
         for(int j=0;j<3;j++)
             rot[i][j]=(row[0]*axis[0][j]+row[1]*axis[1][j]+row[2]*axis[2][j])*(1.f/127);
     }
-    float y=POSE_ONE*(ride_axis.height/height-.01f*r->up);
-    float z=POSE_ONE*(ride_axis.forward/height-.01f*r->forward);
+    float y=POSE_ONE*(anchor_y-.01f*r->up);
+    float z=POSE_ONE*(anchor_z-.01f*r->forward);
     for(int k=0;k<r->bones;k++) {
         int16_t (*q)[4]=keys[k];
         for(int col=0;col<4;col++) {
@@ -126,6 +135,31 @@ static void flight_lock(const FlightRig *r,float height) {
 static void flight_turn(int first,int count,int axis,float angle) {
     Hinge h={first,count,{0,0,0}};
     hinge(&h,axis,angle);
+}
+
+// The bank's ground idle puts Magikarp on its side. In water, use
+// the straight part of the stroke with the backbone held horizontal.
+// Joint 17 carries the paired fins and the last seven joints of the
+// spine. Delaying the tail beat keeps the nose close to the lure.
+static void jump_swim(float seconds,float pull) {
+    static const FlightRig fish={.bones=36,.basis={0,0,127, 0,-127,0, 127,0,0}};
+    float t=seconds*7.4f;
+    pose_lock(&fish,.48f+.026f*sinf(1.6f*t),.02f);
+    flight_turn(0,36,2,-.084f*cosf(t)+pull*.22f*sinf(t*3));
+    flight_turn(0,36,0,.016f-.056f*sinf(t)-pull*.31f);
+    flight_turn(0,36,1,.078f*sinf(t));
+    flight_turn(17,17,1,-.258f*sinf(t-.41f));
+    flight_turn(27,7,1,.09f-.376f*sinf(t-1.f));
+    flight_turn(7,5,0,.19f*cosf(t-.21f));
+    flight_turn(12,5,0,.19f*cosf(t+.21f));
+    // Gently cup the pectoral fins below the patterned flanks. The
+    // two fins in this key start at different angles to the backbone.
+    float sweep=.23f*cosf(t);
+    flight_turn(1,3,1,.36f+sweep);
+    flight_turn(4,3,1,.18f-sweep);
+    float fan=-.69f+.16f*sinf(t+.29f);
+    flight_turn(1,3,0,fan);
+    flight_turn(4,3,0,fan-.13f);
 }
 
 // The Pidgeot family tucks its fan almost against the body during the
@@ -181,22 +215,91 @@ static void flight_dragons(bool dragon,float t,float scale) {
     }
 }
 
-// Honchkrow's flight feathers are split across four nonadjacent palette
-// groups. Give each part the same shoulder socket in its own bind space.
-static void crow_beats(float beat) {
-    static const Hinge feather[]={
-        {3,1,{298,682,3126}}, {31,1,{50,1050,1654}},
-        {39,1,{-78,1482,-635}}, {7,1,{-82,810,2630}}
-    };
-    for(unsigned i=0;i<4;i++) {
-        int s=i==3?1:-1;
-        hinge(feather+i,1,-s*1.15f);
-        hinge(feather+i,2,s*(.24f+.69f*beat));
+// The flight mesh shares joint zero with the breast, so tilt bird and
+// wings together about the toes. Keep the glider bar steady under load.
+static void crow_flight(float seconds) {
+    static const Hinge perch={0,40,{0,-2867,164}};
+    float beat=sinf(seconds*(6.2831853f/1.64f)-.78f);
+    hinge(&perch,0,.38f+.052f*beat);
+    flight_turn(2,1,0,-.10f+.12f*beat);
+}
+
+// Mega rigs use model-space bind positions. Fold them *before* the
+// per-species bank so the hinges remain in the original skinning frame.
+// The long crests trail to one side of the rider instead of across her.
+static void mega_flight(const FlightRig *r,float t,float speed) {
+    float phase=t*(r->species==BD_PIDGEOT_MEGA?10.32f:7.43f);
+    float beat=sinf(phase)*(1-.59f*speed),tip=sinf(phase-.85f);
+    for(int side=0;side<2;side++) {
+        int s=side?-1:1;
+        switch(r->species) {
+        case BD_CHARIZARD_MEGA_X:case BD_CHARIZARD_MEGA_Y: {
+            bool blue=r->species==BD_CHARIZARD_MEGA_X;
+            const Hinge *h=blue?call_502:call_503;
+            hinge(h+4+side,2,s*(-.39f+.61f*beat));
+            hinge(h+4+side,1,s*(.12f+.15f*speed-.06f*tip));
+            hinge(h+6+side,0,.48f);
+            if(side)break;
+            hinge(h+1,0,-.34f+.024f*beat);
+            hinge(h+2,0,-.34f);
+            Hinge tail={blue?21:11,3,{0,blue?1290:2200,blue?-1610:-640}};
+            hinge(&tail,0,(blue?-.66f:-.92f)+.073f*tip);
+            hinge(&tail,1,.39f+.12f*sinf(t*3.42f));
+            break;
+        }
+        case BD_PIDGEOT_MEGA: {
+            Hinge wing={side?9:7,2,{s*702,2340,68}};
+            hinge(&wing,2,s*(-1.04f+.25f*beat));
+            hinge(&wing,1,s*(.28f+.55f*beat+.09f*speed));
+            if(side)break;
+            Hinge head={2,5,{0,2770,695}},plume={5,2,{0,3490,-945}};
+            hinge(&head,0,-.78f+.051f*beat);
+            hinge(&plume,1,.62f+.094f*tip);
+            hinge(&plume,0,-.27f+.085f*sinf(t*5.7f));
+            break;
+        }
+        case BD_AERODACTYL_MEGA: {
+            Hinge wing={side?8:5,3,{s*567,3702,426}};
+            hinge(&wing,2,s*(-.21f+.49f*beat));
+            hinge(&wing,1,s*(.32f+.27f*beat));
+            if(!side) {
+                Hinge head={2,3,{0,3670,1447}};
+                hinge(&head,0,-.46f+.04f*tip);
+            }
+            break;
+        }
+        case BD_DRAGONITE_MEGA: {
+            Hinge plume={side?9:5,4,{s*506,6812,288}};
+            hinge(&plume,2,s*(.32f+.57f*beat));
+            hinge(&plume,1,s*(.35f+.23f*beat));
+            if(side)break;
+            Hinge head={2,11,{0,5289,506}},tail={21,3,{0,1702,-1660}};
+            hinge(&head,0,-.73f+.034f*beat);
+            hinge(&tail,1,1.26f+.078f*tip);
+            hinge(&tail,0,-1.14f+.095f*beat);
+            break;
+        }
+        case BD_SKARMORY_MEGA: {
+            // Part of the steel fan shares the keel. Keep its span rigid.
+            if(!side) {
+                Hinge neck={2,3,{0,3332,684}};
+                hinge(&neck,0,-.42f+.044f*beat);
+            }
+            break;
+        }
+        case BD_ALTARIA_MEGA: {
+            Hinge wing={side?8:5,3,{s*774,1956,-42}};
+            hinge(&wing,2,s*(.19f+.58f*beat));
+            break;
+        }
+        default:break; // The Eon pair glide on fixed wings.
+        }
     }
 }
 
 static void flight_pose(const FlightRig *r,float height,float seconds) {
-    flight_lock(r,height);
+    if(r->species>=BD_FIRST_MEGA_POKEMON)mega_flight(r,seconds,ride_axis.speed);
+    pose_lock(r,ride_axis.height/height,ride_axis.forward/height);
     float speed=ride_axis.speed;
     if(r->species==BD_DODUO || r->species==BD_DODRIO) {
         flight_kick(r->species==BD_DODRIO,seconds*15.f,speed);
@@ -210,7 +313,7 @@ static void flight_pose(const FlightRig *r,float height,float seconds) {
     }
     float t=seconds*(r->species==BD_PIDGEY?18.3f:10.35f);
     float beat=sinf(t)*a,tip=sinf(t-.67f)*a;
-    if(r->species==BD_HONCHKROW) {crow_beats(beat);return;}
+    if(r->species==BD_HONCHKROW) {crow_flight(seconds);return;}
     for(int s=-1;s<=1;s+=2) {
         switch(r->species) {
             case BD_PIDGEY:case BD_PIDGEOT:case BD_PIDGEOTTO: {
@@ -240,6 +343,15 @@ static void flight_pose(const FlightRig *r,float height,float seconds) {
                 flight_turn(leg,r->species==BD_ARTICUNO?8:7,0,.68f+.09f*tip);
                 flight_turn(root,3,2,s*(-.20f+.38f*beat));
                 flight_turn(root+2,1,2,s*.19f*tip);
+                break;
+            }
+            case BD_ARTICUNO_GALAR:case BD_MOLTRES_GALAR: {
+                int hip=(r->species==BD_ARTICUNO_GALAR?10:11)+(s>0?2:0);
+                // The packed frame origins are at ground level. Rotate
+                // about the thigh sockets so they stay attached.
+                Hinge leg=r->species==BD_ARTICUNO_GALAR?
+                    (Hinge){hip,2,{s*303,1307,-189}}:(Hinge){hip,2,{s*303,1177,-36}};
+                hinge(&leg,0,(r->species==BD_ARTICUNO_GALAR?.55f:1.14f)+.06f*tip);
                 break;
             }
             case BD_WINGULL:

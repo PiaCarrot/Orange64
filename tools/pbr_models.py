@@ -18,9 +18,9 @@ import sys
 import numpy as np
 from cry_bank import SPECIES
 from library import library
-from pbr_geometry import decode
-from pbr_pages import windows, bake
-from pbr_reduction import reduce, rows, normalized, ordered
+from creatures.pbr_geometry import decode
+from creatures.pbr_pages import windows, bake
+from creatures.pbr_reduction import reduce, rows, normalized, ordered
 from stadium_models import ROOT, encode_model, idle, mesh as packed_mesh
 
 SOURCE=library('build/model-sources/Battle-Revolution')
@@ -147,7 +147,7 @@ class Model:
         self.cull=set()
         self.textures={}
         self.rare={}
-        from mega_finish import PBR_FINISH
+        from creatures.mega_finish import PBR_FINISH
         finish=PBR_FINISH.get(species)
         for slot,k in enumerate(np.unique(mats)):
             selected=mats==k
@@ -228,7 +228,7 @@ class Model:
 def convert(arg):
     species,budget,bones,cache=arg
     if species not in SPEC:
-        from pbr_mega import convert as convert_mega
+        from creatures.pbr_mega import convert as convert_mega
         return convert_mega(arg)
     name=f'{species:03}'
     out=cache/(name+'.body')
@@ -261,6 +261,7 @@ def convert(arg):
 
 
 def assemble(which,cache):
+    from formats.monster_compact import write_alias
     lookup=16*(1+len(which))
     packed=bytearray(lookup+2*576)
     pack_into('>4sHHII',packed,0,b'IWM1',len(which),576,lookup,3)
@@ -269,7 +270,8 @@ def assemble(which,cache):
         item=json.loads((cache/f'{i:03}.json').read_text())
         blob=(cache/f'{i:03}.body').read_bytes()
         assert item['species']==i and item['bytes']==len(blob)
-        pack_into('>BB',packed,lookup+2*i,j+1,0)
+        assert 0<i<576
+        write_alias(packed,lookup+2*i,j+1,0)
         pack_into('>HHIII',packed,16+16*j,i,item['colors'],len(packed),item['common'],item['pages'])
         packed.extend(blob)
         table.append(item)
@@ -291,7 +293,7 @@ if __name__=='__main__':
     parser.add_argument('--cache',type=Path,default=CACHE)
     parser.add_argument('--output',type=Path,default=ROOT/'filesystem/pbr.bin')
     args=parser.parse_args()
-    from pbr_mega import BASE as MEGA
+    from creatures.pbr_mega import BASE as MEGA
     available=set(SPEC)|set(MEGA)
     ids=sorted(set(args.species or available))
     if not set(ids)<=available:parser.error('No supplied SDR or reference for some requested IDs')

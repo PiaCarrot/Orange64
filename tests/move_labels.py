@@ -10,6 +10,8 @@ assert len(names)==569
 for name in names:
     assert name.isascii() and 21+measure(name,1)<=128-3,name
     assert measure("Choose target    "+name)+20<=296,name
+    assert measure(name+"   64 PP",1)<=164-14,name
+    assert measure("Forget "+name+"?",1)<=240,name
 for n in ("No effect","Effective","Resisted","Super effective"):
     assert 13+measure(n)<128-39,n
 for n in ("1/4x  /  1/2x","Unavailable","No PP left","Physical","Special","Status"):

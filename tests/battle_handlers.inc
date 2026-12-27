@@ -69,6 +69,41 @@ static void handler_triggers(void) {
     }
 }
 
+static void handler_accuracy(void) {
+    // After the wild opponent chooses Splash, the next bytes from these
+    // seeds are 126, 127, 128, 140 and 141. Sunny Thunder and Hurricane
+    // use 128, or 141 with Wide Lens. Ordinary 50% uses 127 instead.
+    static const struct { int move,ability,item,threshold; } cases[]={
+        {BD_THUNDER,0,BAG_BLUNDER_POLICY,128},
+        {BD_HURRICANE,0,0,128},
+        {BD_THUNDER,0,BAG_WIDE_LENS,141},
+        {BD_HURRICANE,0,BAG_WIDE_LENS,141},
+        {BD_ZAP_CANNON,0,0,127},
+        {BD_SING,BD_WONDER_SKIN,0,127},
+    };
+    static const struct { unsigned seed; int byte; } rolls[]={
+        {4032,126},{4223,127},{4096,128},{4099,140},{4028,141},
+    };
+    sample=61;
+    for (unsigned i=0;i<sizeof cases/sizeof *cases;i++) {
+        subject=cases[i].move;
+        for (unsigned k=0;k<sizeof rolls/sizeof *rolls;k++) {
+            handler_round(subject,BD_SPLASH,0,cases[i].ability,cases[i].item,0);
+            b.weather=BW_SUN;
+            b.weather_turns=4;
+            b.rng=rolls[k].seed;
+            move(0);
+            bool miss=rolls[k].byte>=cases[i].threshold;
+            CHECK(events(BE_MISS,0)==miss);
+            if (subject==BD_SING) CHECK(!!(b.mon[1].status&BS_SLEEP)!=miss);
+            else CHECK((dealt(1)>0)!=miss);
+            bool spent=miss && cases[i].item==BAG_BLUNDER_POLICY;
+            CHECK(b.mon[0].item==(spent?0:cases[i].item));
+            CHECK(b.effect[0].stage[2]==(spent?2:0));
+        }
+    }
+}
+
 static void handler_status(void) {
     sample=62;
     // Safeguard affects incoming moves. Synchronize bypasses it, but
@@ -209,6 +244,36 @@ static void handler_mimicry(void) {
     CHECK(b.effect[1].mimicry && b.effect[1].type[0]==BD_GRASS);
 }
 
+// Keep the same roll and defenses for every branch. These go through
+// actual HP damage, the Substitute HP pool, and the party copy of the
+// held item, including a decoy that breaks on this strike.
+static void berry_decoy(int attack,int target,int berry,bool sound,int plain) {
+    for (int mode=0;mode<6;mode++) {
+        gear_fixture(BD_CHARMANDER,target,attack,0,berry,false);
+        int doll=mode?1:160;
+        b.effect[1].substitute=doll;
+        if (mode==2 || mode==3) b.mon[0].ability=BD_INFILTRATOR;
+        if (mode==3) b.mon[1].ability=BD_RIPEN;
+        if (mode==4) b.mon[0].ability=BD_UNNERVE;
+        if (mode==5) b.effect[1].embargo=3;
+        // Keep the hit and critical rolls out of the comparison.
+        b.effect[0].stage[5]=6;
+        bool through=sound || mode==2 || mode==3;
+        bool used=through && mode<4;
+        move(0);
+        CHECK(b.mon[1].item==(used?0:berry));
+        CHECK(party_item(&enemy.slot[0])==b.mon[1].item);
+        CHECK(b.lost_item[1][0]==(used?berry:0));
+        if (!through) {
+            CHECK(!dealt(1) && b.effect[1].substitute==(mode?0:160-plain));
+        } else {
+            CHECK(b.effect[1].substitute==doll && dealt(1)>0);
+            int divisor=!used?1:mode==3?4:2;
+            CHECK(abs(dealt(1)-plain/divisor)<=1);
+        }
+    }
+}
+
 static void handler_types(void) {
     sample=66;
     // Independent of the held code numbers and stat/type lookup tables.
@@ -247,6 +312,7 @@ static void handler_types(void) {
         CHECK(boost>plain && abs(5*boost-6*plain)<=15);
         CHECK(gear_hit(BD_CHARMANDER,d,subject,gear,berry,true)==plain && b.mon[1].item==berry);
         CHECK(gear_hit(BD_CHARMANDER,d,subject,0,berry,false)==plain/2 && !b.mon[1].item);
+        if (i<18) berry_decoy(subject,d,berry,subject==BD_BUG_BUZZ || subject==BD_DISARMING_VOICE,plain);
     }
     int plain=gear_hit(BD_CHARMANDER,BD_SNORLAX,BD_VINE_WHIP,0,0,false);
     CHECK(gear_hit(BD_CHARMANDER,BD_SNORLAX,BD_VINE_WHIP,0,BAG_RINDO_BERRY,false)==plain);
@@ -384,6 +450,7 @@ static void handlers(void) {
     handler_balloons();
     handler_contact_items();
     handler_stat_items();
+    handler_accuracy();
     stream=saved;
     puts("Verified conditional item and ability reactions against IslandWalker handlers");
 }

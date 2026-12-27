@@ -9,7 +9,7 @@ import wave
 import numpy as np
 
 from ensemble_scores import ARRANGEMENTS, ROOT, TRACKS, mido
-from score_names import DRIVER_CUES
+from audio.score_names import DRIVER_CUES
 
 DEST = library('preview')/'Music'/'Arranged'
 GROUPS = (
@@ -27,6 +27,12 @@ GROUPS = (
     ('Encounters', 66, 66),
     ('Leaders', 67, 67),
     ('Rides', 68, 69),
+    ('Island', 70, 78),
+    ('Encounters', 79, 81),
+    ('Island', 82, 82),
+    ('Rides', 83, 83),
+    ('Legends', 84, 84),
+    ('Island', 85, 86),
 )
 
 # Seconds on the Music Room timeline. Windows include the approach and
@@ -103,6 +109,23 @@ PASSAGES = {
                            (60.5, 63.5, 'Octave slide')],
     'Soaring': [(4.5, 10.5, 'Takeoff'), (19, 25, 'Flute runs'), (60, 66, 'Harp and strings')],
     'Dive': [(0, 5, 'Descent'), (31, 37, 'Vibraphone lead'), (52, 58, 'Harp echoes')],
+    'Mandarin-North': [(3, 9, 'Flute'), (37, 43, 'Guitar handoff'), (52, 58, 'Vibraphone')],
+    'Raticate-Radio': [(3, 9, 'Electric riff'), (40, 46, 'Brass'), (90, 96, 'Guitar solo')],
+    'Route-68-South': [(10, 16, 'Tenor pans'), (21, 27, 'Marimba'), (34, 40, 'Brass reply')],
+    'Sunburst-Island': [(2, 8, 'Flute'), (18, 24, 'Vibes and pan'), (44, 50, 'Guitar')],
+    'Crystal-Cave': [(4, 10, 'Harp and pizzicato'), (22, 28, 'Vibraphone'), (48, 54, 'Music box')],
+    'Route-55': [(1, 7, 'Guitar and pans'), (16, 22, 'Flute and marimba'), (29, 35, 'Strings')],
+    'Route-55-Night': [(1, 7, 'Harp and vibes'), (19, 25, 'Flute and guitar'), (36, 42, 'Harp return')],
+    'Pinkan-Island': [(1, 7, 'Guitar pickup'), (12, 18, 'Marimba and flute'), (28, 34, 'Steel pan')],
+    'Pinkan-Island-Night': [(1, 7, 'Nylon guitar'), (12, 18, 'Harp and flute'), (28, 34, 'Vibraphone')],
+    'Meet-Looker': [(0, 6, 'Brass'), (13, 19, 'Clean guitar'), (22, 28, 'Pizzicato')],
+    'Meet-Yellow': [(0, 6, 'Harp and flute'), (12, 18, 'Trumpets'), (26, 32, 'Piano and vibes')],
+    'Four-Island': [(1, 7, 'Pans'), (12, 18, 'Marimba'), (28, 34, 'Guitar and flute')],
+    'Magikarp': [(0, 4, 'Pan pickup'), (6, 10, 'Flute reply'), (14, 18, 'Triplet turn')],
+    'Skateboard': [(0, 4, 'Pickup'), (9, 14, 'Piano reply'), (20, 26, 'Steel pan and marimba')],
+    'Ho-Oh': [(0, 6, 'Shamisen and winds'), (50, 58, 'Koto'), (83, 91, 'Return')],
+    'Yambera': [(0, 6, 'Guitar and steel pan'), (60, 66, 'Loop return')],
+    'Yambera-Night': [(0, 6, 'Harp and ocarina'), (64, 70, 'Loop return')],
 }
 
 
@@ -127,7 +150,10 @@ def playlist(out, folder):
     assert list(PASSAGES) == list(TRACKS)
     captures = json.loads((folder/'GBC'/'tracks.json').read_bytes())
     audit = json.loads((folder/'GBC'/'driver.json').read_bytes())
-    assert list(captures) == list(audit) == [name for name, _ in DRIVER_CUES]
+    # Allow the N64 ride capture while the optional CGB comparison
+    # is absent. If a CGB take exists, audit both versions as usual.
+    expected = [name for name, _ in DRIVER_CUES if name != 'Skateboard' or name in captures]
+    assert list(captures) == list(audit) == expected
     result = []
     for i, row in enumerate(rows, 1):
         name = row['name']
@@ -162,7 +188,7 @@ def playlist(out, folder):
                               delta=take['loudnessDelta'], offset=take['offset'],
                               drift=checks['anchors'])
         else:
-            assert name == 'Soaring'
+            assert name in ('Soaring', 'Skateboard', 'Ho-Oh')
             comparison = dict(chip=None, delta=0)
         assert all(0 <= a < b < duration for a,b,_ in PASSAGES[name])
         intro, period = row['introClock']/480e6, row['loopClock']/480e6

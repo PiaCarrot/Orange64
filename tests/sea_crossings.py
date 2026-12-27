@@ -1,7 +1,7 @@
-"""Cross the two open channels twice, reversing before the first approach.
+"""Cross the two open channels and Mandarin's south road twice each.
 
 Use 'make -j6 -f tests/frames.mk Frames.z64 build/expedition' first.
-Set IW_DRAM=4 or 8 to run only one RAM configuration. Each pass uses a
+Run on the 8 MiB configuration. Each pass uses a
 fresh core and a disposable FlashRAM image on the regular gameplay loop.
 """
 import csv
@@ -18,6 +18,7 @@ INPUT = ("156 12,0 62 50 12,1,4 22,1,5 50,1,4 48 70,1,5 70 "
 CASES = {
     "Tangelo": "ride 2 51.5 29.5 -1.570796 1.570796 .16 7.55 419",
     "Route51": "ride 2 82.5 3.5 3.141593 0 .16 7.55 419",
+    "Mandarin": "field 14 133.5 11.5 3.141593 0 .16 7.55",
 }
 
 
@@ -27,7 +28,7 @@ def verify(where, trace):
                   for r in csv.DictReader(f) if int(r["vi"]) >= 230]
     assert frames, (trace, "no movement trace")
     west = where == "Tangelo"
-    start = (51.5, 29.5) if west else (82.5, 3.5)
+    start = tuple(map(float, CASES[where].split()[2:4]))
     assert frames[0][:2] == start, (trace, frames[0])
     times = []
     for (x, z, _), (u, v, cost) in zip(frames, frames[1:]):
@@ -36,10 +37,15 @@ def verify(where, trace):
         # The map origins translate by 64 and 120/116 units respectively.
         # Crossing the edge also moves Orange half a stride onto the new bank.
         sign = 1 if len(times) % 2 == 0 else -1
-        if west:
+        if where == "Mandarin":
+            assert (u-x)*sign == -32 and 163 <= (v-z)*sign <= 164, (trace, x,z,u,v)
+        elif west:
             assert (v-z)*sign == 120 and 62 <= (u-x)*sign <= 64, (trace, x,z,u,v)
         else:
             assert (u-x)*sign == 64 and 114 <= (v-z)*sign <= 116, (trace, x,z,u,v)
+        # Budget five 60 Hz fields including the page window handoff. The
+        # timing ROM also asserts continuous audio during the whole replay.
+        assert cost < 1000 * 5 / 60, (trace, "slow crossing", x, z, cost)
         times.append(cost)
     assert len(times) == 4, (trace, "expected two round trips", times)
     assert frames[-1][0 if west else 1] > start[0 if west else 1], (trace, frames[-1])
@@ -65,6 +71,5 @@ def replay(where, ram, root):
 if __name__ == "__main__":
     folder = Path(os.getenv("IW_REPLAY_DIR", "build/sea-crossings"))
     folder.mkdir(parents=True, exist_ok=True)
-    for memory in ([int(os.environ["IW_DRAM"])] if "IW_DRAM" in os.environ else (4, 8)):
-        for name in CASES:
-            replay(name, memory, folder)
+    for name in CASES:
+        replay(name, 8, folder)

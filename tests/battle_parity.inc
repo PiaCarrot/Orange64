@@ -6,7 +6,7 @@ static int dealt(int s) {
         total+=logbook[i].amount;
     return total;
 }
-static int gear_hit(int species,int target,int attack,int gear,int shield,bool embargo) {
+static void gear_fixture(int species,int target,int attack,int gear,int shield,bool embargo) {
     reset();
     load(&party,species,42,attack,gear);
     load(&enemy,target,70,BD_SPLASH,shield);
@@ -21,6 +21,9 @@ static int gear_hit(int species,int target,int attack,int gear,int shield,bool e
     b.mon[1].spe=50;
     b.effect[0].embargo=b.effect[1].embargo=embargo?2:0;
     b.rng=0x12345678;
+}
+static int gear_hit(int species,int target,int attack,int gear,int shield,bool embargo) {
+    gear_fixture(species,target,attack,gear,shield,embargo);
     move(0);
     CHECK(dealt(1)>0);
     return dealt(1);

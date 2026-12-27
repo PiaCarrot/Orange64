@@ -3,11 +3,11 @@ from argparse import ArgumentParser
 from pathlib import Path
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from move_analogs import OUTPUT, assignments, render
+from qa_temp import scratch, scratch_env
 
 
 def check_roles(rows):
@@ -91,12 +91,13 @@ int main(void) {
 
 
 def lookup(rows, cc):
-    with TemporaryDirectory(prefix='iw-moves-') as directory:
+    with scratch('iw-moves-') as directory:
+        env = scratch_env(directory)
         exe = Path(directory)/'lookup'
         subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-O2', '-Isrc',
                         'src/move_fx.c', 'src/battle_data.c', '-x', 'c', '-', '-lm',
-                        '-o', str(exe)], input=HARNESS, text=True, check=True, cwd=ROOT)
-        output = subprocess.check_output([str(exe)], cwd=ROOT, text=True)
+                        '-o', str(exe)], input=HARNESS, text=True, check=True, cwd=ROOT, env=env)
+        output = subprocess.check_output([str(exe)], cwd=ROOT, text=True, env=env)
     expected = [(move.id, donor.id) for move, donor, *_ in rows]
     assert [tuple(map(int, line.split())) for line in output.splitlines()] == expected
 

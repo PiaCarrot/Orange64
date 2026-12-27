@@ -4,8 +4,8 @@
 enum {
     CORAL_NONE, ROCK_A, ROCK_B, ROCK_C, ROCK_D,
     FAN_PINK, FAN_GOLD, HIGH_PINK, HIGH_GOLD,
-    GRASS_A, GRASS_B, GRASS_C, GRASS_D, SPONGE, CORAL_SHAPES,
-    REEF_PIECES=17*17+64
+    GRASS_A, GRASS_B, GRASS_C, GRASS_D, SPONGE, HIGH_CUP, SPAR, CORAL_SHAPES,
+    REEF_PIECES=23*23
 };
 typedef struct {
     T3DVertPacked v[32] __attribute__((aligned(16)));
@@ -13,16 +13,16 @@ typedef struct {
 } GardenMesh;
 typedef struct {
     float x,y,z;
-    uint8_t stone,growth;
+    uint8_t stone,growth,side;
 } ReefFeature;
 typedef struct {
     uint32_t magic,area;
-    int size;
+    int size,cx,cz;
     GardenMesh shape[CORAL_SHAPES];
     ReefFeature feature[REEF_PIECES];
     T3DMat4FP pose[REEF_PIECES] __attribute__((aligned(16)));
 } Garden;
-_Static_assert(sizeof(Garden)<=73728,"garden cache");
+_Static_assert(sizeof(Garden)<=STAGE_SIDE_BYTES,"garden cache");
 
 static inline Pt garden_point(float u,float y,float v) {
     return P(origin_x+u,y,origin_z+v);
@@ -88,16 +88,16 @@ static void fan_coral(GardenMesh *mesh,bool pink,bool high) {
     }
 }
 
-static void reef_sponges(GardenMesh *mesh) {
+static void reef_sponges(GardenMesh *mesh,float base) {
     mesh->n=0;
     for(int j=0;j<2;j++) {
         Pt rim[4],inner[4],foot[4];
-        float u=j?.193f:-.193f,v=.165f*j,y=j?.94f:.73f;
+        float u=j?.193f:-.193f,v=.165f*j,y=base+(j?.94f:.73f);
         for(int k=0;k<4;k++) {
             float x=dx[k*2]*.31f,z=dz[k*2]*.31f;
             rim[k]=garden_point(u+x,y,v+z);
             inner[k]=garden_point(u+x*.56f,y-.01f,v+z*.56f);
-            foot[k]=garden_point(u*.87f+x*.6f,0,v+z*.63f);
+            foot[k]=garden_point(u*.87f+x*.6f,base,v+z*.63f);
         }
         for(int k=0;k<4;k++) {
             int l=(k+1)&3;
@@ -107,11 +107,32 @@ static void reef_sponges(GardenMesh *mesh) {
     }
 }
 
+// Crystal Cave's submerged shelves carry a few pale mineral clusters.
+static void crystal_fan(GardenMesh *mesh) {
+    mesh->n=0;
+    for(int i=0;i<2;i++) {
+        Pt rim[4],foot[4];
+        float u=i?.27f:-.19f,h=i?1.31f:1.76f;
+        Pt tip=garden_point(u*2,h,.38f);
+        for(int j=0;j<4;j++) {
+            float x=dx[j*2]*.22f,z=dz[j*2]*.22f;
+            foot[j]=garden_point(u+x,.54f,z);
+            rim[j]=garden_point(u*1.76f+x,h-.31f,.28f+z);
+        }
+        for(int j=0;j<4;j++) {
+            int k=(j+1)&3;
+            Color c=j==0?0x52ddff:j==1?0xc6f7fc:0x798adb;
+            frond(mesh,rim[j],rim[k],foot[k],foot[j],c,0x373c96);
+            frond(mesh,tip,tip,rim[k],rim[j],0xf3ffff,c);
+        }
+    }
+}
+
 static void reef_place(Garden *garden,float x,float y,float z,float size,float h,
                        int angle,unsigned rock,unsigned growth) {
     assert(garden->size<REEF_PIECES);
     int k=garden->size++;
-    garden->feature[k]=(ReefFeature){x,y,z,rock,growth};
+    garden->feature[k]=(ReefFeature){x,y,z,rock,growth,0};
     T3DMat4FP *rot=garden->pose+k;
     t3d_mat4fp_identity(rot);
     t3d_mat4fp_set_float(rot,0,0,size*dx[angle]);
@@ -121,6 +142,67 @@ static void reef_place(Garden *garden,float x,float y,float z,float size,float h
     t3d_mat4fp_set_float(rot,1,1,h);
     t3d_mat4fp_set_pos(rot,(float[]){x*SCALE,y*SCALE,z*SCALE});
 }
+// The rock shelves and their colonies use the very same anchor.
+// Recess roots into the wall so even a one-cell passage stays open.
+static inline float reef_ledge(unsigned n,bool low) {
+    return low?-9.44f-.126f*((n>>4)&15):-4.01f-.14f*(n&15);
+}
+static inline float reef_shift(unsigned n) {
+    return .075f*((int)((n>>8)&15)-7);
+}
+
+// Four-unit pieces stay pinned to the map. Changing a cluster rebuilds
+// its instance matrices while keeping the same small set of meshes.
+static void deep_garden(Garden *garden,int area,int cx,int cz) {
+    garden->cx=cx;garden->cz=cz;garden->size=0;
+    for(int j=cz-11;j<=cz+11;j++)for(int i=cx-11;i<=cx+11;i++) {
+        if(deep_reserved(area,i+deep_cx(area),j+deep_cz(area)))continue;
+        char c=dive_cell(area,i+deep_cx(area),j+deep_cz(area));
+        if(deep_wall(c)) {
+            // At most one planted shelf per wall cell, anchored to its
+            // exposed side and set into the stone outside the swim lane.
+            unsigned h=seed(i+211,j+155);
+            if((h&3)==0)continue;
+            for(int k=0;k<4;k++) {
+                int side=((h>>4)+k*2)&6;
+                float u=dx[side],v=dz[side];
+                char water=dive_cell(area,i+deep_cx(area)+(int)u,j+deep_cz(area)+(int)v);
+                if(deep_wall(water) || water=='S' || water=='D')continue;
+                unsigned n=seed((i+deep_cx(area))*13+side,j+deep_cz(area)+93);
+                bool low=(h&2)!=0;
+                float off=reef_shift(n)*(low?-1:1);
+                float x=i*4+2+u*2.08f+v*off,z=j*4+2+v*2.08f-u*off;
+                int shape=(h&7)==5?HIGH_CUP:area==CRYSTAL_B2F && (h&4)?SPAR:HIGH_PINK+((h>>6)&1);
+                float scale=1.07f+.081f*((h>>23)&7);
+                reef_place(garden,x,reef_ledge(n,low)-.61f*scale,z,
+                           1.13f+.096f*((h>>26)&7),scale,(side+6)&7,0,shape);
+                garden->feature[garden->size-1].side=side+1;
+                break;
+            }
+            continue;
+        }
+        if(c=='S' || c=='D')continue;
+        ReefPatch patch=reef_patch(area,i,j);
+        float x=patch.x,z=patch.z;
+        unsigned n=patch.variation;
+        int rock=reef_rock(patch)?ROCK_A+((n>>8)&3):0,growth=0;
+        float h=patch.size,wide=h;
+        if(c=='g') {
+            rock=0;
+            growth=GRASS_A+((n>>5)&3);
+            wide=2.65f;h=4.27f+.32f*((n>>6)&7);
+        } else if(reef_fan(patch)) {
+            growth=(rock?HIGH_PINK:FAN_PINK)+((n>>6)&1);
+            wide*=1.26f;
+            if(!rock)h*=1.36f;
+        }
+        else if((n&3)==2)growth=GRASS_A+((n>>5)&3);
+        else if((n&7)==4)growth=SPONGE;
+        if(!rock && !growth)continue;
+        reef_place(garden,x,reef_bottom(x,z)-.21f,z,wide,h,(n>>17)&7,rock,growth);
+    }
+    data_cache_hit_writeback(garden->pose,garden->size*sizeof(T3DMat4FP));
+}
 static void plant_reef(Garden *garden,unsigned area) {
     garden->size=0;
     garden->area=area;
@@ -129,30 +211,11 @@ static void plant_reef(Garden *garden,unsigned area) {
         reef_boulder(garden->shape+ROCK_A+j,seed(j,442));
         fan_coral(garden->shape+FAN_PINK+j,!(j&1),j>1);
     }
-    reef_sponges(garden->shape+SPONGE);
-    for(int j=0;j<32;j++) {
-        float a=.19634954f*j;
-        unsigned n=seed(j,294);
-        float r=40.7f+.18f*(n&7),u=sinf(a),v=cosf(a);
-        reef_place(garden,r*u,-16.5f,r*v,3.64f,16.5f+.34f*((n>>7)&31),
-                   (n>>4)&7,ROCK_A+(n&3),0);
-        reef_place(garden,(r-2.85f)*u,-15,(r-2.85f)*v,1.89f,5.3f+.51f*((n>>5)&15),
-                   n&7,ROCK_A+((n>>4)&3),0);
-    }
-    for(int j=-8;j<=8;j++)for(int i=-8;i<=8;i++) {
-        ReefPatch patch=reef_patch(area,i,j);
-        float u=patch.x,v=patch.z;
-        if(u*u+v*v>36*36)continue;
-        unsigned n=patch.variation;
-        int rock=reef_rock(patch)?ROCK_A+((n>>8)&3):0,growth=0;
-        if(reef_fan(patch))growth=(rock?HIGH_PINK:FAN_PINK)+((n>>6)&1);
-        else if((n&3)==2 || (n&7)==3)growth=GRASS_A+((n>>5)&3);
-        else if((n&7)==4)growth=SPONGE;
-        if(!rock && !growth)continue;
-        reef_place(garden,u,reef_bottom(u,v)-.29f,v,patch.size,patch.size,(n>>17)&7,rock,growth);
-    }
+    reef_sponges(garden->shape+SPONGE,0);
+    reef_sponges(garden->shape+HIGH_CUP,.58f);
+    crystal_fan(garden->shape+SPAR);
     data_cache_hit_writeback(garden->shape,sizeof(garden->shape));
-    data_cache_hit_writeback(garden->pose,garden->size*sizeof(T3DMat4FP));
+    garden->cx=garden->cz=-255;
 }
 static inline void reef_draw(const Garden *garden,int slot,int shape) {
     const GardenMesh *p=garden->shape+shape;
@@ -163,8 +226,10 @@ static inline void reef_draw(const Garden *garden,int slot,int shape) {
 }
 static void sea_garden(const Mount *m) {
     Garden *garden=overworld_borrow(1,sizeof(Garden));
-    if(resident_ride!=RIDE_DIVE || garden->magic!=0x4957464e || garden->area!=(unsigned)game->area)
-        plant_reef(garden,game->area);
+    if(resident_ride!=RIDE_DIVE || garden->magic!=0x4957464e || garden->area!=m->place)
+        plant_reef(garden,m->place);
+    int cx=4*(int)floorf(m->x/16+.5f),cz=4*(int)floorf(m->z/16+.5f);
+    if(garden->cx!=cx || garden->cz!=cz)deep_garden(garden,m->place,cx,cz);
     float s=origin_x-m->x,t=origin_z-m->z;
     ReefSand *sand=overworld_borrow(0,sizeof(ReefSand));
     t3d_matrix_push(&sand->shift);
@@ -179,18 +244,18 @@ static void sea_garden(const Mount *m) {
     for(int k=0;k<garden->size;k++) {
         const ReefFeature *p=garden->feature+k;
         float x=s+p->x,z=t+p->z;
-        if(k<64) {
-            if(air_visible(x,-7,z,9,35))reef_draw(garden,k,p->stone);
-            continue;
-        }
-        if(!air_visible(x,p->y+1,z,3.1f,29))continue;
+        if(!air_visible(x,p->y+2.5f,z,4.3f,29))continue;
         float range=(x-eye_x)*(x-eye_x)+(z-eye_z)*(z-eye_z);
         if(range<6)continue;
+        if(p->side) {
+            int k=p->side-1;
+            if((eye_x-x)*dx[k]+(eye_z-z)*dz[k]<.26f)continue;
+        }
         if(p->stone)reef_draw(garden,k,p->stone);
-        if(p->growth && range<22*22)near[n++]=k;
+        if(p->growth && range<26*26)near[n++]=k;
     }
     travel_solid();
-    light_ink(light.stars>110?0x8879a4:0xefd9dc,light.stars>110?0x061430:0x032035);
+    light_ink(light.stars>110?0xb39cca:0xfff3e8,light.stars>110?0x061430:0x032035);
     for(int j=0;j<4;j++)sea_kelp(garden->shape+GRASS_A+j,m->clock,j);
     for(int j=0;j<n;j++) {
         int k=near[j];

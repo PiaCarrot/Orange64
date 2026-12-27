@@ -1,6 +1,6 @@
 #include "reef.h"
 
-// The water column is a local projection beneath the chosen Surf point.
+// Project the submerged maps in four-unit cells.
 // Sand, shoals and light wells stay anchored while the camera orbits.
 __asm__(".pushsection .rodata\n.balign 16\nreef_maps:\n.incbin \"art/reef_tiles.i4\"\n.popsection");
 extern const uint8_t reef_maps[4096];
@@ -17,31 +17,22 @@ static void sea_lace(int layer,float u,float v) {
     rdpq_tex_upload(TILE0,&img,&parms);
     t3d_state_set_drawflags(T3D_FLAG_SHADED|T3D_FLAG_DEPTH|T3D_FLAG_TEXTURED|T3D_FLAG_NO_LIGHT);
 }
-static float nearest_light(const Mount *m,float x,float z) {
-    float r2=1e5f;
-    for(int j=0;j<m->openings;j++)r2=fminf(r2,reef_dist2(x,z,m->opening[j]));
-    return 1.f-ride_ease((r2-4)*.024f);
-}
-
 // The inactive terrain window holds the complete 12 by 12 seabed.
 // Build each visible page once. Both texture passes and all later
 // camera angles reuse the same RSP positions and baked light wells.
 typedef struct {
     T3DMat4FP shift;
     uint32_t magic;
-    uint16_t ready[12];
-    int openings;
-    Opening centers[OPENINGS];
+    uint16_t ready[12][12];
+    int place;
     T3DVertPacked page[144][13] __attribute__((aligned(16)));
 } ReefSand;
-_Static_assert(sizeof(ReefSand)<=73728,"sand cache");
+_Static_assert(sizeof(ReefSand)<=STAGE_SIDE_BYTES,"sand cache");
 static ReefSand *sand_cache(const Mount *m) {
     ReefSand *sand=overworld_borrow(0,sizeof(ReefSand));
-    if(resident_ride!=RIDE_DIVE || sand->magic!=0x49575344 || sand->openings!=m->openings ||
-       memcmp(sand->centers,m->opening,sizeof(sand->centers))) {
+    if(resident_ride!=RIDE_DIVE || sand->magic!=0x49575344 || sand->place!=m->place) {
         sand->magic=0x49575344;
-        sand->openings=m->openings;
-        memcpy(sand->centers,m->opening,sizeof(sand->centers));
+        sand->place=m->place;
         memset(sand->ready,0,sizeof(sand->ready));
         t3d_mat4fp_identity(&sand->shift);
     }
@@ -54,13 +45,13 @@ static void sand_page(T3DVertPacked *page,int i,int j,const Mount *m) {
     for(int k=0;k<25;k++) {
         int u=i*4+k%5,v=j*4+k/5;
         int x=u*2-48,z=v*2-48;
-        int16_t height=reef_nodes[v][u];
-        float glow=nearest_light(m,x,z);
+        int16_t height=reef_nodes[reef_sample(v)][reef_sample(u)];
+        float glow=1-ride_ease(.42f+.14f*deep_edge(m->place,x,z));
         int l=(int)fmaxf(0,fminf(256,90+glow*139+(height/128.f+14.6f)*35));
         int16_t *pos=t3d_vertbuffer_get_pos(page,k),*uv=t3d_vertbuffer_get_uv(page,k);
         pos[0]=x*SCALE;pos[1]=height;pos[2]=z*SCALE;
         *t3d_vertbuffer_get_color(page,k)=(color_mix(0x208eac,0xfdfad3,l)<<8)|255;
-        uv[0]=512*u;uv[1]=512*v;
+        uv[0]=512*(k%5);uv[1]=512*(k/5);
     }
     data_cache_hit_writeback(page,26*16);
 }
@@ -70,12 +61,16 @@ static void sea_sand(const Mount *m) {
     int n=0;
     float x0=origin_x-m->x-44,z0=origin_z-m->z-44;
     float pulse=m->clock;
-    for(int j=0;j<12;j++)for(int i=0;i<12;i++) {
+    int a=(int)floorf(m->x*.125f);
+    int b=(int)floorf(m->z*.125f);
+    for(int j=b;j<b+12;j++)for(int i=a;i<a+12;i++) {
         if(!air_visible(x0+i*8,-14.6f,z0+j*8,6.58f,31))continue;
-        T3DVertPacked *page=sand->page[j*12+i];
-        if(!(sand->ready[j]&(1<<i))) {
+        int col=(i+36)%12,row=(j+36)%12;
+        unsigned tag=1+(j+32)*64+(i+32);
+        T3DVertPacked *page=sand->page[row*12+col];
+        if(sand->ready[row][col]!=tag) {
             sand_page(page,i,j,m);
-            sand->ready[j]|=1<<i;
+            sand->ready[row][col]=tag;
         }
         mesh[n++]=page;
     }
@@ -103,51 +98,48 @@ static void sea_sand(const Mount *m) {
     travel_solid();
 }
 static void sea_roof(const Mount *m) {
-    // Deep blue in closed water, a disc of rippling light directly below
-    // the original surface position and each reachable alternate exit.
+    // Keep the ceiling bright over every cell that allows resurfacing.
     float x0=origin_x-m->x,z0=origin_z-m->z;
     float phase=fmodf(m->clock*1.4f,32.f);
     bind_ocean();
     rdpq_mode_combiner(RDPQ_COMBINER1((TEX0,0,SHADE,0),(0,0,0,1)));
     t3d_state_set_drawflags(T3D_FLAG_SHADED|T3D_FLAG_DEPTH|T3D_FLAG_TEXTURED|T3D_FLAG_NO_LIGHT);
-    for(int j=-4;j<4;j++)for(int i=-4;i<4;i++) {
+    int ox=(int)floorf(m->x/12),oz=(int)floorf(m->z/12);
+    for(int j=oz-4;j<oz+4;j++)for(int i=ox-4;i<ox+4;i++) {
         float x=x0+12*i,z=z0+12*j;
         if(!air_visible(x+6,0,z+6,9,38))continue;
         if(count>BATCH-4)submit();
         for(int k=0;k<4;k++) {
             int u=(i+(k<2))*12,v=(j+(k&1))*12;
-            uv_point(P(x0+u,0,z0+v),128*u,128*v,0x347eaf);
+            uv_point(P(x0+u,0,z0+v),128*u,128*v,m->place==CRYSTAL_B2F?0x243e70:0x347eaf);
         }
     }
     submit();
     sea_lace(1,32+phase,40+.2f*phase);
     rdpq_set_prim_color(RGBA32(255,255,236,255));
     rdpq_mode_combiner(RDPQ_COMBINER1((PRIM,SHADE,TEX0,SHADE),(0,0,0,1)));
-    for(int i=0;i<m->openings;i++) {
-        float x=x0+m->opening[i].x,z=z0+m->opening[i].z;
-        if(!air_visible(x,0,z,5,35))continue;
-        if(count>BATCH-17)submit();
-        int base=count;
-        uv_point(P(x,-.074f,z),2048,2048,0xf3ffeb);
-        for(int j=0;j<8;j++) {
-            int a=base+1+j,b=base+1+((j+1)&7);
-            face(base,a,b);
-            face(a,a+8,b+8);face(a,b+8,b);
-            uv_point(P(x+3.37f*dx[j],-.063f,z+3.37f*dz[j]),2048+861*dx[j],2048+861*dz[j],0x70edf3);
-        }
-        for(int j=0;j<8;j++) {
-            float r=4.51f+.28f*wave_sin(j*4.82f+clock_s*1.72f);
-            uv_point(P(x+r*dx[j],-.048f,z+r*dz[j]),2048+1182*dx[j],2048+1182*dz[j],0x125989);
+    int ax=(int)floorf(m->x/4),az=(int)floorf(m->z/4);
+    for(int b=az-10;b<=az+10;b++)for(int a=ax-10;a<=ax+10;a++) {
+        if(dive_cell(m->place,a+deep_cx(m->place),b+deep_cz(m->place))!='j')continue;
+        float u=x0+4*a,v=z0+4*b;
+        if(!air_visible(u+2,0,v+2,3.2f,33))continue;
+        if(count>BATCH-4)submit();
+        for(int k=0;k<4;k++) {
+            int i=a+(k<2),j=b+(k&1);
+            float edge=deep_edge(m->place,4*i,4*j);
+            int f=(int)(ride_ease(-edge*.26f)*202);
+            uv_point(P(x0+4*i,-.039f,z0+4*j),512*i,512*j,color_mix(0x48bcce,0xd6fff5,f));
         }
     }
     travel_solid();
 }
 
 #include "reef_garden.inc"
+#include "deep_stage.inc"
 
-static void dive_bubble(Pt p,float r,int alpha) {
+static void water_bubble(Pt p,float r,int alpha) {
     float x=p.x,y=p.y,z=p.z;
-    if(!air_visible(x,y,z,r,23) || y>-.05f || (x-eye_x)*(x-eye_x)+(z-eye_z)*(z-eye_z)<36*r*r)return;
+    if(!air_visible(x,y,z,r,23) || (x-eye_x)*(x-eye_x)+(z-eye_z)*(z-eye_z)<36*r*r)return;
     if(count>BATCH-13)submit();
     int k=count;
     sky_point(p,0x52aeec,alpha/4);
@@ -163,6 +155,12 @@ static void dive_bubble(Pt p,float r,int alpha) {
     sky_point(P(a.x,a.y+.27f*r,a.z),0xffffff,alpha);
     sky_point(P(a.x+.32f*r*cs,a.y-.21f*r,a.z-.32f*r*sn),0xffffff,alpha);
     face(k+9,k+10,k+11);
+}
+
+// Field positions are measured down from the surface. In a battle,
+// the origin is at the bottom of the reef and every bubble rises above it.
+static void dive_bubble(Pt p,float r,int alpha) {
+    if(p.y<=-.05f)water_bubble(p,r,alpha);
 }
 static void dive_glow(const Mount *m,const float lips[3]) {
     // The volume pass is depth tested against both swimmers, so the
@@ -187,7 +185,7 @@ static void dive_glow(const Mount *m,const float lips[3]) {
             if(count>BATCH-6)submit();
             int k=count;
             for(int h=-1;h<=1;h++) {
-                int l=h?0:77+(int)(19*wave_sin(.83f*t+j*5.19f));
+                int l=h?0:55+(int)(16*wave_sin(.83f*t+j*5.19f));
                 sky_point(P(u+cs*w*h,-.073f,v-sn*w*h),0xcffffa,l);
                 sky_point(P(a+cs*d*h,-14.2f,b-sn*d*h),0x80f1ed,l/10);
             }
@@ -246,50 +244,51 @@ static void reef_frame(const Game *g,surface_t *surface,Pt *feet,Pt *rider,Saddl
     float yaw=m->heading-3.14159265f+trail*(1-close)+portrait*close;
     float base=(m->y+.11f)*(1-close)+(lips[1]+.079f)*close;
     float u=lips[0]*close,v=lips[2]*close;
-    float cam_floor=reef_bottom(m->x+u+sinf(yaw)*dist,m->z+v+cosf(yaw)*dist)+1.42f;
+    bool grotto=m->place==CRYSTAL_B2F;
+    // Move closer before the trailing camera crosses a bank. In a
+    // one-cell tunnel, trade horizontal distance for a higher angle
+    // to keep the full mount in view. Leave portraits at eye level.
+    float ux=sinf(yaw),uz=cosf(yaw);
+    float reach=dist*cosf(pitch);
+    for(float r=.125f;r<=reach+.13f;r+=.25f) {
+        if(deep_clear(m->place,m->x+u+ux*r,m->z+v+uz*r,.45f))continue;
+        float space=fmaxf(.15f,r-.23f);
+        dist=fminf(dist,fmaxf(4.29f,space/cosf(pitch)));
+        if(space<dist*cosf(pitch)) {
+            float desired=fminf(1.035f,acosf(space/dist));
+            pitch+=fmaxf(0,desired-pitch)*(1-close);
+        }
+        break;
+    }
+    float cam_floor=reef_bottom(m->x+u+sinf(yaw)*cosf(pitch)*dist,m->z+v+cosf(yaw)*cosf(pitch)*dist)+1.42f;
     pitch=fminf(pitch,asinf(fmaxf(-.96f,fminf(.96f,(-.37f-base)/dist))));
     pitch=fmaxf(pitch,asinf(fmaxf(-.96f,fminf(.96f,(cam_floor-base)/dist))));
     bool night=light.stars>110;
-    Color water=night?0x0e2a59:0x0c6e98;
+    Color water=grotto?0x162f65:night?0x0e2a59:0x0c6e98;
     full_daylight=false;
-    light.stone=night?0x298697:0x53cbd9;light.ambient=0x052a43;
+    light.stone=night?0x4e8baf:grotto?0x8ebefe:0x86dace;light.ambient=0x052339;
     light.leaf=0x42b9bd;light.leaf_shade=0x042836;
     light.actor=night?0x849ab3:0xd4e7f1;
     light.bounce=0x05142a;
-    begin_stage(g,surface,P(u,base,v),yaw,pitch,dist,54,false);
+    // Pulling in within a narrow tunnel should not crop the rider.
+    float widen=ride_ease((7.85f-dist)/3.54f)*(1-close);
+    float fov=54+18*widen;
+    begin_stage(g,surface,P(u,base,v),yaw,pitch,dist,fov,false);
+    // Cover the entire water backdrop when a nearby bank widens the lens.
+    float tangent=tanf(T3D_DEG_TO_RAD(fov)*.5f);
     rdpq_mode_zbuf(false,false);
     rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
     t3d_state_set_drawflags(T3D_FLAG_SHADED|T3D_FLAG_NO_LIGHT);
-    gradient(screen_at(-5,-5,36,.511f),screen_at(325,-5,36,.511f),
-             screen_at(325,245,36,.511f),screen_at(-5,245,36,.511f),
+    gradient(screen_at(-5,-5,36,tangent),screen_at(325,-5,36,tangent),
+             screen_at(325,245,36,tangent),screen_at(-5,245,36,tangent),
              water,water);
     submit();
     rdpq_mode_zbuf(true,true);
-    travel_fog(water,8.34f,30.3f);
+    travel_fog(water,grotto?5.6f:8.34f,grotto?22.f:30.3f);
     sea_roof(m);
     sea_sand(m);
+    deep_banks(m);
+    deep_gate(m);
     sea_garden(m);
-}
-
-// A shoal follows two continuous circuits around the light wells. These
-// are ordinary animated rigs sharing one set of texture and pose keys.
-static void reef_school(const Mount *m) {
-    float t=m->clock;
-    int limit=get_memory_size()>4*1024*1024?5:3;
-    for(int group=0;group<4;group++) {
-        float a=group==0?t*.226f-.64f:group*2.091f-t*.139f;
-        float r=group==0?8.5f:22.f;
-        if(!air_visible(origin_x+r*sinf(a)-m->x,-8,origin_z-r*cosf(a)-m->z,8,28))continue;
-        for(int j=0;j<limit;j++) {
-            float angle=a-(group?-1:1)*1.17f*j/r;
-            float wave=t*1.04f+j*1.3f+group;
-            float radius=r+.56f*wave_sin(wave)+.97f*(j&1);
-            float u=radius*sinf(angle)-m->x, v=-radius*cosf(angle)-m->z;
-            float h=-(group?8.5f:6.4f)+1.37f*wave_sin(a*2.12f+j*.44f+group)+.25f*wave_sin(wave*1.82f);
-            if(!air_visible(origin_x+u,h,origin_z+v,1.14f,25))continue;
-            float avoid=fmaxf(0,1-(u*u+v*v+(m->y-h)*(m->y-h))*.055f);
-            float yaw=(group?-1.57f:1.57f)-angle+.16f*wave_sin(wave*1.98f);
-            monster_draw(1,u,h-1.7f*avoid,v,yaw,.86f-.069f*j,t);
-        }
-    }
+    deep_objects(m);
 }

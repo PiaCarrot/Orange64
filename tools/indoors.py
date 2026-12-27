@@ -1,8 +1,8 @@
-"""Extract IslandWalker's rooms through Mikan for the N64 scene renderer.
+"""Extract IslandWalker's rooms through Moro for the N64 scene renderer.
 
 Run python3 tools/indoors.py ~/IslandWalker from the project. The decoded
 images use 5-bit channels throughout, so the palette never makes an RGB8
-round trip. PNG previews are a separate export under build/indoor.
+round trip. Use --no-previews to skip the separate PNG export.
 """
 from pathlib import Path
 from struct import pack
@@ -10,10 +10,15 @@ import argparse
 import re
 import subprocess
 import zlib
-import room_import
+from world import room_import
+from world import room_finishes
+from world import eastern_maps
+from world import indoor_workshops
+from world import kinnow_rooms
+from library import preview_root
 
 BASE = Path(__file__).resolve().parents[1]
-PREVIEW = BASE / 'build' / 'indoor'
+PREVIEW = preview_root() / 'indoor'
 ART = BASE / 'art' / 'indoors.ci4'
 ROOMS = {
     'HOME_1F': ('PlayersHouse1F', 'PLAYERS_HOUSE_1F'),
@@ -28,10 +33,13 @@ SYMBOLS = {'FLOOR': '.', 'WALL': '#', 'COUNTER': '=', 'WARP_CARPET_DOWN': 'D',
 SYMBOLS.update({'DOOR': '^', 'WARP_CARPET_LEFT': '<', 'WARP_CARPET_RIGHT': '>',
                 'WARP_PANEL': '@', 'HOP_RIGHT': 'r', 'HOP_LEFT': 'l', 'HOP_UP': 'u',
                 'HOP_DOWN': 'd', 'UP_WALL': '_', 'PC': 'P', 'PC_2F_SIGN': '!',
-                'MART_SHELF': 's'})
+                'MART_SHELF': 's', 'SPIN_UP': 'U', 'SPIN_DOWN': 'V',
+                'SPIN_LEFT': '[', 'SPIN_RIGHT': ']', 'STOP_SPIN': 'o',
+                'SINISTER_MACHINE': '%', 'PERSIAN_STATUE': '$'})
 WALKABLE = ('FLOOR', 'WARP_CARPET_DOWN', 'STAIRCASE', 'LADDER', 'DOOR',
             'WARP_CARPET_LEFT', 'WARP_CARPET_RIGHT', 'WARP_PANEL', 'HOP_RIGHT',
-            'HOP_LEFT', 'HOP_UP', 'HOP_DOWN', 'UP_WALL')
+            'HOP_LEFT', 'HOP_UP', 'HOP_DOWN', 'UP_WALL', 'SPIN_UP', 'SPIN_DOWN',
+            'SPIN_LEFT', 'SPIN_RIGHT', 'STOP_SPIN')
 
 
 def commands(asm, op):
@@ -110,7 +118,7 @@ class Tileset:
             for k, key in enumerate(('wall_water', 'lab_water'), 0x22):
                 frame = (gfx / 'lab' / (key + '.2bpp')).read_bytes()[:16]
                 self.banks[0][16*k:16*k+16] = frame
-        elif name in ('beach_house', 'mikan_gym'):
+        elif name in ('beach_house', 'mikan_gym', 'rocket_hideout', 'mateos_house', 'cable_station'):
             self.palette = palette(gfx / (name + '.pal'))
         else:
             assert name in ('players_house', 'players_room', 'gate', 'pokecenter', 'mart')
@@ -146,7 +154,8 @@ class Room:
         self.name, self.symbol = ROOMS[key]
         maps = (source / 'data/maps/maps.asm').read_text(encoding='utf-8')
         [meta] = [args for args in commands(maps, 'map') if args[0] == self.name]
-        assert meta[2] in ('INDOOR', 'GATE') and meta[6] == 'PALETTE_DAY'
+        assert meta[2] in ('INDOOR', 'GATE') or (key.startswith('RADIO_') and meta[2] == 'DUNGEON')
+        assert meta[6] == {'ABANDONED_HOUSE': 'PALETTE_NITE', 'ROUTE_55_MANIACS_HOUSE': 'PALETTE_EVE'}.get(key, 'PALETTE_DAY')
         ts = meta[1][len('TILESET_'):].lower()
         if ts not in tilesets:
             tilesets[ts] = Tileset(source, ts)
@@ -164,7 +173,7 @@ class Room:
             # ToggleMaptileDecorations replaces the stored empty bedroom.
             self.blocks[2*(self.w//2)] = room_decoration(source, 'FEATHERY_BED')
             self.blocks[3] = room_decoration(source, 'TOWN_MAP')
-        self.asm = (source / 'maps' / (self.name + '.asm')).read_text(encoding='utf-8')
+        self.asm = eastern_maps.map_script(source, self.name)
         retail = re.sub(r'(?ms)^if DEF\(_DEBUG\).*?^endc', '', self.asm.split('_MapEvents:', 1)[1])
         self.events = {op: list(commands(retail, op)) for op in
                        ('warp_event', 'coord_event', 'bg_event', 'object_event')}
@@ -240,8 +249,8 @@ def silhouette(pixels, widths):
 
 
 class Atlas:
-    def __init__(self):
-        self.pages = [image(64, 32) for _ in range(13)]
+    def __init__(self, pages=14):
+        self.pages = [image(64, 32) for _ in range(pages)]
         self.rects = {}
 
     def put(self, key, page, x, y, pixels):
@@ -528,23 +537,13 @@ def build_atlas(source, rooms, sprites):
     atlas = Atlas()
     put = atlas.put
 
-    # A single upload covers the six rooms' most common surfaces.
-    put('WOOD_FLOOR', 0, 0, 0, crop(loft, 16, 48))
-    put('TILE_FLOOR', 0, 16, 0, crop(home, 0, 32))
+    glazes = room_finishes.ceramic
+    put('TILE_FLOOR', 0, 0, 0, glazes(32,16,'879891 c0d2d0 f2e8d8 95bcca',checker=True))
     put('BLUE_CARPET', 0, 32, 0, crop(home, 160, 16))
-    # The same source diamonds occupy only 1-2 pixels on an oblique
-    # horizontal plane. Use a closer pair of inks to reduce shimmer in motion.
-    def lab_tile(x, z, color, light):
-        def pixel(rgb):
-            r, g, b = rgb
-            return (r << 11) | (g << 6) | (b << 1) | 1
-        return [[pixel(light if c == 0xdff7 else color) for c in line]
-                for line in crop(lab, x, z)]
-
-    put('LAB_FLOOR', 0, 48, 0, lab_tile(48, 48, (16, 18, 19), (20, 22, 22)))
+    put('LAB_FLOOR', 0, 48, 0, glazes(16,16,'879891 b5cccf c0d2d0 6a99a8',accent=True))
     put('WOOD_WALL', 0, 0, 16, crop(loft, 16, 0))
     put('LAB_WALL', 0, 16, 16, crop(lab, 32, 0))
-    put('POOL_FLOOR', 0, 32, 16, lab_tile(144, 112, (12, 19, 24), (17, 23, 26)))
+    put('POOL_FLOOR', 0, 32, 16, glazes(16,16,'6a99a8 95bcca b5cccf 6a99a8'))
     put('LAB_DARK', 0, 48, 16, crop(lab, 160, 16, 16, 8)*2)
 
     put('HOME_RUG', 1, 0, 0, crop(home, 32, 112, 32, 16))
@@ -638,13 +637,13 @@ def build_atlas(source, rooms, sprites):
     return atlas
 
 
-def validate(source, rooms, atlas, islands):
+def validate(source, rooms, banks):
     header = (BASE / 'src/indoors.h').read_text(encoding='utf-8')
     expected = set(re.findall(r'\bIT_(\w+)', header)) - {'COUNT'}
-    assert not atlas.rects.keys() & islands.rects.keys()
-    assert expected == (atlas.rects.keys() | islands.rects.keys()), expected ^ (atlas.rects.keys() | islands.rects.keys())
-    assert len(atlas.pages) == len(islands.pages)
-    for bank in (atlas, islands):
+    assert len(banks) == int(re.search(r'INDOOR_BANKS = (\d+)', header)[1])
+    keys = [key for bank in banks for key in bank.rects]
+    assert len(keys) == len(set(keys)) and set(keys) == expected, expected ^ set(keys)
+    for bank in banks:
         validate_bank(bank, header)
 
 
@@ -659,7 +658,15 @@ def validate(source, rooms, atlas, islands):
     assert rooms['HOME_2F'].collision(6, 0) == 'TOWN_MAP'
     assert rooms['LAB'].collision(0, 5) == 'FLOOR'
     assert rooms['LAB'].ts.collisions[0x1d] == ['FLOOR', 'FLOOR', 'LADDER', 'FLOOR']
+    # Buying the bed clears both southern cells along the east wall.
+    shop = rooms['CURIO_SHOP']
+    assert list(room_import.commands_change(shop.asm)) == [(8, 8, 0x54)]*2
+    assert shop.ts.collisions[0x54] == ['FLOOR']*4
+    assert [shop.collision(9, z) for z in (8, 9)] == ['WALL', 'WALL']
     for room in rooms.values():
+        if room.key.startswith('RADIO_'):
+            room_import.radio_paths(room, WALKABLE)
+            continue
         for op in ('coord_event', 'warp_event'):
             for x, z, *_ in room.events[op]:
                 assert room.collision(int(x), int(z)) in WALKABLE
@@ -701,12 +708,23 @@ def validate_bank(atlas, header):
         start = 32*len(atlas.pages) + i*1024
         pixels = [colors[n] for b in blob[start:start+1024] for n in (b >> 4, b & 15)]
         assert pixels == [pixel for row in page for pixel in row]
-def c_source(rooms, atlas, islands, revision):
-    lines = [f'// Generated by tools/indoors.py from IslandWalker {revision}.',
+def c_source(rooms, banks):
+    lines = ['// Generated by tools/indoors.py from IslandWalker map data.',
              '#include "indoors.h"', '#include <stddef.h>', '',
              'const IndoorTexture indoor_tex[IT_COUNT] = {']
-    for name, uv in {**atlas.rects, **islands.rects}.items():
-        lines.append(f'    [IT_{name}] = ' + '{' + ', '.join(map(str, uv)) + '},')
+    for bank in banks:
+        for name, uv in bank.rects.items():
+            lines.append(f'    [IT_{name}] = ' + '{' + ', '.join(map(str, uv)) + '},')
+    lines += ['};', '', 'const HomeAppliance home_appliances[5] = {']
+    names = ['OVEN', 'WASHER', 'FRIDGE', 'FAN', 'MOWER']
+    for key in ('HOME_1F', 'CURIO_SHOP'):
+        found = [(i+1, x, z, kind[13:]) for i, (x, z, kind, *_) in enumerate(
+            rooms[key].events['object_event']) if kind.startswith('SPRITE_ROTOM_')]
+        assert [kind for i, x, z, kind in found] == names
+        if key == 'HOME_1F':
+            lines += ['    {' + x + ', ' + z + '}, // ' + kind for i, x, z, kind in found]
+        else:
+            assert [i for i, x, z, kind in found] == list(range(2, 7))
     lines += ['};', ''] + room_import.emit(rooms)
     lines.append('''};
 
@@ -741,12 +759,16 @@ int indoor_chair(int room,int x,int z) {
     }
     switch(room) {
         case ROOM_TANGELO_NORTH_HOUSE:case ROOM_TANGELO_WEST_HOUSE:
+        case ROOM_MANDARIN_HOUSE:case ROOM_CUT_MASTER_HOUSE:
             return x==7 && z==1?2:0;
         case ROOM_TANGELO_SOUTH_HOUSE:
             return (x==2 && z==2) || ((x==5 || x==6) && z==1)?2:0;
         case ROOM_TANGELO_CENTER:case ROOM_MIKAN_CENTER:case ROOM_ROUTE_52_CENTER:
-            if(x==7 && (z==6 || z==7))return 1;
+        case ROOM_FUKUHARA_CENTER:case ROOM_NAVEL_CENTER:case ROOM_KINNOW_CENTER:
+        case ROOM_MANDARIN_CENTER:case ROOM_SUNBURST_CENTER:
+            if((x==0 || x==7) && (z==6 || z==7))return 1;
             return z==5 && (x==8 || x==9)?2:0;
+        case ROOM_KINNOW_MAIL:return z==5 && (x==6 || x==7)?2:0;
         case ROOM_HANGAR:return z==5 && x>=4 && x<=7?2:0;
         case ROOM_POKECENTER_2F:
             return z==6 && x>=6 && x<=12 && x!=9?2:0;
@@ -754,6 +776,14 @@ int indoor_chair(int room,int x,int z) {
             if(z==7 && x>=4 && x<=7)return 2;
             if(z==8)return x==3?1:x==8?-1:0;
             return 0;
+        case ROOM_NAVEL_LOWER:case ROOM_NAVEL_UPPER:
+            return indoor_collision(room,x,z)==IN_UP_WALL?2:0;
+        case ROOM_ROUTE_56_GATE:case ROOM_ROUTE_59_GATE:
+            if(x==2 && z>=6 && z<=8)return 1;
+            return x==8 && z==10?-1:0;
+        case ROOM_ROUTE_57_GATE:case ROOM_ROUTE_58_GATE:
+            if(x==3 && (z==3 || z==4))return -1;
+            return z==9 && x>=4 && x<=7?2:0;
         case ROOM_ROUTE_51_GATE:case ROOM_ROUTE_53_GATE:
             return z==9 && x>=4 && x<=7?2:0;
         default:return 0;
@@ -767,12 +797,21 @@ int indoor_collision(int room, int x, int z) {
     return layout->cells[x + layout->width*z];
 }
 
+int radio_collision(int room,int x,int z,unsigned layout) {
+    if(room==ROOM_RADIO_LOBBY && x==11 && z==10 && (layout&RADIO_STAIRS))return IN_STAIRCASE;
+    if(room==ROOM_RADIO_B1 && x==32 && z==31 && (layout&RADIO_PANEL))return IN_WARP_PANEL;
+    return indoor_collision(room,x,z);
+}
+
 bool indoor_walkable(int room, int x, int z) {
-    switch (indoor_collision(room, x, z)) {
+    if(room==ROOM_CURIO_SHOP && x==9 && (z==8 || z==9))return true;
+    switch (radio_collision(room,x,z,RADIO_STAIRS|RADIO_PANEL)) {
         case IN_FLOOR: case IN_WARP_CARPET_DOWN: case IN_STAIRCASE: case IN_LADDER:
         case IN_DOOR: case IN_WARP_CARPET_LEFT: case IN_WARP_CARPET_RIGHT:
         case IN_WARP_PANEL: case IN_HOP_RIGHT: case IN_HOP_LEFT:
         case IN_HOP_UP: case IN_HOP_DOWN: case IN_UP_WALL:
+        case IN_STOP_SPIN: case IN_SPIN_UP: case IN_SPIN_DOWN:
+        case IN_SPIN_LEFT: case IN_SPIN_RIGHT:
             return true;
         default:
             return false;
@@ -847,25 +886,42 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', nargs='?', type=Path, default=Path.home() / 'IslandWalker')
     parser.add_argument('--check', action='store_true', help='Compare generated assets without writing')
+    parser.add_argument('--sprite-source', type=Path, help='Built IslandWalker checkout to supply 2bpp sprite files for a maps-only source')
+    parser.add_argument('--no-previews', action='store_true', help='Only update the packed room assets')
     args = parser.parse_args()
     root = args.source
-    revision = subprocess.check_output(['git', '-C', root, 'rev-parse', 'HEAD'], text=True).strip()
+    revision = (subprocess.check_output(['git', '-C', root, 'rev-parse', 'HEAD'], text=True).strip()
+                if (root / '.git').exists() else 'map data')
     rooms = load_rooms(root)
-    sprites = Sprites(root)
+    sprites = Sprites(args.sprite_source or root)
     atlas = build_atlas(root, rooms, sprites)
     islands = Atlas()
     room_import.materials(rooms, islands, crop, root)
-    validate(root, rooms, atlas, islands)
-    for path, data in ((BASE / 'src/indoors.c', c_source(rooms, atlas, islands, revision)),
-                       (ART, atlas.binary()+islands.binary())):
+    workshops = Atlas()
+    indoor_workshops.materials(rooms, workshops, islands, crop)
+    # Curio deliveries keep the same faces downstairs and in the shop.
+    atlas.pages[13] = workshops.pages[13]
+    # Keep common timber once with the other permanent field materials.
+    # The three streamed banks must fit alongside the largest battle loans.
+    timber=Atlas(1)
+    timber.put('ASH', 0, 0, 0, room_finishes.planks())
+    assert len(timber.binary()) == 1056
+    banks = (atlas, islands, workshops)
+    validate(root, rooms, banks)
+    for path, data in ((BASE / 'src/indoors.c', c_source(rooms, banks)),
+                       (BASE / 'art/floor.ci4', timber.binary()),
+                       (ART, b''.join(bank.binary() for bank in banks))):
         if args.check:
             if path.read_bytes() != data:
                 raise SystemExit('Source mismatch in ' + str(path))
         else:
             path.write_bytes(data)
-    if not args.check:
+    if not args.check and not args.no_previews:
         previews(rooms, sprites, atlas, revision)
         png(PREVIEW / 'islands.png', islands.sheet(), 5)
-    print(len(rooms), 'source rooms plus Blimp Hangar,', sum(r.w*r.h for r in rooms.values())+14*8, 'movement tiles,',
-          len(atlas.rects)+len(islands.rects), 'texture regions,',
-          len(atlas.binary())+len(islands.binary()), 'atlas bytes')
+        png(PREVIEW / 'workshops.png', workshops.sheet(), 5)
+        print('Room previews in', PREVIEW)
+    layouts=(*rooms.values(),*kinnow_rooms.layouts(rooms))
+    print(len(layouts)+1, 'rooms,', sum(r.w*r.h for r in layouts)+14*8, 'movement tiles,',
+          1+sum(len(bank.rects) for bank in banks), 'texture regions,',
+          len(timber.binary())+sum(len(bank.binary()) for bank in banks), 'atlas bytes')

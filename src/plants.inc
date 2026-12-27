@@ -46,13 +46,36 @@ static void ripe_berry(Pt at,float radius,Color ink) {
     }
     for(int i=0;i<16;i++)face(k+berry_faces[i][0],k+berry_faces[i][1],k+berry_faces[i][2]);
 }
+// Low branches hang below the crown. Higher fruit stays in the leaf
+// texture on Pinkan. Only the small trees from each map can be harvested.
+static void fruit_clusters(float x,float y,float z,float k,unsigned h,float d2,float opacity) {
+    if(d2>=15*15 || opacity<.2f)return;
+    bool citrus=field_district==DIST_GRAPEFRUITS;
+    float scale=k*opacity*(1-ease(d2,9*9,15*15));
+    if(scale<.1f)return;
+    for(int j=h&1;j<6;j+=2) {
+        float a=j*1.04719755f+(h&7)*.23f;
+        float u=cosf(a),v=sinf(a);
+        float toward=(eye_x-x)*u+(eye_z-z)*v;
+        if(toward<0)continue;
+        float high=y+(2.22f-.09f*((int)(h>>(4*j)&7)-3))*k;
+        float sway=.035f*wave_sin(2.7f*clock_s+x+4*j);
+        float px=x+1.58f*k*u+sway,pz=z+1.58f*k*v;
+        if(!in_view(px,high,pz,.76f))continue;
+        float r=(citrus?.28f:.23f)*scale*ease(toward,0,1.8f);
+        ripe_berry(P(px,high-.072f*k,pz),r,citrus?0xff9d20:0xff408e);
+        ripe_berry(P(px+k*(.34f*v-.14f*u),high+.054f*k,pz-k*(.34f*u+.14f*v)),r*.84f,citrus?0xffcf36:0xff70aa);
+    }
+}
 static void harvest(int i,Pt p,float sway,float d2,float visible) {
     bool reach=game->gathering && game->dialog==i;
     if(!reach && collected(game,i))return;
     // Oran, Micle and Drash use the dominant inks from their Bag icons.
     char initial=spots[i].label[0];
-    Color color=initial=='O'?0x539bff:initial=='M'?0x88e937:0xff789a;
-    float radius=.135f*(1-ease(d2,16*16,24*24))*visible;
+    bool pink=shore_events && shore_events[i].area==PINKAN;
+    bool grepa=shore_events && shore_events[i].area==GRAPEFRUITS;
+    Color color=grepa?0xffbf23:pink?0xff589d:initial=='O'?0x539bff:initial=='M'?0x88e937:0xff789a;
+    float radius=(grepa?.213f:pink?.224f:.135f)*(1-ease(d2,16*16,24*24))*visible;
     if(radius<.008f)return;
     Pt grip={0};
     int picked=-1;
@@ -100,12 +123,27 @@ static void cut_leaves(Pt p,float t) {
     Pt m=P((l.x+r.x)*.5f,(l.y+r.y)*.5f,(l.z+r.z)*.5f);
     quad(l,P(m.x,m.y+.11f,m.z),r,P(m.x,m.y-.11f,m.z),0xfff4b9);
 }
-static void plant_at(int i,float x,float z) {
-    bool berries=spots[i].type==BERRY;
-    bool felled=!berries && collected(game,i);
+// The title's standalone valley uses the same two meshes. The
+// caller owns placement and collection state, including contact shadow.
+static void queue_plant(Pt base,bool berries,float d2,float sway,float size,float visibility) {
+    float x=base.x,y=base.y,z=base.z;
+    assert(plant_count<(int)(sizeof(plant_pose)/sizeof(*plant_pose)));
+    PlantPose *m=&plant_pose[plant_count++];
+    m->kind=berries;
+    m->alpha=(uint8_t)(255*visibility+.5f);
+    m->mesh=berries?(d2>15*15?BERRY_FAR:BERRY_NEAR):(d2>14*14?CUT_FAR:CUT_NEAR);
+    float k=size*(SCALE/512.f);
+    T3DMat4 mat={.m={{k,0,0,0},{k*sway,k,0,0},{0,0,k,0},
+                     {(x-origin_x)*SCALE,y*SCALE,(z-origin_z)*SCALE,1}}};
+    t3d_mat4_to_fixed_3x4(&m->matrix,&mat);
+    data_cache_hit_writeback(&m->matrix,sizeof(m->matrix));
+}
+static void plant_at(int i,float x,float y,float z) {
+    bool berries=i>=0 && spots[i].type==BERRY;
+    bool felled=i>=0 && !berries && collected(game,i);
     float t=1.12f-game->pickup_time;
     if(felled && (game->effect!=i || t>=.675f))return;
-    float y=field_height(x,z),u=x-eye_x,v=z-eye_z,d2=u*u+v*v;
+    float u=x-eye_x,v=z-eye_z,d2=u*u+v*v;
     if(d2>46*46 || !in_view(x,y+1.23f,z,2.16f))return;
     float visibility=1-ease(d2,38*38,46*46);
     float depth=-u*sn-v*cs;
@@ -137,20 +175,12 @@ static void plant_at(int i,float x,float z) {
         vertex(P(x,y+.022f,z),0x425630);
         for(int j=0;j<8;j++) {
             float a=x+.475f*size*dx[j],b=z+.36f*size*dz[j];
-            vertex(P(a,field_height(a,b)+.029f,b),0x619341);
+            float h=i<0?ground_y(a-coast_dx,b-coast_dz):field_height(a,b);
+            vertex(P(a,h+.029f,b),0x619341);
             face(start,start+1+j,start+1+((j+1)&7));
         }
     }
-    assert(plant_count<(int)(sizeof(plant_pose)/sizeof(*plant_pose)));
-    PlantPose *m=&plant_pose[plant_count++];
-    m->kind=berries;
-    m->alpha=(uint8_t)(255*visibility+.5f);
-    m->mesh=berries?(d2>15*15?BERRY_FAR:BERRY_NEAR):(d2>14*14?CUT_FAR:CUT_NEAR);
-    float k=size*(SCALE/512.f);
-    T3DMat4 mat={.m={{k,0,0,0},{k*sway,k,0,0},{0,0,k,0},
-                     {(x-origin_x)*SCALE,y*SCALE,(z-origin_z)*SCALE,1}}};
-    t3d_mat4_to_fixed_3x4(&m->matrix,&mat);
-    data_cache_hit_writeback(&m->matrix,sizeof(m->matrix));
+    queue_plant(base,berries,d2,sway,size,visibility);
 }
 static void draw_plants(bool fade) {
     if(!plant_count)return;

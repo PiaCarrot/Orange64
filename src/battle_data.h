@@ -73,10 +73,15 @@ uint16_t bd_base_species(uint16_t species);   // all links, still an IslandWalke
 uint16_t bd_dex_number(uint16_t species);     // numbered Orange Dex entry or zero
 uint8_t bd_dex_mark(uint16_t species);        // 1 solid star, 2 outline, 0 ordinary
 uint16_t bd_dex_species(unsigned index);      // one-based NewPokedexOrder, including forms
+uint16_t bd_dex_alphabetical(unsigned index); // one-based display name order
+uint16_t bd_next_form(uint16_t species);     // next gallery form, zero at the end
 const char *bd_ability_name(uint16_t id);
 const BdMove *bd_move(uint16_t id);
 const char *bd_type_name(uint8_t type);
 int bd_matchup(uint8_t attack, uint8_t defense);   // 0, 5, 10 or 20 tenths
+// Return both chart multipliers in IslandWalker's table order. Missing
+// entries are neutral. A repeated defending type applies exactly once.
+void bd_matchup_steps(uint8_t attack,uint8_t first,uint8_t second,bool freeze_dry,uint8_t steps[2]);
 // When one defensive type resists and the other is weak, the order in
 // TypeMatchups matters. A division can discard a point before doubling.
 bool bd_resistance_first(uint8_t attack, uint8_t first, uint8_t second, bool freeze_dry);
@@ -107,9 +112,13 @@ uint16_t bd_mega_item(uint16_t species);
 // Pass a field area and island_period() value. Roll for encounter chance
 // separately from the percentile used to choose a species and level.
 unsigned bd_rate(int area, int period);
+int bd_pinkan_table(uint16_t block);
+int bd_reef_table(void); // Route 55 kelp
+int bd_dive_table(int area); // submerged land-style table, -1 if absent
 int bd_cave_table(uint16_t block); // encounter area key for the active Altering Cave swarm
 BdEncounter bd_roll(int area, int period, unsigned roll);
 unsigned bd_water_rate(int area, int period);
+const BdEncounter *bd_wild_slots(int area,int period,bool water,unsigned *count);
 BdEncounter bd_water_roll(int area, int period, unsigned roll);
 BdEncounter bd_wild_roll(int area, int period, bool water, bool lure, unsigned roll);
 // Roll uniformly in [0, bd_wild_weight(...)) for ability type filtering.

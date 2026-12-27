@@ -94,6 +94,23 @@ def emit_species(r, out):
     dex = [stars[s] if s in stars else int(s) for s in r.dex[1:]]
     table(out, "uint16_t dex_numbers[BD_NUM_POKEMON]", dex, 16)
     table(out, "uint16_t dex_order[BD_NUM_POKEMON]", (r.species[s] for s in dex_order), 16)
+    # Use the same stable order as the gallery. Equal spellings keep
+    # the regional family order with base first and increasing form ID.
+    order = {r.species[s]: i for i, s in enumerate(dex_order)}
+    assert set(list(order)[:r.form_first - 1]) == set(range(1, r.form_first))
+    regional_order = sorted(order, key=lambda i: (order[r.root(i)], i))
+    alphabetic = sorted(regional_order, key=lambda i: r.names[i].encode("utf8"))
+    table(out, "uint16_t dex_alpha[BD_NUM_POKEMON]", alphabetic, 16)
+
+    # Each entry holds the next alternate in its family, relative to the
+    # first form ID. Zero ends the chain. No per-cartridge save data.
+    assert size - r.form_first + 1 <= 255
+    links = [0] * (size + 1)
+    for i in range(size, r.form_first-1, -1):
+        family = r.root(i)
+        links[i] = links[family]
+        links[family] = i - r.form_first + 1
+    table(out, "uint8_t dex_next[BD_NUM_POKEMON+1]", links, 20)
     table(out, "uint16_t machines[BD_NUM_TMS+BD_NUM_HMS+BD_NUM_TUTORS]",
           ("BD_" + s for s in machine_id), 6)
     table(out, "uint8_t machine_bits[BD_NUM_POKEMON][(BD_NUM_TMS+BD_NUM_HMS+BD_NUM_TUTORS+7)/8]",
@@ -188,7 +205,21 @@ def emit_moves(r, out):
         if effect == "EFFECT_ALWAYS_HIT" and key not in flags["ALWAYS_HIT"]:
             bits.append("ALWAYS_HIT")
         name = display(names[index-1])
-        if key == "BABY_DOLL_EYES":
+        # Expand the Game Boy's single-word abbreviations for the wider
+        # N64 tiles. tests/move_labels.py measures the same font as Fight.
+        if key in {
+            "DAZZLING_GLEAM", "GRASSY_TERRAIN", "MISTY_TERRAIN", "ELECTRIC_TERRAIN",
+            "PSYCHIC_TERRAIN", "PSYSHIELD_BASH", "PHANTOM_FORCE", "SHELL_SIDE_ARM",
+            "STRANGE_STEAM", "FREEZING_GLARE", "THUNDEROUS_KICK", "INFERNAL_PARADE",
+            "CHILLY_RECEPTION", "BITTER_MALICE", "BANEFUL_BUNKER", "SPECTRAL_THIEF",
+            "DOUBLE_IRON_BASH", "METEOR_ASSAULT", "MISTY_EXPLOSION", "KOWTOW_CLEAVE",
+            "DRAINING_KISS", "DISARMING_VOICE", "HEADLONG_RUSH", "DRAGON_HAMMER",
+            "PSYCHIC_FANGS",
+        }:
+            name = key.replace("_", " ").title()
+        elif key == "SOLARBEAM":
+            name = "Solar Beam"
+        elif key == "BABY_DOLL_EYES":
             name = "Baby-Doll Eyes"
         rows.append(array(['"' + name + '"', 'BD_' + key, 'BD_' + effect, power,
                            'BD_' + kind, 'BD_' + category, accuracy, pp, chance,
@@ -297,6 +328,53 @@ FIELD_MAPS = (
     ("RANCH", "MIKAN_RANCH", "MikanRanch"),
     ("THICKET", "MIKAN_THICKET", "MikanThicket"),
     ("ALTERING_CAVE", "ALTERING_CAVE", "AlteringCave"),
+    ("ROUTE53", "ROUTE_53", "Route53"),
+    ("ROUTE54", "ROUTE_54", "Route54"),
+    ("MANDARIN", "MANDARIN_NORTH", "MandarinNorth"),
+    ("ROUTE68_SOUTH", "ROUTE_68_SOUTH", "Route68South"),
+    ("MILLSWEET", "MILLSWEET_CAMP", "MillsweetCamp"),
+    ("SUNBURST", "SUNBURST_ISLAND", "SunburstIsland"),
+    ("CRYSTAL_1F", "CRYSTAL_CAVE_1F", "CrystalCave1F"),
+    ("CRYSTAL_B1F", "CRYSTAL_CAVE_B1F", "CrystalCaveB1F"),
+    ("CRYSTAL_GATE", "CRYSTAL_CAVE_GATE", "CrystalCaveGate"),
+    ("CRYSTAL_B2F", "CRYSTAL_CAVE_B2F", "CrystalCaveB2F"),
+    ("CRYSTAL_TREASURE", "CRYSTAL_CAVE_B2F_TREASURE_ROOM", "CrystalCaveB2FTreasureRoom"),
+    ("ROUTE55", "ROUTE_55", "Route55"),
+    ("ROUTE55_COVE", "ROUTE_55_COVE", "Route55Cove"),
+    ("PINKAN", "PINKAN_ISLAND", "PinkanIsland"),
+    ("ROUTE56_WEST", "ROUTE_56_WEST", "Route56West"),
+    ("FUKUHARA", "FUKUHARA_NO_4", "FukuharaNo4"),
+    ("ROUTE56_EAST", "ROUTE_56_EAST", "Route56East"),
+    ("KINNOW", "KINNOW_ISLAND", "KinnowIsland"),
+    ("ROUTE57", "ROUTE_57", "Route57"),
+    ("OVALE", "UNNAMED_ISLAND_1", "UnnamedIsland1"),
+    ("GRAPEFRUITS", "SEVEN_GRAPEFRUITS", "SevenGrapefruits"),
+    ("ROUTE58", "ROUTE_58", "Route58"),
+    ("ROUTE58_EAST", "ROUTE_58_EAST", "Route58East"),
+    ("NAVEL", "NAVEL_ISLAND", "NavelIsland"),
+    ("ROUTE59", "ROUTE_59", "Route59"),
+    ("MORO", "MORO_ISLAND", "MoroIsland"),
+    ("FUKUHARA_1F", "FUKUHARA_NO_4_1F", "FukuharaNo41F"),
+    ("FUKUHARA_TUNNEL", "FUKUHARA_1F_TUNNEL", "Fukuhara1FTunnel"),
+    ("FUKUHARA_2F", "FUKUHARA_F2", "FukuharaF2"),
+    ("FUKUHARA_B1F", "FUKUHARA_NO_4_BF1", "FukuharaNo4BF1"),
+    ("FUKUHARA_B2F", "FUKUHARA_NO_4_BF2", "FukuharaNo4BF2"),
+    ("FUKUHARA_B3F", "FUKUHARA_NO_4_BF3", "FukuharaNo4BF3"),
+    ("FUKUHARA_PAST", "FUKUHARA_NO_4_PAST", "FukuharaNo4Past"),
+    ("FUKUHARA_2F_PAST", "FUKUHARA_2F_PAST", "Fukuhara2FPast"),
+    ("NAVEL_1F", "MT_NAVEL_1F", "MtNavel1F"),
+    ("NAVEL_2F", "MT_NAVEL_2F", "MtNavel2F"),
+    ("NAVEL_B1F", "MT_NAVEL_B1F", "MtNavelB1F"),
+    ("NAVEL_GYM", "NAVEL_GYM", "NavelGym"),
+)
+
+# A dive keeps the surface area's position and uses the original submerged
+# map's kelp and rock tables. The Crystal Cave crossing has neither.
+DIVE_MAPS = (
+    ("ROUTE55", "ROUTE_55_UNDERWATER"),
+    ("ROUTE56_WEST", "ROUTE_56_WEST_UNDERWATER"),
+    ("ROUTE58", "ROUTE_58_UNDERWATER"),
+    ("GRAPEFRUITS", "SEVEN_GRAPEFRUITS_UNDERWATER"),
 )
 
 
@@ -320,20 +398,28 @@ def emit_wild(r, out):
             if len(parts) > 1:
                 assert len(parts) == 2
                 blocks[key] = parts[1].split("end_" + kind + "_wildmons", 1)[0]
-        assert len(blocks) == (9 if kind == "water" else 10)
+        assert len(blocks) == (27 if kind == "grass" else 28), (kind, list(blocks))
         if kind == "grass":
             # The six Blocks select the ordinary and five alternate swarms.
             swarms = r.read("data/wild/swarm_grass") + "\n" + r.read("data/wild/swarm_grass_alt")
-            caves = re.split(r'(?m)^\s*map_id\s+ALTERING_CAVE\b', swarms)[1:]
-            assert len(caves) == 6
-            for i, data in enumerate(caves):
-                blocks[f"AREAS+{i}"] = re.split(r'(?m)^\s*(?:db\s+-1|map_id\b)', data)[0]
+            for offset, area in ((0, "ALTERING_CAVE"), (6, "PINKAN_ISLAND")):
+                pieces = re.split(r'(?m)^\s*map_id\s+' + area + r'\b', swarms)[1:]
+                assert len(pieces) == 6
+                for i, block in enumerate(pieces):
+                    blocks[f"AREAS+{offset+i}"] = re.split(r'(?m)^\s*(?:db\s+-1|map_id\b)', block)[0]
+            for i, (_, area) in enumerate(DIVE_MAPS, 12):
+                dive = data.split("def_grass_wildmons " + area, 1)[1]
+                blocks[f"AREAS+{i}"] = dive.split("end_grass_wildmons", 1)[0]
+            table(out, "uint8_t dive_maps[]", [key for key, _ in DIVE_MAPS], len(DIVE_MAPS))
         # Preserve species repeats, levels and source order. Index distinct
         # groups instead of individual slots so an 8-bit offset still fits.
         for key, block in blocks.items():
+            # Newer surf tables share one list across the three periods.
+            block = re.sub(r'(?ms)^[ \t]*rept\s+3\b[^\n]*\n(.*?)^[ \t]*endr\b',
+                           lambda match: match[1] * 3, block)
             [rates] = tokens(block, "db")
             entries = tuple((int(lv), mon) for lv, mon in tokens(block, "dbw"))
-            assert len(rates) == 3 and len(entries) == len(plain)*3
+            assert len(rates) == 3 and len(entries) == len(plain)*3, (key, rates, len(entries))
             assert all(1 <= lv <= 100 and mon in r.species for lv, mon in entries)
             phases = []
             for t, rate in enumerate(rates):
@@ -345,7 +431,7 @@ def emit_wild(r, out):
                 phases.append(array([int(rate.split()[0]), known[group]]))
             periods.append(f"[{key}] = " + array(phases))
         assert len(known) <= 256
-        size = "AREAS+6" if kind == "grass" else "AREAS"
+        size = f"AREAS+{12+len(DIVE_MAPS)}" if kind == "grass" else "AREAS"
         table(out, f"WildPeriod {kind}_periods[{size}][3]", periods)
         table(out, f"BdEncounter {kind}_slots[]", slots, 3)
         table(out, f"uint8_t {kind}_weights[2][{len(plain)}]",

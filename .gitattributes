@@ -20,8 +20,11 @@ Makefile text eol=lf
 .gitignore text eol=lf
 .gitattributes text eol=lf
 /art/** binary
+/art/README.md text eol=lf diff merge
+/art/elaine/*.c text eol=lf diff merge
+/art/elaine/*.h text eol=lf diff merge
+/art/cries/index.csv text eol=lf diff merge
 /filesystem/** binary
-/reference/title/** binary
 *.mesh binary
 *.rgba16 binary
 *.bin binary

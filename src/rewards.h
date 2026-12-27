@@ -22,6 +22,7 @@ void rewards_init(Rewards *r);
 // Give GrowthContext the resulting coins balance before checking evolutions.
 RewardPayout rewards_win(Rewards *r, const Battle *b, unsigned trainer_index);
 uint32_t rewards_whiteout(Rewards *r, const Party *party, unsigned badge_count);
+uint32_t rewards_bank_limit(const Rewards *r, bool deposit);
 bool rewards_bank(Rewards *r, bool deposit, uint32_t amount);
 
 // Standard priced inventory transactions. The caller selects the store's
@@ -33,6 +34,9 @@ typedef struct {
     uint32_t price; // displayed subtotal, before wallet saturation on sale
     uint8_t status, bonus; // BONUS_FULL still completes the paid purchase
 } RewardTrade;
+static inline unsigned rewards_premier_bonus(uint16_t item,unsigned quantity) {
+    return item==BAG_POKE_BALL?quantity/10:0;
+}
 RewardTrade rewards_buy(Rewards *r, Bag *bag, uint16_t item, unsigned quantity);
 RewardTrade rewards_sell(Rewards *r, Bag *bag, uint16_t item, unsigned quantity);
 RewardTrade rewards_sell_stack(Rewards *r, Bag *bag, int pocket, int slot, unsigned quantity);
@@ -51,6 +55,7 @@ typedef struct {
 RewardFind rewards_fish(Bag *bag, const Party *party, uint16_t rod, uint32_t *seed);
 RewardFind rewards_rock(Bag *bag, const Party *party, uint32_t *seed);
 RewardFind rewards_tree(Bag *bag, const Party *party, uint32_t *seed);
+RewardFind rewards_obstacle(Bag *bag,const Party *party,int area,bool headbutt,uint32_t *seed);
 
 // Original one-based tree IDs. Reset these berries when an RTC day passes.
 enum {

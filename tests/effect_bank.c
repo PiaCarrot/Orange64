@@ -3,8 +3,11 @@
 #include "../src/cries.c"
 
 static short stereo[2*BLOCK];
-static uint32_t fingerprint=2166136261u,cycles;
+static uint32_t fingerprint=2166136261u;
+static uint64_t cycles;
 static unsigned ticks,frames,hits,worst;
+static uint32_t calls=2166136261u;
+static unsigned species,played,slowest;
 static void add(int16_t x) {
     fingerprint=(fingerprint^(uint16_t)x)*16777619u;
 }
@@ -20,12 +23,42 @@ static void render(unsigned n,bool sequence) {
     if(elapsed>worst)worst=elapsed;
     ticks++;
     cycles+=elapsed;
-    if(sequence)cry_mix(stereo,n);
+    // Keep the effects fingerprint stable when a contributor changes a
+    // recording. Still exercise overlapping calls in this sequence.
     for(unsigned i=0;i<n;i++) {
         add(v?v[i]:0);
         add(stereo[2*i]);
         add(stereo[2*i+1]);
     }
+    if(sequence)cry_mix(stereo,n);
+}
+static bool sweep_cries(void) {
+    // A long replacement for the last overlapping call may still be
+    // playing when the effects test ends. Drain it before counting PCM.
+    if (!species && (voice.frames || queued.frames)) {
+        memset(stereo,0,sizeof(stereo));
+        cry_mix(stereo,BLOCK);
+        return false;
+    }
+    if(!voice.frames && !queued.frames) {
+        if(species==BD_NUM_DEX_POKEMON)return true;
+        cry_start(++species);
+        assert(queued.frames);
+    }
+    unsigned n=voice.frames?voice.frames:queued.frames;
+    if(n>BLOCK)n=BLOCK;
+    memset(stereo,0,sizeof(stereo));
+    uint32_t start=TICKS_READ();
+    cry_mix(stereo,n);
+    uint32_t elapsed=TICKS_READ()-start;
+    if(elapsed>slowest)slowest=elapsed;
+    assert(!voice.rate || !ded.failed);
+    for(unsigned i=0;i<n;i++) {
+        assert(stereo[2*i]==stereo[2*i+1]);
+        calls=(calls^(uint16_t)stereo[2*i])*16777619u;
+    }
+    played+=n;
+    return false;
 }
 static void overlap(int step) {
     switch(step) {
@@ -46,6 +79,7 @@ int main(void) {
     int status=dfs_init(DFS_DEFAULT_LOCATION);
     assert(status==0);
     unsigned key=0,step=0;
+    bool complete=false;
     for(;;) {
         surface_t *s=display_get();
         uint16_t *fb=s->buffer;
@@ -57,7 +91,10 @@ int main(void) {
                 if(active())hits++;
             }
             if(key==255 && (!active() || step)) {
-                if(step>=256)break;
+                if(step>=256) {
+                    if(sweep_cries()) { complete=true; break; }
+                    continue;
+                }
                 overlap(step++);
                 render(step%5==2?65:step%3==1?511:378,true);
             } else {
@@ -70,11 +107,15 @@ int main(void) {
                 render(n,false);
             }
         }
-        // Two alternating records, so the spectator can read all 12 words.
+        // Present all four records only after the last cry's true end.
         static unsigned bank;
-        unsigned a[]={0x681,step,hits,fingerprint,fingerprint>>12,fingerprint>>24,key};
-        unsigned b[]={0x682,step,frames,frames>>12,worst/47,cycles/ticks/47,ticks>>4};
-        unsigned *v=(bank++&1)?a:b;
+        unsigned ready=complete?256:0;
+        unsigned a[]={0x681,ready,hits,fingerprint,fingerprint>>12,fingerprint>>24,key};
+        unsigned b[]={0x682,ready,frames,frames>>12,worst/47,cycles/ticks/47,(worst/47)>>12};
+        unsigned c[]={0x683,ready,species,calls,calls>>12,calls>>24,slowest/47};
+        unsigned d[]={0x684,ready,played,played>>12,played>>24,slowest/47,(slowest/47)>>12};
+        unsigned *rows[]={a,b,c,d};
+        unsigned *v=rows[bank++%4];
         for(int k=0;k<7;k++)for(int i=0;i<12;i++) {
             uint16_t c=v[k]&(1u<<i)?0xffff:1;
             for(int y=5;y<9;y++)for(int x=0;x<4;x++)

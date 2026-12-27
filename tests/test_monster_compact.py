@@ -12,7 +12,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-import monster_compact as codec
+from formats import monster_compact as codec
 
 # Exact repacks of the original three v4 banks. Future art revisions
 # naturally have different hashes and still run all semantic comparisons.

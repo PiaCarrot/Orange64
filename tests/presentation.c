@@ -12,6 +12,122 @@ static Game field;
 #include "doll.inc"
 #include "battle_staging.inc"
 
+// Drive the real command selector and party menu through a wild KO. The
+// player can use either the highlighted Run command or the B shortcut.
+static void faint_menu(void) {
+    const float dt=1.f/30;
+    const MenuInput ok={.ok=true},back={.back=true},down={.y=1},idle={0};
+    enum { SWITCH, RUN, SHORTCUT, FAILED };
+    for(int mode=SWITCH;mode<=FAILED;mode++) {
+        party_init(&party);bag_init(&bag);
+        PartyMon mon,wild;
+        assert(party_generate(&mon,BD_SQUIRTLE,37,90));
+        fixture_moves(&mon,BD_SPLASH,0);
+        mon.bytes[PM_HP]=0;mon.bytes[PM_HP+1]=1;
+        assert(party_add(&party,&mon));
+        assert(party_generate(&mon,BD_BULBASAUR,21,75) && party_add(&party,&mon));
+        assert(party_generate(&wild,BD_RATTATA,5,125));
+        fixture_moves(&wild,BD_QUICK_ATTACK,0);
+        pack_init(&pack,&party,&bag);
+        assert(duel_start(&duel,&pack,&field,"Orange",&wild,48));
+        Battle *b=&duel.battle;
+        b->fixed_trap=mode==FAILED;
+        for(int t=0;t<900 && b->phase==BATTLE_EVENT;t++)duel_update(&duel,idle,dt);
+        assert(b->phase==BATTLE_CHOICE && !duel.choosing);
+        duel_update(&duel,ok,dt);
+        duel_update(&duel,ok,dt);
+        for(int t=0;t<900 && b->phase==BATTLE_EVENT;t++)duel_update(&duel,idle,dt);
+        assert(b->phase==BATTLE_SWITCH_REQUIRED && pack.screen==PACK_CLOSED);
+        assert(!duel.visible[0] && duel.visible[1] && !duel.move);
+        assert(!strcmp(duel.line[0],"Use next Pokémon?") && !duel.line[1][0]);
+        unsigned serial=duel.serial,rng=b->rng;
+        for(int t=0;t<90;t++)duel_update(&duel,idle,dt);
+        assert(duel.serial==serial && b->rng==rng && b->turn==1);
+        if(mode==RUN) {
+            duel_update(&duel,down,dt);
+            assert(duel.move==1 && b->rng==rng);
+        }
+        duel_update(&duel,mode>=SHORTCUT?back:ok,dt);
+        if(mode==RUN || mode==SHORTCUT) {
+            assert(b->event.kind==BE_FLED && !strcmp(duel.line[0],"Got away safely!"));
+            for(int t=0;t<180 && !duel.finished;t++)duel_update(&duel,idle,dt);
+            assert(duel.finished && b->result==BATTLE_FLED && pack.screen==PACK_CLOSED);
+        } else {
+            if(mode==FAILED) {
+                assert(b->event.kind==BE_NO_ESCAPE && !strcmp(duel.line[0],"Can't escape!"));
+                for(int t=0;t<180 && b->phase==BATTLE_EVENT;t++)duel_update(&duel,idle,dt);
+                assert(!battle_can_choose(b,BATTLE_RUN,0));
+            }
+            assert(pack.screen==PACK_PARTY && b->phase==BATTLE_SWITCH_REQUIRED);
+            duel_update(&duel,back,dt);
+            assert(pack.screen==PACK_PARTY);
+            duel_update(&duel,down,dt);
+            duel_update(&duel,ok,dt);
+            duel_update(&duel,ok,dt);
+            assert(pack.screen==PACK_CLOSED && b->event.kind==BE_SEND && b->active==1);
+            for(int t=0;t<240 && b->phase==BATTLE_EVENT;t++)duel_update(&duel,idle,dt);
+            assert(b->phase==BATTLE_CHOICE && duel.visible[0] && b->turn==1);
+        }
+    }
+}
+
+static void shift_menu(void) {
+    const float dt=1.f/30;
+    const MenuInput ok={.ok=true},back={.back=true},down={.y=1},idle={0};
+    const Trainer tr={.class_id=1,.id=1,.name="Cissy",.title="Leader",.count=2};
+    enum { SWITCH, STAY, BACK, CANCEL, SET };
+    for(int mode=SWITCH;mode<=SET;mode++) {
+        Party foes;
+        PartyMon mon;
+        party_init(&foes);party_init(&party);bag_init(&bag);
+        assert(party_generate(&mon,BD_CHARIZARD,60,93));
+        fixture_moves(&mon,BD_AERIAL_ACE,0);
+        assert(party_add(&party,&mon));
+        assert(party_generate(&mon,BD_BULBASAUR,55,222) && party_add(&party,&mon));
+        for(int i=0;i<2;i++) {
+            assert(party_generate(&mon,i?BD_WARTORTLE:BD_HORSEA,7,324+i));
+            fixture_moves(&mon,BD_SPLASH,0);
+            assert(party_add(&foes,&mon));
+        }
+        pack_init(&pack,&party,&bag);
+        assert(duel_trainer(&duel,&pack,&field,"Orange",&tr,&foes,91));
+        Battle *b=&duel.battle;
+        b->shift_style=mode!=SET;
+        for(int t=0;t<900 && b->phase==BATTLE_EVENT;t++)
+            duel_update(&duel,duel_prompt(&duel)?ok:idle,dt);
+        assert(b->phase==BATTLE_CHOICE && !duel.choosing);
+        duel_update(&duel,ok,dt);
+        duel_update(&duel,ok,dt);
+        for(int t=0;t<900 && b->phase==BATTLE_EVENT;t++)
+            duel_update(&duel,duel_prompt(&duel)?ok:idle,dt);
+        if(mode!=SET) {
+            assert(b->phase==BATTLE_SHIFT_OFFER && !duel.move);
+            assert(!strcmp(duel.line[0],"Wartortle is up next."));
+            assert(!strcmp(duel.line[1],"Change Pokémon?"));
+            unsigned serial=duel.serial,rng=b->rng;
+            for(int t=0;t<60;t++)duel_update(&duel,idle,dt);
+            assert(duel.serial==serial && !duel.visible[1] && duel.visible[0] && b->rng==rng);
+            if(mode==STAY)duel_update(&duel,down,dt);
+            duel_update(&duel,mode==BACK?back:ok,dt);
+            if(mode==SWITCH || mode==CANCEL) {
+                assert(pack.screen==PACK_PARTY && b->phase==BATTLE_SHIFT_OFFER);
+                if(mode==CANCEL)duel_update(&duel,back,dt);
+                else {
+                    duel_update(&duel,down,dt);
+                    duel_update(&duel,ok,dt);
+                    duel_update(&duel,ok,dt);
+                }
+            }
+            assert(pack.screen==PACK_CLOSED && b->phase==BATTLE_EVENT);
+            assert(b->event.kind==BE_SEND && b->event.side==1 && duel.visible[1]);
+            assert(!strcmp(duel.line[0],"Cissy sent out Wartortle!"));
+            for(int t=0;t<600 && b->phase==BATTLE_EVENT;t++)duel_update(&duel,idle,dt);
+        }
+        assert(b->phase==BATTLE_CHOICE && b->active==(mode==SWITCH) && b->turn==1);
+        assert(duel.visible[0] && duel.visible[1] && b->index[1]==1);
+    }
+}
+
 // Count the messages that actually reach the player. The battle engine also
 // emits individual XP events for bench recipients, which the duel consumes.
 enum { XP_WILD, XP_PAIR, XP_SWAP, XP_OFF, XP_CAPPED, XP_LEAD_CAP, XP_FAINTED, XP_LEVEL, XP_SWAP_LEVEL };
@@ -482,6 +598,9 @@ int main(void) {
     mega_badges();
     start_game(&field);
     staging();
+    faint_menu();
+    shift_menu();
+    puts("Verified Switch/Run after wild KOs and Switch/Stay for trainer Shift and Set");
     for(int mode=XP_WILD;mode<=XP_SWAP_LEVEL;mode++)xp_display(mode);
     puts("Verified Exp. Share dialogue, switches, both active slots, caps and learning prompts");
     struggle_menu();

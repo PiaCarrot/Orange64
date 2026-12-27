@@ -1,6 +1,6 @@
 """Replay the Mega Kangaskhan practice battle with only controller inputs.
 
-Run IW_DRAM=4 /usr/bin/python3 -B tests/parental_bond.py after a normal build.
+Run IW_DRAM=8 /usr/bin/python3 -B tests/parental_bond.py after a normal build.
 Both the native inspection images and the clip go under build/parental/.
 """
 import os

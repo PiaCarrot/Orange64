@@ -260,12 +260,46 @@ static void practice_music_view(const Practice *p,const Game *g) {
     }
     snprintf(info,sizeof(info),"%02u:%02u",view.elapsed/60,view.elapsed%60);
     ui_center(252,177,info,SEA,PAGE,true);
-    if(view.cue==MUSIC_HEAL || (view.cue>=MUSIC_MEDAL_NONE && view.cue<=MUSIC_MEDAL_PLATINUM))
+    if(view.cue==MUSIC_OPENING || view.cue==MUSIC_TITLE)
+        snprintf(info,sizeof(info),"Plays once");
+    else if(view.cue==MUSIC_HEAL || (view.cue>=MUSIC_MEDAL_NONE && view.cue<=MUSIC_MEDAL_PLATINUM))
         snprintf(info,sizeof(info),"Fanfare");
     else snprintf(info,sizeof(info),"Loop %u",view.loops+1);
     ui_center(252,195,info,SEA,PALE,false);
     menu_footer(true,g->mute_music?"L / R   Page     Z   Unmute":"L / R   Page     Z   Mute",
                 view.cue==p->row?"Replay":"Play",true);
+}
+// Let each stage run behind the selector. No thumbnails, texture atlases or
+// offscreen frame buffers are needed, even for the underwater preview.
+static void island_games_view(const Adventure *a,const Game *g,surface_t *frame) {
+    const char *const title[]={"Wave Race","Millsweet Fishing","Shooting Gallery"};
+    const char *const hint[]={"Outrun Cissy's Blastoise on Lapras.",
+                             "Hold A to reel. Let go when the fish pulls.",
+                             "Hit 45 targets with Water Gun."};
+    int n=a->practice.row;
+    scene_story(g,a,frame);
+    fb=CachedAddr(frame->buffer);
+    round_rect(13,13,184,19,DEEP);
+    fill(20,17,3,11,GILT);
+    ui_left(29,17,"Island Games",DEEP,PAGE,true);
+    fill(117,18,1,9,LAGOON);
+    ui_center(157,18,"Practice only",DEEP,MINT,false);
+    int mid=n==GAME_SHOOT?203:160;
+    int span=n==GAME_SHOOT?102:124;
+    round_rect(mid-span,166,span*2,39,DEEP);
+    ui_center(mid,171,title[n],DEEP,GILT,true);
+    ui_center(mid,188,hint[n],DEEP,PAGE,false);
+    // Small chevrons keep the navigation independent of the font encoding.
+    for(int side=-1;side<=1;side+=2)for(int i=-4;i<=4;i++) {
+        int x=mid+side*(span-16-abs(i));
+        fill(x-1,177+i,3,1,GILT);
+    }
+    round_rect(mid-80,208,160,18,DEEP);
+    ui_button(mid-65,211,'A',DEEP,PAGE);
+    ui_left(mid-54,213,"Play",DEEP,PAGE,false);
+    ui_button(mid+34,211,'B',DEEP,PAGE);
+    ui_left(mid+45,213,"Back",DEEP,PAGE,false);
+    for(int i=0;i<ISLAND_GAMES;i++)round_rect(mid-13+10*i,214,6,6,i==n?GILT:LAGOON);
 }
 void hud_practice(Adventure *a,Game *g,surface_t *frame) {
     const Practice *p=&a->practice;
@@ -277,6 +311,7 @@ void hud_practice(Adventure *a,Game *g,surface_t *frame) {
         case TEST_LIST:practice_list_view(a);break;
         case TEST_MODELS:gallery_view(p,g,frame);break;
         case TEST_MUSIC:practice_music_view(p,g);break;
+        case TEST_GAMES:island_games_view(a,g,frame);break;
         case TEST_FILM: {
             Duel *d=&a->duel;
             scene_duel(g,d,frame);

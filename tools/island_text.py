@@ -14,7 +14,21 @@ REVISION = 'dc2ab13c3a1f7d349097b45c83136dbdfd1a9dcd'
 AREAS = dict(VALENCIA='ValenciaIsland', ROUTE='Route49', NORTH='Route49North',
              TANGELO='TangeloIsland', ROUTE50='Route50', ROUTE51='Route51',
              JUNGLE='TangeloJungle', ROUTE52='Route52', MIKAN='MikanIsland',
-             RANCH='MikanRanch', THICKET='MikanThicket', ALTERING_CAVE='AlteringCave')
+             RANCH='MikanRanch', THICKET='MikanThicket', ALTERING_CAVE='AlteringCave',
+    ROUTE53='Route53',
+    ROUTE54='Route54',
+    MANDARIN='MandarinNorth',
+    ROUTE68_SOUTH='Route68South',
+    MILLSWEET='MillsweetCamp',
+    SUNBURST='SunburstIsland',
+    CRYSTAL_1F='CrystalCave1F',
+    CRYSTAL_B1F='CrystalCaveB1F',
+    CRYSTAL_GATE='CrystalCaveGate',
+    CRYSTAL_B2F='CrystalCaveB2F',
+    CRYSTAL_TREASURE='CrystalCaveB2FTreasureRoom',
+    ROUTE55='Route55',
+    ROUTE55_COVE='Route55Cove',
+    PINKAN='PinkanIsland')
 ROOMS = dict(
     IVY_HOUSE='IvysHouse', POKECENTER_2F='Pokecenter2F', TRADE_CENTER='TradeCenter',
     COLOSSEUM='Colosseum', TIME_CAPSULE='TimeCapsule',
@@ -28,20 +42,46 @@ ROOMS = dict(
     MIKAN_HOUSE='MikanIslandHouse', BERRY_MASTER_HOUSE='MikanIslandBerryMasterHouse',
     MIKAN_GYM='MikanGym', RANCH_BARN='MikanRanchBarn', RANCH_HOUSE='MikanRanchHouse',
     ARIAS_HOUSE='AriasHouse', THICKET_HOUSE='MikanThicketHouse', CISSYS_HOUSE='CissysHouse',
-    ROUTE_53_GATE='MikanIslandRoute53Gate1F', ROUTE_53_GATE_2F='MikanIslandRoute53Gate2F')
+    ROUTE_53_GATE='MikanIslandRoute53Gate1F', ROUTE_53_GATE_2F='MikanIslandRoute53Gate2F',
+    ABANDONED_HOUSE='AbandonedHouse',
+    MANDARIN_HOUSE='MandarinNorthHouse',
+    CUT_MASTER_HOUSE='MandarinNorthCutMasterHouse',
+    NAME_RATER_HOUSE='MandarinNorthNameRaterHouse',
+    MANDARIN_CENTER='MandarinNorthPokecenter1F',
+    MANDARIN_MART='MandarinNorthPokemart',
+    RADIO_B1='RaticateRadioB1F',
+    RADIO_B2='RaticateRadioB2F',
+    RADIO_LOBBY='RaticateRadioLobby',
+    MILLSWEET_LAB='MillsweetLab',
+    MAGIKARP_HOUSE='MillsweetMagikarpHouse',
+    SUNBURST_CENTER='SunburstIslandPokecenter1F',
+    MATEOS_HOUSE='MateosHouse',
+    GLASSBLOWERS_HOUSE_1='GlassBlowersHouse1',
+    GLASSBLOWERS_HOUSE_2='GlassBlowersHouse2',
+    CURIO_SHOP='CurioShop',
+    SUNBURST_HOUSE='SunburstHouse',
+    ROUTE_55_MANIACS_HOUSE='Route55ManiacsHouse',
+    PINKAN_HOUSE='PinkanHouse')
+
+from world import eastern_maps
+EAST_FIELDS=eastern_maps.fields()
+EAST_SCRIPTS=set(EAST_FIELDS.values())|set(eastern_maps.ROOMS.values())
+AREAS.update(EAST_FIELDS)
+ROOMS.update(eastern_maps.ROOMS)
 STANDARD = '''NurseMorn NurseDay NurseEve NurseNite NurseAskHeal NurseTakePokemon
 NurseReturnPokemon NurseGoodbye NursePokerus DifficultBookshelf PictureBookshelf
 MagazineBookshelf MerchandiseShelf LookTownMap Window TV TrashCan PokecenterSign
 MartSign Pokecenter2FSign'''.split()
 COMMON = '''FruitBearingTree HeyItsFruit ObtainedFruit FruitPackIsFull NothingHere
 RepelWoreOff PlayerFoundItem UseCut CutNothing UsedSurf CantSurf AlreadySurfing
-AskSurf UseHeadbutt AskHeadbutt HeadbuttNothing UseRockSmash MaySmash AskRockSmash
+AskSurf UseHeadbutt AskHeadbutt HeadbuttNothing UseRockSmash MaySmash AskRockSmash MayPassWhirlpool AskWhirlpool UseWhirlpool
 UseDig CantUseDig AskDigSpot DigSpotNeedDig DigSpotAlreadyDug RodBite RodNothing
 AskCut CanCut FoundItem CantCarryItem ReceivedItem PutItemInPocket PocketIsFull
 MartHowMany MartFinalPrice NothingToSell MartSellHowMany MartSellPrice MartWelcome
 MartThanks MartNoMoney MartPackFull MartCantBuy MartComeAgain MartAskMore MartBought
 AskGiveNickname BadgeRequired UsedDive CantDive CanDive AskDiveDown AskDiveUp
-UseWaterfall HugeWaterfall AskWaterfall'''.split()
+UseWaterfall HugeWaterfall AskWaterfall AlreadyUsingStrength UseStrength MoveBoulder
+AskStrength BouldersMove BouldersMayMove'''.split()
 LOCAL = [('engine/games/target_practice','SentaPracticeScript'),
          ('engine/games/wave_race','WaveRaceInvite')]
 MENUS = [
@@ -64,23 +104,32 @@ class Source:
         self.cache={}
 
     def text(self, path):
+        if path.startswith('maps/') and path[5:] in EAST_SCRIPTS:
+            return eastern_maps.map_script(self.root,path[5:])
         return (self.root/(path+'.asm')).read_text(encoding='utf-8-sig')
 
     def file(self, path):
         if path not in self.cache:
-            self.cache[path]=blocks(self.text(path))
+            raw=self.text(path)
+            self.cache[path]=(dict(eastern_maps.labels(raw))
+                              if path.startswith('maps/') and path[5:] in EAST_SCRIPTS
+                              else blocks(raw))
         return self.cache[path]
 
     def scripts(self):
         for name in (*AREAS.values(), *ROOMS.values()):
             path='maps/'+name
             for label,data in self.file(path).items():
+                locale=re.match(r'\s*text_localized (InterfaceText\d+)',data)
+                if locale:
+                    data=self.file('data/text/languages/interface')[locale[1]+'_english']
                 if data.lstrip().startswith('text_localized_table '):
                     table=data.split()[1]
                     en=re.search(r'locale_dba LANGUAGE_ENGLISH,\s*(\w+)',
                                  self.file('data/text/maps/route51')[table])[1]
                     data=self.file('data/text/maps/route51/english')[en]
-                if data.lstrip().startswith('text '):
+                if data.lstrip().startswith('text ') or (name in EAST_SCRIPTS and
+                                                       data.lstrip().startswith('text_ram ')):
                     yield path, label if label[0]!='.' else name+'_'+label[1:], data
         for path, match in [('data/text/std_text', {k+'Text' for k in STANDARD}),
                             ('engine/events/overworld', {'SkyMonScriptText','DepthsMonScriptText'}),
@@ -104,6 +153,13 @@ class Source:
                 if data.lstrip().startswith('text '):
                     assert label[0]=='.'
                     yield path,scope+'_'+label[1:],data
+        path='maps/PlayersHouse1F'
+        for label in ('RotomFormChangeSucceededText','RotomFormChangeFailedText'):
+            yield path,label,self.file(path)[label]
+        for path in ('engine/events/millsweet_fishing','engine/events/incubator'):
+            for label,data in self.file(path).items():
+                locale=re.match(r'\s*text_localized (InterfaceText\d+)',data)
+                if locale: yield path,label,self.file('data/text/languages/interface')[locale[1]+'_english']
         shared={f'_{k}Text' for k in COMMON}
         for i in range(1,4):
             path=f'data/text/common_{i}'
@@ -168,6 +224,24 @@ def header(entries):
 # Only names of characters who are speaking belong on the upper plate.
 # Expository text, menu prompts, item boxes and signposts have no speaker.
 PLATES = {
+    'Route53Jenny':'Officer Jenny','Route53Cooltrainer':'Trainer','MandarinNorthCooltrainer':'Trainer',
+    'MandarinNorthTeacher':'Teacher','MandarinNorthPokefanF':'Granny','MandarinNorthZorua':'Zorua',
+    'MandarinNorthHouseRocker':'Rocker','MandarinNorthCutMaster':'Cut Master',
+    'MandarinNorthMartCooltrainer':'Trainer','MandarinNorthPokecenter1FPCGuy':'PC Guy',
+    'MandarinNorthPCBugCatcherF':'Bug Catcher','RaticateRadioLobbyReceptionist':'Receptionist',
+    'RaticateRadioB1FLooker':'Looker','RaticateRadioB1FNamba':'Dr. Namba',
+    'MillsweetCampFisher':'Fisher','MillsweetLabQuackenpoker':'Prof. Quackenpoker',
+    'MillsweetLabIncubatorIntro':'Prof. Quackenpoker','MagikarpLengthRater':'Angler',
+    'MillsweetDisablePond':'Angler','MillsweetEnablePond':'Angler',
+    'SunburstLass':'Lass','SunburstGlassblower':'Glassblower','SunburstHouseCooltrainer':'Trainer',
+    'SunburstIslandPokecenter1FGameboyKid':'Youngster',
+    'SunburstIslandPokecenter1FPCGuy':'PC Guy','SunburstIslandPokecenter1FPCGirl':'PC Girl',
+    'MateoScript':'Mateo','GlassBlower1':'Glassblower','AlreadyGotCharcoal':'Glassblower',
+    'CrystalCaveGateGlassBlower':'Glassblower','AlreadyGotHardStone':'Glassblower',
+    'CrystalCave1FMateo':'Mateo','CrystalCaveB1FBrock':'Brock','CurioShopOwner':'Shopkeeper',
+    'Route55Lorelei':'Prima','Route55GemManiac':'Gem Maniac','Route55GourmetManiac':'Gourmet',
+    'Route55RuinManiac':'Ruin Maniac','Route55ManiacHouseOwner':'Owner',
+    'PinkanHouseOfficer':'Officer',
     'ValenciaYoungster':'Youngster', 'ValenciaTechnology':'Fisher',
     'ValenciaLass':'Lass', 'ValenciaCross':'???', 'ASIvy':'Professor Ivy',
     'ValenciaCooltrainer':'Cool Trainer', 'Route49Lorelei':'Prima',
@@ -214,12 +288,21 @@ SPECIAL_PLATES = {
     'MartBoughtText':'','MartPackFullText':'', 'MikanGrannyNoRoomText':'Granny Nagle',
 }
 TAGS = {s:s.title() for s in ('???','PRIMA','TRACEY','MARILL','LAPRAS','CROSS','HOPE',
-                             'FAITH','GENTLEMAN','CATERPIE','CISSY','SENTA','LUNA','ARIA','CHARITY')}
-TAGS.update(IVY='Professor Ivy', OAK='Professor Oak')
+                             'FAITH','GENTLEMAN','CATERPIE','CISSY','SENTA','LUNA','ARIA','CHARITY',
+                             'MATEO','BROCK','LOOKER','GROWLITHE','VOLTORB','POLIWAG','GRIMER',
+                             'MARISSA','MAGIKARP','BUTCH','CASSIDY','YELLOW')}
+TAGS.update({'<№>.1000':'No. 1000','CRYSTAL ONIX':'Crystal Onix',"FARFETCH'D":"Farfetch'd"})
+TAGS.update(DANNY='Danny',RANGI='Rangi',JENNY='Officer Jenny',IVY='Professor Ivy', OAK='Professor Oak')
 TRAINER_CLASS = {'YOUNGSTER':'Youngster','LASS':'Lass','BEAUTY':'Beauty','FISHER':'Fisher',
+                 'ATHLETE':'Athlete','SCIENTIST':'Scientist','GRUNTM':'Agent','GRUNTF':'Agent',
                  'SWIMMERF':'Swimmer','SWIMMERM':'Swimmer',
+                 'SAILOR':'Sailor','BIRD_KEEPER':'Bird Keeper','MODEL':'Model',
+                 'SIGHTSEERF':'Sightseer','SIGHTSEERM':'Sightseer','DIVER_MALE':'Diver','HIKER':'Hiker',
+                 'COOLTRAINERM':'Cool Trainer','COOLTRAINERF':'Cool Trainer',
+                 'BOARDER':'Boarder','LASS_NAVEL':'Lass',
                  'BUG_CATCHER':'Bug Catcher','BUG_CATCHER_F':'Bug Catcher'}
 EXTRA = {
+    **{f'Route55{k}ManiacOfferText':'price' for k in ('Gem','Gourmet','Ruin')},
     'ReceivedAltStarterText':'starter', 'MikanBlackbeltDebugText':'chain',
     'PokeScanTextNeedMore':'number still needed', 'HeyItsFruitText':'fruit',
     'ObtainedFruitText':'fruit', 'PlayerFoundItemText':'item', 'FoundItemText':'item',
@@ -229,15 +312,30 @@ EXTRA = {
     'AskGiveNicknameText':'species',
     'MakePokeblockFromBerry_ConfirmText':'berry',
     **{k+'Text':'Pokemon' for k in ('UseCut','UsedSurf','UsedDive','UseWaterfall',
-                                     'UseDig','UseRockSmash','UseHeadbutt')},
+                                     'UseDig','UseRockSmash','UseWhirlpool','UseHeadbutt','UseStrength','MoveBoulder')},
 }
 
 
+PLATES.update({
+    'FukuharaTracey':'Tracey','MtNavelCross':'Cross',
+    'Route56EastNPC1':'Sightseer','Route59NPC1':'Sightseer',
+    'SevenGrapefruitsNPC1':'Bug Catcher','SevenGrapefruitsNPC2':'Teacher',
+    'SevenGrapefruitsNPC3':'Snorlax','NavelIslandNPC1':'Lass','NavelIslandNPC2':'Twin',
+    'NavelIslandMartLass':'Lass','NavelIslandPokecenter1FPCGirl':'PC Girl',
+    'NavelIslandPokecenter1FBoarder':'Boarder','NavelGymGuide':'Gym Guide',
+    'NavelGymDanny':'Danny','NavelSummitDanny':'Danny','NavelUpperStationRangi':'Rangi',
+    'NavelLowerStationBoard':'Attendant','NavelUpperStationBoard':'Attendant',
+    'NavelCableLocked':'Attendant',
+})
+SPECIAL_PLATES.update(NavelGymDanny_Badge='',NavelSummitDanny_Introduction='???')
+EXTRA['FukuharaCelebiTimeTravelText']='nickname'
+
 def speaker(path,label,trainers):
+    if 'Gate_MapEvents_' in label:return 'Officer Jenny'
     if label in SPECIAL_PLATES: return SPECIAL_PLATES[label]
     if label in trainers: return trainers[label]
     if path.startswith('menus/') or 'Sign' in label: return ''
-    if 'Gate' in label:
+    if 'Gate' in label and not label.startswith('CrystalCave'):
         for key,value in [('Jenny','Officer Jenny'), ('Sightseer','Sightseer'),
                          ('BugCatcher','Bug Catcher'), ('Lass','Lass'), ('Youngster','Youngster')]:
             if key in label: return value
@@ -246,21 +344,37 @@ def speaker(path,label,trainers):
 
 
 HEADINGS={
+    'FukuharaNo4WarningSignText':{'FUKUHARA ISLAND'},
+    'NavelIslandSignpost_3Text':{'LEADER: DANNY'},
     'IvysLabSignText':{'IVY RESEARCH'},'ValenciaIslandSignText':{'IVY RESEARCH'},
     'MikanIslandGymSignText':{'LEADER: CISSY'},'TangeloWestHouseLedgerText':{"TODAY'S CHORES"},
     'CissyUnbeatenSignText':{'CERTIFIED TRAINERS','CROSS'},
     'CissyBeatenSignText':{'CERTIFIED TRAINERS','CROSS','TRACEY'},
+    # Keep the shot allowance together on the next two-line dialogue page.
+    'SentaPracticeScript_Rules':{'First 10 targets, then 15, then 20!'},
 }
 KEEP_CASE={'OK','PC','GS','UFO','TV','PP','HM','TM','SELECT'}
 COMMON_WORDS=set('''ABILITIES ABILITY AIDES BATTLE BERRIES BURN CHAMPION FORMS ITEMS MORNING
 NIGHT PHONE REGIONAL SPECIAL SPLASH SURFING TRAINER TRAINERS TYPE WILD'''.split())
 
 
+def field_case(text):
+    """Convert GBC emphasis to the name and sentence casing used in field dialogue."""
+    def word(m):
+        v=m[0]
+        if v in KEEP_CASE: return v
+        if v in COMMON_WORDS and m.start() and text[:m.start()].rstrip()[-1:] not in ('.','!','?'):
+            return v.lower()
+        return v.title()
+    return re.sub(r'\b[A-Z]{2,}s?\b',word,text)
+
+
 def normalize(text):
     """Expand the GBC character map and use the N64 font's casing."""
-    text=text.replace('<PLAYER>','\x01')
-    # The GBC yen and left arrow are not in the English display font.
-    for a,b in [('¥','P'),('←','<-'),('…','...'),('“','"'),('”','"'),
+    text=text.replace('<PLAYER>','\x01').replace('<CODE>','\x02').replace('<№>','No')
+    text=text.replace('↑','Up:').replace('↓','Down:').replace('→','Right:')
+    # The HUD draws the Poké Dollar sign for the ASCII dollar token.
+    for a,b in [('#GEAR','Pokégear'),('¥','$'),('←','<-'),('…','...'),('“','"'),('”','"'),
                 ('POKéMON','Pokémon'),('POKéSCAN','PokéScan'),('#MON','Pokémon'),
                 ('#BLOCK','Pokéblock'),('#DEX','Pokédex'),('# BALLS','Poké Balls'),
                 ('# BALL','Poké Ball'),('#BALL','Poké Ball'),('# MART','Poké Mart'),
@@ -271,13 +385,7 @@ def normalize(text):
                 ('TODAY\'S CHORES',"Today's Chores"),('POKé','Poké'),
                 ('CHARIOTS OF THE','Chariots of the'),('Hmm? what','Hmm? What')]:
         text=text.replace(a,b)
-    def word(m):
-        v=m[0]
-        if v in KEEP_CASE: return v
-        if v in COMMON_WORDS and m.start() and text[:m.start()].rstrip()[-1:] not in ('.','!','?'):
-            return v.lower()
-        return v.title()
-    text=re.sub(r'\b[A-Z]{2,}s?\b',word,text)
+    text=field_case(text)
     text=re.sub(r'\s+([.,?!])',r'\1',text) if '...' not in text else text
     text=re.sub(' +',' ',text).strip(' ')
     assert text and re.fullmatch('[\x01-\x04 -~é]+',text), repr(text)
@@ -294,7 +402,7 @@ def paragraphs(label,body,constants):
         op,_,value=line.partition(' ')
         if op in ('done','prompt','text_end'): break
         if op=='text_start': continue
-        if op in ('text_ram','text_decimal'):
+        if op in ('text_ram','text_decimal','deciram'):
             count+=1
             text+=chr(1+count)
             continue
@@ -334,6 +442,7 @@ class Passage:
     @property
     def info(self):
         s=self.speaker
+        if '\x02' in self.text and self.label not in EXTRA: s+= ' / extra: agent number'
         if self.label in EXTRA: s+=(' / ' if s else '')+'extra: '+EXTRA[self.label]
         if self.more: s+=(' / ' if s else '')+'continued'
         return s
@@ -346,9 +455,17 @@ def passages(src,trainers):
     constants={k:int(n) for k,n in re.findall(r'(?m)^DEF (PRACTICE_\w+) EQU (\d+)\b',rules)}
     constants['PRACTICE_PERFECT']=sum(constants[f'PRACTICE_TARGETS_{n}'] for n in range(1,4))
     for path,label,body in src.scripts():
+        if label.startswith(('Route56EastTracey','Route56EastSpot')):continue
         plate=speaker(path,label,trainers)
         parts=[]
-        for i,text in enumerate(paragraphs(label,body,constants)):
+        lines=paragraphs(label,body,constants)
+        if label=='FukuharaTraceyRoute56Text':
+            lines=["The east exit leads to Route 56.", "Surf across the bay and you'll see the gate to Kinnow Island."]
+        if label=='CissyAfterBattleText':
+            # The N64 race opens with Scald. Keep the Champion rematch
+            # separate so players can find the race on their first visit.
+            lines.append("Until then, come see me for a Wave Race!")
+        for i,text in enumerate(lines):
             if label=='LaprasText' and i>0: plate=''
             tag,colon,words=text.partition(': ')
             if colon and tag in TAGS:
@@ -389,14 +506,27 @@ OVERRIDES={
     'MikanGymCissyScript':'CissyBeforeBattleText',
     'AlteringCaveFeederScript':'AlteringCaveStrangeDeviceText',
     'CableClubFriendScript':'Colosseum_FriendReadyText',
+    'NavelSummitDanny':'NavelSummitDanny_Gift',
+    'NavelGymDanny':'NavelGymDanny_Challenge',
+    'NavelGymGuide':'NavelGymGuide_Advice',
+    'NavelGymCableCar':'NavelGymCableCar_LockedText',
+    'FukuharaTraceyTalkScript':'FukuharaTraceyChallengeText',
+    'FukuharaOldAmberScript':'FukuharaOldAmberPromptText',
+    'NavelLowerStationBoard':'NavelLowerStationBoard_Prompt',
+    'NavelUpperStationBoard':'NavelUpperStationBoard_Prompt',
     'Charlie':'CharlieTradeIntroText',
 }
 STUBS={
+    'MillsweetPondAnglerScript':'MillsweetCampFisher2Text',
+    'StrengthBoulderScript':'BouldersMayMoveText','DifficultBookshelfScript':'DifficultBookshelfText',
     'MonSkyScript':'SkyMonScriptText', 'MonDepthsScript':'DepthsMonScriptText',
     'SmashRockScript':'MaySmashText', 'PokecenterNurseScript':'NurseDayText',
     'PokeScanAideScript':'PokeScanTextIntroduction', 'SentaPracticeScript':'SentaPracticeScript_InviteText',
 }
-IGNORE={'ObjectEvent','Pokecenter2FLinkRecordSign','TradeCenterConsoleScript',
+IGNORE={'FukuharaF2CelebiNothing','FukuharaNo4BF1BloodMoonScript',
+        'FukuharaPastUrsaluna','NavelDockedCar',
+        'MandarinNorthMoveReminder','MandarinNorthNameRater','PinkanJennyTalkScript',
+        'ObjectEvent','Pokecenter2FLinkRecordSign','TradeCenterConsoleScript',
         'ColosseumConsoleScript','MikanRanchCombatScript','MikanRanchBlazeScript','MikanRanchAquaScript'}
 
 
@@ -417,6 +547,24 @@ def entry(script,body):
     raise ValueError((script,body[:90]))
 
 
+def trainer_phases(raw,script,body):
+    # Follow the actual post-battle script. Marlene's follow-up has no
+    # "After" suffix, and every Mt. Navel trainer reuses .Seen/.Beaten/.Chat.
+    args=body.strip().split('\n')[0].partition(' ')[2]
+    cls,who,_,seen,beaten,_,post=map(str.strip,args.split(','))
+    local=re.split(r'(?m)^\w+::?',raw.split('\n'+script+':',1)[1],maxsplit=1)[0]
+    follow=local.split('\n'+post+':',1)[1]
+    after=re.search(r'(?m)^\s*(?:jumptext(?:faceplayer)?|writetext)\s+([.\w]+)',follow)[1]
+    trio=tuple(script+'_'+v[1:] if v.startswith('.') else v for v in (seen,beaten,after))
+    if cls in ('GRUNTM','GRUNTF'): plate='Rocket Grunt'
+    elif cls=='SCIENTIST': plate='Scientist'
+    else:
+        # Newer party constants include the trainer class before the name.
+        name='Javier' if who=='JAVI' else who.rsplit('_',1)[-1].title()
+        plate=TRAINER_CLASS[cls]+' '+name
+    return trio,plate
+
+
 def field_map(src):
     maps={}
     trainers={}
@@ -435,21 +583,31 @@ def field_map(src):
                 bg=kind=='bg_event'
                 assert len(fields)==(4 if bg else 13), (name,row)
                 script=fields[3 if bg else 11]
+                if id_=='ROUTE56_EAST' and not table[bg]:
+                    # Reserve the first object and sign indices without
+                    # emitting a conversation or moving any later IDs.
+                    table[bg].append(('unused',None))
+                    continue
+                if name in EAST_SCRIPTS and script.startswith('.'):
+                    script=name+'_MapEvents_'+script[1:]
                 body=labels.get(script,'')
                 if body.lstrip().startswith('trainer '):
-                    args=body.strip().split('\n')[0].partition(' ')[2]
-                    cls,who,flag,seen,beaten,_,_=map(str.strip,args.split(','))
-                    after=seen.replace('SeenText','AfterText')
-                    assert after in labels and re.search(r'writetext\s+'+after+r'\b',raw)
-                    trio=(seen,beaten,after)
-                    for label in trio:
-                        trainers[label]=TRAINER_CLASS[cls]+' '+who.title()
+                    trio,plate=trainer_phases(raw,script,body)
+                    for label in trio: trainers[label]=plate
                     phases.append(trio)
-                    default=seen
+                    default=trio[0]
                 else:
-                    default=entry(script,body)
+                    if name=='NavelGym' and bg:
+                        default='NavelGymSwitch_LockedText'
+                    elif name in EAST_SCRIPTS and (local:=re.search(
+                            r'(?m)^\s*(?:jumptext(?:faceplayer)?|writetext)\s+\.(\w+)',body)):
+                        # The gate's local objects and lines share MapEvents scope.
+                        stem=script.rsplit('_',1)[0] if '_MapEvents_' in script else script
+                        default=stem+'_'+local[1]
+                    else:
+                        default=entry(script,body)
                 table[bg].append((script,default))
-    assert len(phases)==25
+    assert len(phases)==77, len(phases)
     return maps,trainers,phases
 
 

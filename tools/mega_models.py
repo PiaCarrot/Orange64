@@ -10,16 +10,15 @@ import argparse
 import io
 import math
 import re
-import sys
 import xml.etree.ElementTree as ET
 
 import numpy as np
 from PIL import Image,ImageDraw
 
 from stadium_models import ROOT, bank, idle, read_rom, read_stadium2, Model, GS_ARCHIVE, FORMS, cluster_triangles
-sys.path.insert(0,str(ROOT/'.sdk/mesh'))
+from library import library, use_sdk_packages
+use_sdk_packages('mesh')
 import fast_simplification as simplify
-from library import library
 
 SOURCE=library('build/model-sources/Mega')
 BASE={form:base for base,variants in FORMS.items() for form in variants if 502<=form<=531 and form!=515}
@@ -565,10 +564,10 @@ def painted_atlas(source,body,stadium=None):
         atlas[y:y+4,x:x+4]=dots[pos,index]
         uv[pos]=[x,y]+points
     if stadium is not None:
-        from mega_materials import decorate
+        from creatures.mega_materials import decorate
         decorate(stadium,source.iw,body,atlas,uv,labels,centers,active)
     elif source.iw in (532,536):
-        from mega_finish import plumage
+        from creatures.mega_finish import plumage
         plumage(source.iw,body,atlas,uv,len(active))
     at=0
     for piece in body:
@@ -621,7 +620,7 @@ def low(source,stadium=None):
                     c=p.p.mean(axis=(0,1))
                     p.p=(p.p-c)@rotation((-27,0,0)).T+c+[.009*np.sign(c[0]),-.118,.082]
                 if iw in (532,536):
-                    from mega_finish import eye
+                    from creatures.mega_finish import eye
                     eye(iw,p)
                 pieces.append(p)
         else:

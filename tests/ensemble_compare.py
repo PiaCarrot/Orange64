@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from library import library
 from ensemble_scores import mido
-from score_names import DRIVER_CUES as CUES
+from audio import ensemble_yambera
+from audio.score_names import DRIVER_CUES as CUES
 
 FRAME = 70224/4194304
 PULSE = {0: 0, 2: 1, 3: 2, 9: 3}
@@ -123,7 +124,9 @@ def guitar_phrases(title,path,current,when,data):
 
 def verify(title, trace, bank, rom, out):
     base = library('music')/'Source'/(title+'.mid')
-    if title == 'Dive':
+    if title in ensemble_yambera.ARRANGEMENTS:
+        base = ensemble_yambera.source(title)
+    elif title == 'Dive':
         from trainer_score import Program, score
         base = score(title, Program(dict(CUES)[title], base.parent), True)
     src, clock, _, changes_at = attacks(base)
@@ -156,12 +159,21 @@ def verify(title, trace, bank, rom, out):
     # recorder independently checks every output sample against CPU time.
     late = data[:, 1]/44100-data[:, 0]*FRAME
     assert -.00005 < late.min() and late.max() < 2*FRAME and abs(late[-1]) < .00005
-    gap, ranges = [], []
+    gap, aligned, ranges = [], [], []
     noise = changes = shakes = sweeps = 0
     for ch in range(4):
         voice = [(t,k) for t,c,k in src if PULSE[c] == ch]
         addr, frequency, pitch, length, _ = data[:, 2+5*ch:7+5*ch].T
-        triggers = np.flatnonzero(np.r_[True, length[:-1] <= 1] & (length > 0))
+        grace = None
+        attacks_now = np.r_[True, length[:-1] <= 1] & (length > 0)
+        if title == 'Four-Island' and ch == 1:
+            # Pulse 2's four-note chromatic pickup uses one-tick notes.
+            # The F sharp sounds for one video frame even though its length
+            # rounds to zero. Check its changed pointer and encoded note.
+            grace, = np.flatnonzero((length == 0) & np.r_[False, np.diff(addr) != 0])
+            assert pitch[grace] == 7 and rom[bank*0x4000+addr[grace]%0x4000-1] == 0x70
+            attacks_now[grace] = True
+        triggers = np.flatnonzero(attacks_now)
         rows = []
         for i in triggers:
             # The post-command address points just past the packed
@@ -170,7 +182,7 @@ def verify(title, trace, bank, rom, out):
             # A few map scores prime the pitch with an expressly silent
             # envelope at entry or on each return to the top of the loop.
             unvoiced = title in ('Tangelo-Jungle','Mikan-Island','Route-53',
-                      'Route-53-Night','Meet-Tracey','Meet-Cross') and ch<3 and data[i,23+6*ch]==0
+                      'Route-53-Night','Meet-Tracey','Meet-Cross','Crystal-Cave') and ch<3 and data[i,23+6*ch]==0
             if command >> 4 and not unvoiced:
                 rows.append((i, (command>>4)-1))
         if title == 'Prima-Theme' and ch in (0, 2):
@@ -182,7 +194,12 @@ def verify(title, trace, bank, rom, out):
         for (t,k), (i, raw) in zip(voice, rows):
             start = data[i,1]/44100
             gap.append((clock[t], clock[t]-start))
-            ranges.append((start, start+length[i]*FRAME))
+            # A zero-length command still occupies one interrupt. Pulse 2
+            # then stays a frame behind the other voices. Keep that raw
+            # offset in the drift report, but align it for the tempo audit.
+            extra = FRAME if grace is not None and i > grace else 0
+            aligned.append((clock[t], clock[t]-start+extra))
+            ranges.append((start, start+max(1,length[i])*FRAME))
             if ch == 3:
                 noise += 1
                 continue
@@ -207,7 +224,7 @@ def verify(title, trace, bank, rom, out):
             breaks.append((last,begin-last))
         last = max(last, end)
     assert sweeps == {'Red':7, 'Rocket-Admins':4, 'Rocket-Boss':18, 'Poke-Mart':6}.get(title, 0)
-    anchors, residual = timing(gap, changes_at)
+    anchors, residual = timing(aligned, changes_at)
     voices=sorted({PULSE[channel] for _,channel,_ in src})
     return dict(source=len(src), drums=noise, voices=voices, duties=changes, vibrato=shakes,
                 sweeps=sweeps, wheel=wheel, rests=len(breaks),
@@ -237,7 +254,14 @@ def main():
     rows = {title:verify(title, args.trace, bank, rom, args.out) for title,bank in banks.items()}
     total = sum(row['source'] for row in rows.values())
     noise = sum(row['drums'] for row in rows.values())
-    assert (total,noise) == (65658,18033)
+    assert (total,noise) == (76420,20661)
+    assert (rows['Yambera']['source'], rows['Yambera']['drums']) == (724,100)
+    assert (rows['Yambera-Night']['source'], rows['Yambera-Night']['drums']) == (508,60)
+    assert (rows['Raticate-Radio']['source'],rows['Raticate-Radio']['drums']) == (1923,573)
+    for title in ('Route-55','Pinkan-Island'):
+        day, night = rows[title], rows[title+'-Night']
+        assert night['drums'] == 0 and day['drums'] > 0
+        assert day['source']-day['drums'] == night['source']
     assert (rows['Dive']['source'],rows['Dive']['drums']) == (1031,277)
     assert (rows['Orange-Encounter']['source'],rows['Orange-Encounter']['drums'])==(343,83)
     assert (rows['Leaders-Last-Stand']['source'],rows['Leaders-Last-Stand']['drums'])==(1285,352)

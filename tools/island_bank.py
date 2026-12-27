@@ -3,9 +3,10 @@ the same GM program numbers for A/B playback of the editor MIDI files."""
 from pathlib import Path
 import sys
 import numpy as np
-from island_music import BASE,OUT
+from island_music import OUT
+from library import preview_root
 from stadium_audio import checked_samples,read_rom
-from soundfont import Sample,Zone,write_bank
+from audio.soundfont import Sample,Zone,write_bank
 from arrange import PARTS
 
 RATE=32000
@@ -178,7 +179,8 @@ if __name__=='__main__':
     selection=sys.argv[2] if len(sys.argv)>2 else 'mix'
     source=checked_samples(read_rom(Path(sys.argv[1]))) if selection!='original' else None
     custom={'mix':{'pan','kit','bass','nylon'},'stadium':set(),'original':set(PARTS)}[selection]
-    filepath=OUT/'IslandWalker64.sf2' if selection=='mix' else BASE/'build'/(selection+'.sf2')
+    filepath=OUT/'IslandWalker64.sf2' if selection=='mix' else preview_root()/(selection+'.sf2')
+    filepath.parent.mkdir(parents=True,exist_ok=True)
     bank=programs(source,custom)
     if selection=='mix':add_battle_instruments(bank,source)
     write_bank(filepath,'IslandWalker 64 - '+selection,bank)

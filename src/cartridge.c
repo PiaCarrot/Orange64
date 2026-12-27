@@ -24,12 +24,13 @@ static bool read_flash(void *p,unsigned off,unsigned n) {
 }
 static bool program(const void *p,unsigned off) {
     if(off%SAVE_SECTOR || off>SAVE_STORAGE-SAVE_SECTOR)return false;
-    const uint8_t *page=p;
     unsigned base=off/SAVE_PAGE;
     sound_service();
     if(!flashram_erase_sector_at_page(base))return false;
-    for(unsigned i=0;i<SAVE_SECTOR/SAVE_PAGE;i++,page+=SAVE_PAGE) {
-        if(!(i&3))sound_service();
+    for(unsigned step=0;step<SAVE_SECTOR/SAVE_PAGE;step++) {
+        if(!(step&3))sound_service();
+        unsigned i=save_page_index(off,step);
+        const uint8_t *page=(const uint8_t *)p+i*SAVE_PAGE;
         unsigned n=0;
         while(n<SAVE_PAGE && page[n]==255)n++;
         if(n!=SAVE_PAGE && !flashram_program_page(base+i,page))return false;

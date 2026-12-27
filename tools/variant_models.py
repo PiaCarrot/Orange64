@@ -10,7 +10,7 @@ import struct
 import numpy as np
 from PIL import Image
 
-from variant_source import Source, ALIASES, sources
+from creatures.variant_source import Source, ALIASES, sources
 import mega_models as za
 import stadium_models as sm
 
@@ -95,7 +95,7 @@ def make_tile(image,uv,box,size,paint=None,*,precise=False):
 def charts(src):
     """Keep the original UV corners, including both sides of a seam."""
     from types import SimpleNamespace
-    from pbr_reduction import reduce
+    from creatures.pbr_reduction import reduce
     pages=sorted({p.page for p in src.parts})
     def flat(key):
         data=np.concatenate([getattr(p,key) for p in src.parts])
@@ -105,7 +105,7 @@ def charts(src):
     # Several ribbons and jagged manes have coincident reversed faces.
     # Tiny3D already draws these pieces two-sided. Keep one side before
     # welding so each edge has two incident faces rather than four.
-    from pbr_reduction import rows
+    from creatures.pbr_reduction import rows
     _,welded=rows(np.rint(xyz*30000/np.ptp(xyz,axis=0).max()).astype('i4'))
     take,_=rows(np.sort(welded.reshape(-1,3),axis=1))
     live=np.zeros(len(material),bool)
@@ -144,7 +144,7 @@ def charts(src):
         faces,indices=reduce(mesh,xyz[None],src.face_target)
     brush=None
     if getattr(src,'materials_enabled',False):
-        from variant_materials import brushes
+        from creatures.variant_materials import brushes
         brush=brushes(src)
     parts=[]
     normal={}
@@ -177,7 +177,7 @@ def charts(src):
         part=za.Piece(page,key,p,local(uv[ix]),n[ix],b[ix])
         parts.append(part)
     if src.iw==457 and getattr(src,'materials_enabled',False):
-        from mega_finish import electrode
+        from creatures.mega_finish import electrode
         electrode(parts,normal,shiny)
     return parts,normal,shiny
 
@@ -255,14 +255,14 @@ class Model(za.Mega):
         self.ground=self.floor
         self.take=getattr(src,'take',None)
         if src.iw==391:
-            from coin_model import finish
+            from creatures.coin_model import finish
             finish(self,src)
         if src.iw==412:
             self.variants=[552]
             self.zenith=src.extra
 
     def poses(self,clip=0):
-        from variant_motion import animate
+        from creatures.variant_motion import animate
         return animate(self,clip)
 
 
@@ -271,10 +271,10 @@ def create(i,target=None,*,materials=False):
     src=Source(i,target or TARGET[i])
     src.materials_enabled=materials
     if materials and i in (356,401):
-        from island_finishes import clodsire,pangoro
+        from creatures.island_finishes import clodsire,pangoro
         (clodsire if i==401 else pangoro)(src)
     if materials and i==515:
-        import kangaskhan_materials as mother
+        from creatures import kangaskhan_materials as mother
         src.armor_mask=next(im.copy() for name,im in src.pages.items() if 'BodyA' in name)
         mother.hide(src,mother.reference())
         model=Model(src)
@@ -300,8 +300,9 @@ def encode(i):
 
 
 def pack(models,primary=None):
+    from formats.monster_compact import MAX_RIGS, read_alias, write_alias
     if primary is None:primary=PRIMARY
-    assert len(set(primary))==len(primary) and len(primary)<=255
+    assert len(set(primary))==len(primary) and len(primary)<=MAX_RIGS
     lookup=16*(1+len(primary))
     packed=bytearray(lookup+2*560)
     struct.pack_into('>4sHHII',packed,0,b'IWM1',len(primary),560,lookup,3)
@@ -312,9 +313,9 @@ def pack(models,primary=None):
         packed.extend(record[16:])
         for entry,(base,k) in {iw:(iw,0),**REUSE}.items():
             if base!=iw:continue
-            assert k+1<n and not packed[lookup+2*entry]
-            struct.pack_into('>BB',packed,lookup+2*entry,j,k)
-    assert sum(bool(b) for b in packed[lookup:lookup+1120:2])==len(primary)+len(REUSE)
+            assert 0<entry<560 and k+1<n and not read_alias(packed,lookup+2*entry)[0]
+            write_alias(packed,lookup+2*entry,j,k)
+    assert sum(bool(read_alias(packed,lookup+2*i)[0]) for i in range(560))==len(primary)+len(REUSE)
     return sm.cartridge_bank(packed)
 
 
@@ -328,17 +329,18 @@ def cache_record(i,folder,force=False):
     if sha256((WORK/r['file']).read_bytes()).hexdigest()!=r['sha256']:
         raise ValueError('Changed working copy '+r['file'])
     digest=sha256((r['sha256']+scene+str(i)).encode())
-    for name in ['variant_models','variant_source','variant_pose','variant_motion','variant_ctr','variant_materials',
-                 'stadium_models','mega_models','pbr_reduction','mesh_io']:
-        digest.update(Path(__file__).with_name(name+'.py').read_bytes())
+    here=Path(__file__).resolve().parent
+    for name in ['variant_models','creatures/variant_source','creatures/variant_pose','creatures/variant_motion','creatures/variant_ctr','creatures/variant_materials',
+                 'stadium_models','mega_models','creatures/pbr_reduction','formats/mesh_io']:
+        digest.update((here/(name+'.py')).read_bytes())
     if i in (356,401):
-        for name in ('island_finishes','island_materials'):
-            digest.update(Path(__file__).with_name(name+'.py').read_bytes())
-    if i==391:digest.update(Path(__file__).with_name('coin_model.py').read_bytes())
-    if i==457:digest.update(Path(__file__).with_name('mega_finish.py').read_bytes())
+        for name in ('creatures/island_finishes','creatures/island_materials'):
+            digest.update((here/(name+'.py')).read_bytes())
+    if i==391:digest.update((here/'creatures/coin_model.py').read_bytes())
+    if i==457:digest.update((here/'creatures/mega_finish.py').read_bytes())
     if i==515:
-        for name in ('kangaskhan_materials','region_models','stadium_shiny'):
-            digest.update(Path(__file__).with_name(name+'.py').read_bytes())
+        for name in ('creatures/kangaskhan_materials','region_models','creatures/stadium_shiny'):
+            digest.update((here/(name+'.py')).read_bytes())
     key=digest.digest()
     if not force and p.exists():
         data=p.read_bytes()

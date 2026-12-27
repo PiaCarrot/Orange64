@@ -36,6 +36,32 @@ unsigned duel_stature(uint16_t id) {
     return h;
 }
 
+// The battle rig can be grounded even when the species can fly. Follow
+// the visible form (including Illusion) and keep the floor through ability
+// changes. This is independent of battle immunities and terrain effects.
+DuelFooting duel_footing(uint16_t id) {
+    const BdSpecies *s=bd_species(id);
+    if(!s)return DUEL_REEF;
+    if(id==BD_WINGULL)return DUEL_HOVER;
+    if(id==BD_ONIX_CRYSTAL || s->type[0]==BD_WATER || s->type[1]==BD_WATER)
+        return DUEL_SWIM;
+    if(s->ability[0]==BD_LEVITATE)return DUEL_HOVER;
+    if(s->type[0]!=BD_FLYING && s->type[1]!=BD_FLYING)return DUEL_REEF;
+    switch(id) {
+    // These idle loops plant their feet or rest directly on the ground.
+    case BD_CHARIZARD:case BD_CHARIZARD_MEGA_Y:case BD_GOLBAT:
+    case BD_FARFETCH_D:case BD_DODUO:case BD_DODRIO:case BD_SCYTHER:
+    case BD_ARTICUNO:case BD_MOLTRES:case BD_ZAPDOS_GALAR:
+    case BD_DRAGONITE:case BD_DRAGONITE_PARTNER:case BD_DRAGONITE_MEGA:
+    case BD_HOOTHOOT:case BD_NOCTOWL:case BD_TOGETIC:case BD_NATU:case BD_XATU:
+    case BD_HOPPIP:case BD_SKIPLOOM:case BD_MURKROW:case BD_DELIBIRD:
+    case BD_SKARMORY:case BD_SKARMORY_MEGA:case BD_LUGIA:
+    case BD_SWABLU:case BD_ALTARIA:case BD_TROPIUS:case BD_HONCHKROW:case BD_CHATOT:
+        return DUEL_REEF;
+    default:return DUEL_HOVER;
+    }
+}
+
 static float stage_height(float h) {
     // Keep actors as small as a coin visible from the far lane. Ease
     // into the ordinary metre scale by the size of a starter.

@@ -1,6 +1,6 @@
 """Render both colorways through the cartridge's public Practice controls.
-IW_DRAM=4 /usr/bin/python3 tests/mega_view.py [output folder]
-IW_DRAM=4 IW_INSPECT=1 /usr/bin/python3 tests/mega_view.py [output folder]
+IW_DRAM=8 /usr/bin/python3 tests/mega_view.py [output folder]
+IW_DRAM=8 IW_INSPECT=1 /usr/bin/python3 tests/mega_view.py [output folder]
 """
 from pathlib import Path
 import os

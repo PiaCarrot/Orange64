@@ -630,6 +630,7 @@ static void switching_and_hazards(void) {
     move(0);
     act(BATTLE_SWITCH,1,-1,0,false);
     CHECK(events(BE_FAINT,0)==1 && b.phase==BATTLE_SWITCH_REQUIRED && b.turn==2);
+    CHECK(!battle_choose(&b,BATTLE_RUN,0));
     act(BATTLE_SWITCH,2,-1,0,false);
     CHECK(b.active==2 && b.mon[0].hp && b.mon[0].hp<b.mon[0].max_hp);
 }
@@ -1172,7 +1173,7 @@ static void smart_trainers(void) {
     b.trainer_class[0]=1;
     move(0);
     CHECK(saw_move(1,BD_SPIKES) && b.team[0].spikes==1);
-    b.team[0].spikes=3;
+    // Redundant.Spikes tests the single layer already placed above.
     move(0);
     CHECK(saw_move(1,BD_TACKLE));
     stream=saved;
@@ -1223,7 +1224,12 @@ static void status_items(void) {
         CHECK(bag_add(&bag,subject,1));
         start(false,false);
         CHECK(!battle_can_target(&b,BATTLE_ITEM,0,-1,subject,false));
+        b.effect[0].embargo=3;
+        CHECK(!battle_can_target(&b,BATTLE_ITEM,0,-1,subject,false));
         b.effect[0].confused=true;
+        CHECK(battle_can_target(&b,BATTLE_ITEM,0,-1,subject,false)==
+              (subject==BAG_PERSIM_BERRY || subject==BAG_REPED_BERRY));
+        b.effect[0].embargo=0;
         act(BATTLE_ITEM,0,-1,subject,false);
         CHECK(!b.effect[0].confused && !bag_quantity(&bag,subject));
         CHECK(party.slot[0].bytes[PM_HAPPINESS]==(subject==BAG_HEAL_POWDER?65:70));
@@ -1291,11 +1297,340 @@ static void tournament_rewards(void) {
 
 #include "battle_parity.inc"
 #include "battle_handlers.inc"
+#include "battle_impacts.inc"
+
+// engine/battle/move_effects/uproar.asm and doubles_field_songs.asm.
+// A song can change a slower battler's action in this very turn. Compare
+// the order of the emitted events too, including the saved party status.
+static void turn_fixture(int attack,int reply,bool pair) {
+    setup(attack,reply);
+    extra_move(&party,0,1,BD_SPLASH);
+    if (pair) {
+        load(&party,BD_SQUIRTLE,35,BD_SPLASH,0);
+        load(&enemy,BD_SNORLAX,48,BD_SPLASH,0);
+    }
+    start(true,pair);
+    for (int s=0;s<(pair?4:2);s++) {
+        b.mon[s].ability=BD_NO_ABILITY;
+        b.mon[s].spe=180-20*s;
+    }
+}
+
+static void song_turns(void) {
+    uint32_t saved=stream;
+    sample=80;
+    for (subject=0;subject<4;subject++) {
+        int singer=subject&1,listener=singer^1;
+        bool listener_first=subject>=2;
+        turn_fixture(singer?BD_SPLASH:BD_UPROAR,singer?BD_UPROAR:BD_SPLASH,false);
+        b.mon[singer].spa=15;
+        b.mon[singer].spe=listener_first?50:240;
+        b.mon[listener].status=4;
+        b.effect[listener].nightmare=true;
+        move(0);
+        CHECK(events(BE_BLOCKED,listener)==(unsigned)listener_first);
+        CHECK(events(BE_CURED,listener)==1 && !b.mon[listener].status && !b.effect[listener].nightmare);
+        CHECK(!events(BE_RESIDUAL,listener) && events(BE_DAMAGE,listener)==1);
+        unsigned i=0;
+        while (i<logged && logbook[i].kind!=BE_DAMAGE && logbook[i].kind!=BE_CURED) i++;
+        CHECK(i<logged && logbook[i].kind==BE_CURED);
+        CHECK(b.effect[singer].uproar==2);
+    }
+    // Uproar lasts exactly three attacks, consumes PP once, and ends
+    // before the slower target tries to Rest on the third turn.
+    subject=4;
+    turn_fixture(BD_UPROAR,BD_REST,false);
+    int cost=bd_move(BD_UPROAR)->pp-1;
+    for (int turn=1;turn<=3;turn++) {
+        move(0);
+        CHECK(saw_move(0,BD_UPROAR) && saw_move(1,BD_REST));
+        CHECK(b.mon[0].pp[0]==cost && b.effect[0].uproar==3-turn && !b.effect[0].confused);
+        CHECK(battle_can_choose(&b,BATTLE_MOVE,1)==(turn==3));
+        CHECK(b.mon[1].status==(turn==3?3:0));
+    }
+    // Soundproof and Cacophony prevent both the attack and the wake.
+    // A blocked first attempt or continuation must not lock in a retry.
+    for (subject=5;subject<9;subject++) {
+        turn_fixture(BD_UPROAR,subject==7?BD_PROTECT:BD_SPLASH,false);
+        if (subject!=7) {
+            move(0);
+            CHECK(b.effect[0].uproar==2);
+            b.mon[1].status=4;
+            if (subject==5) b.mon[1].ability=BD_SOUNDPROOF;
+            if (subject==6) b.mon[1].ability=BD_CACOPHONY;
+            if (subject==8) b.effect[1].type[0]=b.effect[1].type[1]=BD_GHOST;
+        }
+        move(0);
+        CHECK(!events(BE_DAMAGE,1) && !b.effect[0].uproar && !b.effect[0].confused);
+        if (subject!=7) CHECK(!events(BE_CURED,-1) && b.mon[1].status==3);
+        CHECK(battle_can_choose(&b,BATTLE_MOVE,1));
+    }
+    for (subject=9;subject<12;subject++) {
+        turn_fixture(BD_UPROAR,BD_SPLASH,true);
+        for (int i=1;i<4;i++) b.mon[i].status=4;
+        b.mon[2].ability=subject==9?BD_NO_ABILITY:subject==10?BD_CACOPHONY:BD_SOUNDPROOF;
+        move(0);move(0);
+        CHECK(events(BE_CURED,-1)==(subject==9?3u:2u));
+        CHECK(!b.mon[1].status && !b.mon[3].status);
+        CHECK(b.mon[2].status==(subject==9?0:3));
+        CHECK(saw_move(2,BD_SPLASH)==(subject==9));
+    }
+
+    // Each Perish Song recipient gets its own ability check. Good as
+    // Gold protects other slots, including the singer's own partner.
+    for (subject=12;subject<15;subject++) {
+        bool pair=subject!=12;
+        turn_fixture(BD_PERISH_SONG,BD_SPLASH,pair);
+        b.mon[0].ability=BD_GOOD_AS_GOLD;
+        b.mon[1].ability=subject==14?BD_SOUNDPROOF:BD_GOOD_AS_GOLD;
+        if (pair) {
+            b.mon[2].ability=subject==14?BD_CACOPHONY:BD_GOOD_AS_GOLD;
+            b.mon[3].ability=BD_NO_ABILITY;
+        }
+        move(0);
+        if (pair) move(0);
+        CHECK(b.effect[0].perish==3 && !b.effect[1].perish);
+        if (pair) CHECK(!b.effect[2].perish && b.effect[3].perish==3);
+    }
+    stream=saved;
+}
+
+static void sleep_turns(void) {
+    uint32_t saved=stream;
+    sample=81;
+    // DoYawn checks Substitute and Safeguard on application. The pending
+    // sleep checks current terrain and abilities, but not a new shield.
+    for (subject=0;subject<8;subject++) {
+        turn_fixture(BD_YAWN,BD_SPLASH,false);
+        if (subject==0) b.team[1].safeguard=3;
+        if (subject==1) b.effect[1].substitute=20;
+        move(0);
+        CHECK(!b.mon[1].status && b.effect[1].yawn==(subject>=2));
+        if (subject==2) b.team[1].safeguard=3;
+        if (subject==3) b.effect[1].substitute=20;
+        if (subject==4) b.mon[1].ability=BD_VITAL_SPIRIT;
+        if (subject==5) b.terrain=BT_MISTY;
+        if (subject==6 || subject==7) b.terrain=BT_ELECTRIC;
+        if (subject==7) b.mon[1].ability=BD_LEVITATE;
+        move(1);
+        bool asleep=subject==2 || subject==3 || subject==7;
+        CHECK(!b.effect[1].yawn && !!(b.mon[1].status&BS_SLEEP)==asleep);
+        CHECK(events(BE_STATUS,1)==(unsigned)asleep);
+    }
+    // StartRampageOrUproar never locks a sleeping caller into a rampage.
+    // Uproar itself is excluded from the Sleep Talk pool.
+    static const int calls[]={BD_THRASH,BD_PETAL_DANCE,BD_OUTRAGE,BD_UPROAR};
+    for (unsigned i=0;i<sizeof(calls)/sizeof(*calls);i++) {
+        subject=calls[i];
+        setup(BD_SLEEP_TALK,BD_SPLASH);
+        extra_move(&party,0,1,subject);
+        party.slot[0].bytes[PM_STATUS]=4;
+        start(true,false);
+        b.mon[0].ability=BD_NO_GUARD;
+        move(0);
+        CHECK(saw_move(0,subject)==(subject!=BD_UPROAR));
+        CHECK(!b.effect[0].rampage && !b.effect[0].uproar && !b.effect[0].confused);
+        CHECK(b.mon[0].status==3 && b.mon[0].pp[1]==bd_move(subject)->pp);
+        CHECK(battle_can_choose(&b,BATTLE_MOVE,1));
+    }
+    stream=saved;
+}
+
+static void lock_on_turns(void) {
+    uint32_t saved=stream;
+    sample=82;
+    // CheckHit.LockOn spends the mark even when a digging attack misses
+    // a flying target. A self-directed action never checks the target.
+    static const struct {int attack,charge;bool lands;} cases[]={
+        {BD_EARTHQUAKE,BD_FLY,false}, {BD_MAGNITUDE,BD_BOUNCE,false},
+        {BD_TACKLE,BD_FLY,true}, {BD_TACKLE,BD_DIG,true},
+        {BD_SURF,BD_DIVE,true}, {BD_SWIFT,BD_PHANTOM_FORCE,true}
+    };
+    for (unsigned i=0;i<sizeof(cases)/sizeof(*cases);i++) {
+        subject=cases[i].attack;
+        setup(i%2?BD_LOCK_ON:BD_MIND_READER,BD_SPLASH);
+        extra_move(&party,0,1,BD_SPLASH);
+        extra_move(&party,0,2,subject);
+        start(true,false);
+        b.mon[0].ability=b.mon[1].ability=BD_NO_ABILITY;
+        b.mon[0].spe=50;
+        b.mon[1].spe=190;
+        move(0);
+        CHECK(b.effect[0].lock_on && b.effect[0].lock_target==1);
+        move(1);
+        CHECK(b.effect[0].lock_on);
+        b.mon[1].move[0]=cases[i].charge;
+        b.mon[1].pp[0]=bd_move(cases[i].charge)->pp;
+        b.weather=BW_SAND;
+        b.weather_turns=3;
+        move(2);
+        CHECK(b.effect[1].charging && !b.effect[0].lock_on);
+        CHECK((dealt(1)>0)==cases[i].lands);
+        CHECK(events(BE_MISS,0)==(unsigned)!cases[i].lands);
+        bool hidden=cases[i].charge==BD_DIG || cases[i].charge==BD_DIVE;
+        CHECK(events(BE_RESIDUAL,1)==(unsigned)!hidden);
+    }
+    // An attack on the unmarked enemy in doubles leaves the link intact.
+    subject=BD_LOCK_ON;
+    setup(subject,BD_SPLASH);
+    extra_move(&party,0,1,BD_TACKLE);
+    load(&party,BD_SQUIRTLE,35,BD_SPLASH,0);
+    load(&enemy,BD_SNORLAX,48,BD_SPLASH,0);
+    start(true,true);
+    act(BATTLE_MOVE,0,3,0,false);move(0);
+    CHECK(b.effect[0].lock_on && b.effect[0].lock_target==3);
+    act(BATTLE_MOVE,1,1,0,false);move(0);
+    CHECK(dealt(1)>0 && b.effect[0].lock_on && b.effect[0].lock_target==3);
+    act(BATTLE_MOVE,1,3,0,false);move(0);
+    CHECK(dealt(3)>0 && !b.effect[0].lock_on);
+    stream=saved;
+}
+
+static void command_order(void) {
+    uint32_t saved=stream;
+    sample=83;
+    // Each ability changes a 100:145 race only under the matching condition.
+    static const struct {int ability,weather,terrain,status;} races[]={
+        {BD_CHLOROPHYLL,BW_SUN,0,0}, {BD_SWIFT_SWIM,BW_RAIN,0,0},
+        {BD_SLUSH_RUSH,BW_HAIL,0,0}, {BD_SLUSH_RUSH,BW_SNOW,0,0},
+        {BD_SAND_RUSH,BW_SAND,0,0}, {BD_SURGE_SURFER,0,BT_ELECTRIC,0},
+        {BD_QUICK_FEET,0,0,BS_POISON}
+    };
+    for (unsigned i=0;i<sizeof(races)/sizeof(*races);i++) {
+        subject=races[i].ability;
+        turn_fixture(BD_SPLASH,BD_SPLASH,false);
+        b.mon[0].spe=100;
+        b.mon[1].spe=145;
+        b.mon[0].ability=subject;
+        move(0);
+        CHECK(first_move_side()==1);
+        b.weather=races[i].weather;
+        b.weather_turns=3;
+        b.terrain=races[i].terrain;
+        b.mon[0].status=races[i].status;
+        move(0);
+        CHECK(first_move_side()==0);
+        b.trick_room=3;
+        move(0);
+        CHECK(first_move_side()==1);
+    }
+    // Prankster moves Splash into Quick Attack's bracket. Trick Room
+    // reverses the tie in brackets but never crosses their boundary.
+    subject=BD_PRANKSTER;
+    turn_fixture(BD_SPLASH,BD_QUICK_ATTACK,false);
+    b.mon[1].atk=10;
+    b.mon[0].ability=BD_PRANKSTER;
+    move(0);
+    CHECK(first_move_side()==0);
+    b.trick_room=3;
+    move(0);
+    CHECK(first_move_side()==1);
+    b.mon[0].ability=BD_NO_ABILITY;
+    b.mon[0].spe=10;
+    move(0);
+    CHECK(first_move_side()==1);
+    stream=saved;
+}
+
+// Compare the actual turn loop with the direct cartridge cases in
+// battle_held.inc, including the item slot that reaches the party.
+static void passive_items(void) {
+    uint32_t saved=stream;
+    sample=84;
+    static const struct {int item,ability,hp,end,kept;} recovery[]={
+        {BAG_ORAN_BERRY,BD_ILLUMINATE,50,60,0},
+        {BAG_SITRUS_BERRY,BD_ILLUMINATE,50,80,0},
+        {BAG_SITRUS_BERRY,BD_ILLUMINATE,51,51,1},
+        {BAG_FIGY_BERRY,BD_ILLUMINATE,25,75,0},
+        {BAG_FIGY_BERRY,BD_ILLUMINATE,26,26,1},
+        {BAG_FIGY_BERRY,BD_GLUTTONY,50,100,0},
+        {BAG_FIGY_BERRY,BD_RIPEN,25,101,0},
+        {BAG_BERRY_JUICE,BD_ILLUMINATE,50,70,0},
+        {BAG_LEFTOVERS,BD_ILLUMINATE,25,25,1},
+        {BAG_BLACK_SLUDGE,BD_ILLUMINATE,25,25,1}
+    };
+    for (int s=0;s<2;s++) for (unsigned i=0;i<sizeof(recovery)/sizeof(*recovery);i++) {
+        subject=recovery[i].item;
+        turn_fixture(BD_SPLASH,BD_SPLASH,false);
+        b.mon[s].item=subject;
+        b.mon[s].ability=recovery[i].ability;
+        b.mon[s].max_hp=101;
+        b.mon[s].hp=recovery[i].hp;
+        party_write(s?&enemy.slot[0]:&party.slot[0],&b.mon[s]);
+        b.effect[s].heal_block=3;
+        b.effect[s].type[1]=BD_POISON;
+        move(0);
+        CHECK(b.effect[s].heal_block==2 && b.mon[s].hp==recovery[i].end);
+        CHECK(events(BE_HEAL,s)==!recovery[i].kept);
+        CHECK(b.mon[s].item==(recovery[i].kept?subject:0));
+        CHECK(b.lost_item[s][0]==(recovery[i].kept?0:subject));
+    }
+    // HalveBC floors activation thresholds to one. A full-health
+    // Shedinja consumes its Oran without gaining or displaying extra HP.
+    static const int single_hp[]={BAG_ORAN_BERRY,BAG_LIECHI_BERRY,BAG_CUSTAP_BERRY};
+    for (unsigned i=0;i<sizeof(single_hp)/sizeof(*single_hp);i++) {
+        subject=single_hp[i];
+        reset();
+        load(&party,BD_SHEDINJA,35,BD_SPLASH,subject);
+        load(&enemy,BD_SNORLAX,48,BD_SPLASH,0);
+        start(true,false);
+        b.mon[0].spe=20;
+        b.mon[1].spe=120;
+        move(0);
+        CHECK(b.mon[0].max_hp==1 && b.mon[0].hp==1 && !events(BE_HEAL,0));
+        CHECK(!b.mon[0].item && b.lost_item[0][0]==subject);
+        CHECK(b.effect[0].stage[0]==(subject==BAG_LIECHI_BERRY));
+        CHECK(first_move_side()==(subject==BAG_CUSTAP_BERRY?0:1));
+    }
+    // A berry delivered by Fling uses ApplyExternalBerry instead and
+    // must still respect Heal Block.
+    subject=BD_FLING;
+    for (int block=0;block<=1;block++) {
+        turn_fixture(BD_FLING,BD_SPLASH,false);
+        b.mon[0].item=BAG_ORAN_BERRY;
+        b.effect[1].heal_block=3*block;
+        move(0);
+        CHECK(!b.mon[0].item && events(BE_DAMAGE,1)==1);
+        CHECK(events(BE_HEAL,1)==!block);
+    }
+    // All-zero random bytes always select Attack. A capped roll keeps
+    // Starf, and a later roll can consume it when the cap is gone.
+    subject=BAG_STARF_BERRY;
+    turn_fixture(BD_SPLASH,BD_SPLASH,false);
+    b.rng=0;
+    b.mon[0].hp=1;
+    b.mon[0].item=subject;
+    b.effect[0].stage[0]=6;
+    move(0);
+    CHECK(b.mon[0].item==subject && !b.lost_item[0][0]);
+    b.effect[0].stage[0]=0;
+    move(0);
+    CHECK(!b.mon[0].item && b.lost_item[0][0]==subject && b.effect[0].stage[0]==2);
+    // Leppa activates as the last PP is spent. The restored PP and
+    // the consumed item must survive writing the active party member.
+    subject=BAG_LEPPA_BERRY;
+    turn_fixture(BD_SPLASH,BD_SPLASH,false);
+    b.mon[0].item=subject;
+    b.mon[0].ability=BD_RIPEN;
+    b.mon[0].pp[0]=1;
+    move(0);
+    BattleMon durable=snapshot(&party.slot[0]);
+    CHECK(!durable.item && durable.pp[0]==20 && b.mon[0].pp[0]==20);
+    stream=saved;
+}
 
 int main(int argc,char **argv) {
     setbuf(stdout,NULL);
     parity();
     handlers();
+    impact_turns();
+    song_turns();
+    sleep_turns();
+    lock_on_turns();
+    command_order();
+    passive_items();
+    puts("Checked held recovery, Heal Block, Starf rolls and PP consumption");
+    puts("Checked field songs, delayed sleep, Sleep Talk, Lock-On and move order");
     tournament_rewards();
     status_items();
     friendship();

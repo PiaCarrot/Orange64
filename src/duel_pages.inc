@@ -73,10 +73,10 @@ static void result_page(Duel *d) {
         d->order_time=d->clock;
     } else if(d->ending<DUEL_MONEY && (p->wallet || p->mom)) {
         d->ending=DUEL_MONEY;
-        snprintf(d->line[0],sizeof(d->line[0]),"%s %u%s",
+        snprintf(d->line[0],sizeof(d->line[0]),"%s $%u%s",
                  d->trainer?"Received":"Picked up",(unsigned)(p->wallet+p->mom),
                  d->trainer?" in prize money!":" after the battle!");
-        if(p->mom)snprintf(d->line[1],sizeof(d->line[1]),"Sent %u home to Mom.",(unsigned)p->mom);
+        if(p->mom)snprintf(d->line[1],sizeof(d->line[1]),"Sent $%u home to Mom.",(unsigned)p->mom);
     } else if(d->ending<DUEL_COINS && p->coins) {
         d->ending=DUEL_COINS;
         snprintf(d->line[0],sizeof(d->line[0]),"Picked up %u Gimmighoul Coin%s!",p->coins,p->coins==1?"":"s");

@@ -3,9 +3,12 @@ from argparse import ArgumentParser
 from pathlib import Path
 from library import library
 import wave
-from score_names import CUES
+from audio.score_names import BANK_TRACKS, CUES
 
 MUSIC = library('music')
+# The classic desktop release ends at the original instrument bank.
+# Later cartridge arrangements don't have a corresponding desktop export.
+CLASSIC_CUES = tuple((title, asm) for title, asm in CUES if title in BANK_TRACKS)
 
 def clock(seconds):
     minutes, seconds = divmod(seconds, 60)
@@ -13,7 +16,7 @@ def clock(seconds):
 
 def catalogue():
     entries, total = [], 0
-    for number, (name, source) in enumerate(CUES, 1):
+    for number, (name, source) in enumerate(CLASSIC_CUES, 1):
         with wave.open(str(MUSIC / (name + ".wav"))) as preview:
             assert (preview.getnchannels(), preview.getframerate(), preview.getsampwidth()) == (2, 44100, 2), name
             total += preview.getnframes()

@@ -45,6 +45,34 @@ static void dig(int i) {
     }
     REQUIRE(!s->line && seen[ISLE_UseDigText] && impact==1);
 }
+static void route58_shell(void) {
+    reset(false);
+    a.islands.wins_east=UINT32_MAX;
+    coast(ROUTE58_EAST);
+    int i=shore_find(ROUTE58_EAST,SHELL,3);
+    REQUIRE(i>=0 && dig_shell(i) && !solid(tile(spots[i].x,spots[i].z)));
+    REQUIRE(spots[i].x==shore_x(ROUTE58_EAST,16) && spots[i].z==shore_z(ROUTE58_EAST,12));
+    go_to(i);ok();
+    REQUIRE(s->talk_line==ISLE_DigSpotNeedDigText);dismiss();
+    REQUIRE(bag_add(&a.bag,BAG_TM_DIG,1));
+    go_to(i);ok();REQUIRE(s->ask==ASK_YES);cancel();dismiss();
+    REQUIRE(!g.unearthed.type && !collected(&g,i));
+    dig(i);
+    REQUIRE(g.unearthed.type==SHELL && !collected(&g,i));
+    REQUIRE(area_at(g.unearthed.x,g.unearthed.z)==ROUTE58_EAST && !solid(tile(g.unearthed.x,g.unearthed.z)));
+    go_to(i);ok();
+    REQUIRE(a.notice && strstr(a.notice,"Shell Box") && !collected(&g,i));
+    dismiss();restart();
+    REQUIRE(!collected(&g,i) && !bag_shells(&a.bag));
+    REQUIRE(bag_add(&a.bag,BAG_SHELL_BOX,1));
+    dig(i);
+    pickup(i,1);
+    REQUIRE(!g.unearthed.type && g.taken==(UINT64_C(1)<<i));
+    restart();adventure_days(&a,&g,2);
+    REQUIRE(g.area==ROUTE58_EAST && collected(&g,i) && bag_shells(&a.bag)==1);
+    coast(VALENCIA);
+    REQUIRE(!collected(&g,V_SEASHELL) && g.found==1);
+}
 int main(void) {
     memset(cartridge,255,sizeof(cartridge));
     reset(false);
@@ -100,7 +128,8 @@ int main(void) {
     for(int j=0;j<60 && g.gathering;j++)idle();
     REQUIRE(a.notice && strstr(a.notice,"full") && !collected(&g,11) && !g.found);
     REQUIRE(bag_shells(&a.bag)==BAG_SHELL_MAX);
+    route58_shell();
     adventure_free(&a);
-    printf("Conches: 4 pickups, missing/full box, TM28, cancel, two restarts and rollover in %u frames.\n",frames);
+    printf("Conches: 5 pickups, missing/full box, TM28, cancel, four restarts and rollover in %u frames.\n",frames);
     return 0;
 }

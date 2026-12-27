@@ -8,6 +8,8 @@ Press R at the title. Choose trainer singles, trainer doubles, wild singles, a w
 
 Hold L to hide the menu at a command, move or target prompt. Move the stick horizontally to orbit or vertically to zoom. R advances the focus through available allies, opponents and trainers. Release L for the normal shot. R by itself keeps the menu visible. Releasing a deflected stick cannot move the cursor until it returns to neutral. These inputs preserve selections, turn order and the battle random stream.
 
+In a reef battle, press R until the camera settles on Orange. Hold L to orbit. Orange treads water with her cheeks puffed out, sweeps her hands back and forth and kicks through throws, switches and commands. Her swimming cycle continues under the upper-body gestures. The throw camera follows the higher release point.
+
 The Route 49 moving shadows travel across the original land and water trigger points. The approach and cue live in `src/world.c`. The field resolves the encounter separately from ordinary step rolls.
 
 ## Timing, motion and effects
@@ -17,7 +19,7 @@ A preview in the Move viewer plays the animation and sound with HP fixed. A real
 - `src/duel_travel.inc` computes the line between the active positions in singles or doubles. On 48 moves the user travels along a dash, leap or other move-specific path. Seismic Toss also lifts and turns the defender. A short stationary swing or long vine keeps the original reach.
 - `src/move_fx.c` reads IslandWalker effects, sounds and separate charge phases. The renderer uses rig attachment points for attacks with a visible launch site. The move reel includes custom 3D effects. The [effects bank](pbr-effects.md) adds Wii particle art and props to a selection of moves. See twelve examples with sound. The [104 additional mappings](move-analogs.md) retain IslandWalker timing and use 3D effects. The [compact timing bank](move-timelines.md) stores no battle tiles.
 - `src/stage_substitute.inc` draws the Substitute in front of the active model. Rules in the battle engine redirect damage and check bypasses. `src/stage_weather.inc` draws the appearance of weather. The engine tracks the actual turns, damage and abilities.
-- `tests/presentation.c` checks attack travel, lane selection and recovery. The emulator's `tests/animation_sweep.py` verifies all 569 previews in singles with full storage and 4 MiB. The targeted scene checks also exercise doubles.
+- `tests/presentation.c` checks attack travel, lane selection and recovery. The emulator's `tests/animation_sweep.py` verifies all 569 previews in singles with 600 occupied PC slots and 8 MiB. The targeted scene checks also exercise doubles.
 
 ### Trainers in doubles
 
@@ -31,7 +33,7 @@ compressed meshes cost 22,080 bytes together. Each fits alongside the
 regular model in its existing slot. Orange's mesh uses another 5,752
 bytes. Send-outs and regular close views keep their detailed models.
 
-`tools/coach_distance.py` simplifies copies using edges inside the original
+`tools/characters/coach_distance.py` simplifies copies using edges inside the original
 UV charts and keeps the joint assignments. `python tools/coaches.py --check`
 compares the meshes with the generated assets. The arena draws palms and
 shrubs on the far side of the camera's focus so the foreground stays clear
@@ -79,9 +81,25 @@ A position is empty when `index[position] == BATTLE_NO_SLOT`. For a player posit
 
 * Call `battle_can_choose` and `battle_choose` for basic commands or `battle_can_target` and `battle_choose_target` for a position, full item ID or Mega request. `battle_target_mask` gives the possible positions for a legal move. A target of −1 selects automatically. A spread move processes all appropriate positions even when only one target was provided.
 * In doubles the first selection can be undone with `battle_undo` until the second command is committed. The two positions cannot switch to the same reserve or both claim a single Mega Evolution. A successful escape ends the encounter for both.
-* For `BATTLE_ITEM`, slot is a party member and target is a move slot for PP items, otherwise −1. For `BATTLE_BALL`, item is a Ball ID, with zero selecting a Poké Ball. A trainer battle rejects capture and escape. Tournament mode blocks manual Bag actions and XP, restores each initial held item, and skips regular prizes including Pay Day and ability pickups.
-* `BATTLE_SWITCH_REQUIRED` requests a replacement for `chooser`. A KO, a pivot and Baton Pass resume the same battle clock. `BATTLE_LEARN_REQUIRED` identifies the party member in `recipient`. Choose a non-HM slot to replace or −1 to decline. All nine HM moves are protected. Multiple moves at the same level are handled in source order.
+* For `BATTLE_ITEM`, slot is a party member and target is a move slot for PP items, otherwise −1. For `BATTLE_BALL`, item is a Ball ID, with zero selecting a Poké Ball. Use `battle_choose_item` for Bag choices. It reserves the selected stack, including when both allies select identical items. The direct `BATTLE_BALL` action only allows a capture attempt. In a trainer fight a throw from the Bag spends the selected Ball and the turn, then the trainer blocks it. Tournament mode blocks manual Bag actions and XP, restores each initial held item, and skips regular prizes including Pay Day and ability pickups.
+* `BATTLE_SWITCH_REQUIRED` requests a replacement for `chooser`. A KO, a pivot and Baton Pass resume the same battle clock. After a KO in wild singles, check `battle_can_choose(b,BATTLE_RUN,0)` before opening the party. A failed escape returns here with only `BATTLE_SWITCH` available.
+* `BATTLE_SHIFT_OFFER` accepts `BATTLE_SWITCH` with a healthy reserve slot or −1 to stay in. The opponent's next choice is already in position 1. The opponent's send-out event waits for the player to decide.
+* `BATTLE_LEARN_REQUIRED` identifies the party member in `recipient`. Choose a non-HM slot to replace or −1 to decline. All nine HM moves are protected. Multiple moves at the same level are handled in source order.
 * During `BATTLE_EVENT`, read `event` and call `battle_advance` once when ready. A short queue keeps simultaneous effects together. `BATTLE_DONE` leaves the field responsible for post-battle scripts, healing after a loss, prize money, evolution choices, PC storage and persistence.
+
+## Choices after a faint
+
+When your Pokémon faints in a wild single battle and a teammate can still fight, **Use next Pokémon?** appears. Press **A** on **Switch** to choose a teammate or **B** to try to escape. You can also select **Run** with the stick and press **A**. The game uses the normal escape check once. If it fails, choose a teammate without spending another turn. Trainer battles and doubles go directly to the replacement screen. If both sides are out of active Pokémon, victory or defeat takes precedence over the wild escape prompt.
+
+During a regular turn, use `battle_menu_run` to get the trainer warning or attempt a wild escape. A trainer refusal or a trap returns control without spending a turn or rolling for escape. The Poké Doll still works in trapped wild battles. It cannot be used against a trainer. A wild Mega allows Teleport before the capture prompt unless a separate trap applies.
+
+In doubles, a failed Speed roll spends that ally’s action. The second ally can still give a command. If the second ally escapes, a switch, medicine or throw selected first resolves before the escape. A pending attack and Mega request are dropped. After two knockouts at the end of a turn, select both replacements before entry hazards resolve in Speed order.
+
+In singles, losing the Speed roll spends the turn. Escape checks use the active Pokémon's Speed with held items and ignore Tailwind. A successful Smoke Ball escape leaves the item equipped.
+
+In trainer singles, **Shift** previews the opponent's next Pokémon after a knockout. Choose **Switch** to bring in a teammate for free, or **Stay** to keep fighting. **B** also stays in, including from the party list. **Set** skips the offer. Doubles, simultaneous knockouts and a turn where you already switched skip it too. Ingrain and No Retreat prevent the offer unless a Ghost type or a working Shed Shell allows switching.
+
+The field and practice modes apply the selected style after beginning a battle. Standalone callers enable Shift with `b->shift_style=true` after `battle_begin_trainer`. The rules follow `AskUseNextPokemon`, `EnemySwitch` and `OfferSwitch` in `engine/battle/core.asm`, `IngrainCheckWhetherToAskSwitch` in `engine/battle/move_effects/ingrain.asm` and `DoublesPlayerSendIn` in `engine/battle/doubles.asm`.
 
 ## Event playback
 
@@ -116,7 +134,7 @@ The opening roster has the following regular abilities.
 | Partner Dratini, Eevee, Pikachu | Dragoon, Persistance, Overcharged | Boost Dragon, Normal, Electric respectively at the same HP threshold. |
 | Pidgey | Keen Eye | Blocks accuracy loss from Sand-Attack and Smokescreen. |
 | Pidgey | Tangled Feet | While the defender is confused, halve the incoming move's staged accuracy before capping it at 255. |
-| Rattata | Run Away | Guarantees escape when the player chooses Run. |
+| Rattata | Run Away | Guarantees escape from ordinary wild encounters. Scripted fights can still prevent escape. |
 | Rattata | Guts | A major status raises Attack by half and burn's Attack penalty is skipped. |
 | Both Nidoran | Poison Point | Each damaging contact rolls a 30% chance to poison the attacker. The holder must survive. Existing status and Poison or Steel typing block poisoning. |
 | Both Nidoran | Rivalry | Add a quarter of damage for the same gender, subtract a quarter for opposite genders. Fixed species genders take precedence over form bits. |
@@ -124,6 +142,12 @@ The opening roster has the following regular abilities.
 The six low-HP abilities add half the damage before the same-type attack bonus. Each bonus rounds down separately. Typeless Struggle bypasses those bonuses and Rivalry. Tangled Feet uses the 2048/4096 multiplier from `engine/battle/held_accuracy_items.asm`. Its confusion flag and turn count are volatile. IslandWalker's spelling for Partner Eevee's ability is `PERSISTANCE`.
 
 The larger roster uses entry, priority, accuracy, defensive, contact, status, partner, post-hit, weather and end-of-turn effects. Terrain overrides the map environment for Nature Power, Camouflage and Secret Power. The 17 location categories follow `engine/battle/environment.asm`. The residual clock follows the phase order in `engine/battle/turn_boundary.asm` and takes one speed snapshot for the surviving positions.
+
+Speed caps at 999 before equipment and Tailwind apply. Trick Room reverses move order within a priority group. Singles retain normal Speed order for residual effects and Mega Evolution. Doubles use `DoublesSpeedKey` for residual effects as well. Natural Cure clears status when a living user switches out, wins or escapes normally. Regenerator heals only on a switch.
+
+Entry hazards resolve before abilities. IslandWalker allows one layer each of Spikes and Stealth Rock and two layers of Toxic Spikes. A grounded Poison type absorbs Toxic Spikes even in Heavy-Duty Boots. Defog lowers evasion before removing Mist, clears both teams' hazards and can clear battle fog through Cloud Nine. Sheer Force suppresses Rapid Spin's cleanup and Stone Axe's rocks. These checks follow `engine/battle/entry_hazards.asm` and the move scripts in `engine/battle/move_effects/`.
+
+Intimidate checks Substitute, Clear Amulet and the target's ability before dropping Attack. A White Herb can undo the drop on entry. Download compares stored Defense and Special Defense, including stage changes and Fur Coat. An Assault Vest affects the later damage calculation. In doubles, Download totals both opponents' stats, while Forewarn, Anticipation and Supersweet Syrup use the opposing lane.
 
 Weather counts down before damage and healing. A weather counter at 1 expires immediately. Grassy Terrain still heals on its last turn. A counter of 255 keeps weather or terrain active until replaced. Mega Sol supplies sunlight for the holder's own moves. A Mega Sol user can still take sandstorm damage.
 
@@ -208,6 +232,8 @@ Held Metronome tracks the resolved attack even when Sleep Talk called it. Contin
 
 Low Kick, Grass Knot and the Heavy Ball use the original tenths of a pound from `PokemonBodyData`. The separate metric table drives the Pokédex. The two imply different results after applying both Light Metal and a Float Stone to Clefable.
 
+In sunlight, Thunder and Hurricane start at 128 out of 256 before accuracy, evasion and held items. Wide Lens raises that neutral threshold to 141. Zap Cannon and Wonder Skin use the ordinary 50 percent threshold of 127. Rain makes Thunder and Hurricane hit without a roll after the earlier checks for protection and semi-invulnerability.
+
 The status tests check that Foul Play borrows the target's base Attack and stage while the user's ability, equipment and burn still apply. Facade doubles move power and retains the source burn penalty unless Guts cancels it. Quick Feet skips frozen holders. Psycho Shift preserves the user's condition if the target cannot receive it. One-hit knockout moves check levels and Sheer Cold's Ice immunity before Lock-On or No Guard. Confusion self-damage applies Reflect in singles and can trigger Focus Sash.
 
 ## Direct comparison with IslandWalker
@@ -216,16 +242,32 @@ The [damage tests](../tests/damage_compare.py) exercise both sides of a battle. 
 
 The 30,720 comparisons include 86 attacks, with 2,048 cases in each of 15 groups. The groups cover the type chart, both orders of resistance and weakness, stat caps, screens, weather, terrain, species-specific equipment, doubles, partner effects, charge turns and conditional powers. Some cases use deliberately unusual combinations of types and abilities to isolate a rule. Immunity, accuracy, status moves and complete turn sequences have separate tests. See the [test instructions](../tests/README.md) to replay the original commands.
 
+The standard capture run compares the catch rate, shake threshold and critical capture value for 256 cases per Ball. The extended runs use 16,384 cases per damage group and 2,048 per Ball. `tests/battle_commands.py` independently executes individual commands on both engines. These include priority, Speed, accuracy, weather, sleep, semi-invulnerable turns, passive items and damage reactions. Regression tests cover resistance berries and Focus Sash when a move bypasses Substitute, berries at one HP, capped stat boosts and the interaction between Heal Block and passive recovery.
+
+Using a Persim or Reped Berry from the Bag bypasses Embargo to cure confusion. Embargo still prevents automatic use of a held Berry.
+
+These deliberate differences matter when comparing individual results.
+
+* The original confusion routine can read an unrelated address for Attack. The port uses the same self-hit calculation for both sides. The paired confusion checks start with equal incoming damage and compare Focus Sash behavior.
+* The port restores PP on both the party record and the active battler. The original `BattleRestorePP.UpdateBattleMonPP` advances six bytes from the moves array. The PP array starts ten bytes later, so the original can overwrite unrelated battle data instead.
+* PP Max adds all remaining PP Ups and preserves spent PP. The Game Boy dispatcher restores up to 10 PP like Ether. The medicine probe checks these effects separately.
+* A female Snorunt can evolve with a Dawn Stone without an extra landmark check. The port follows its evolution record.
+
 ## Host verification and limits
 
 `tests/battle.c` checks the ten opening species, all twelve regular abilities, status, early damage thresholds, capture prompts and rewards. It replays 3,400 early matchups twice. Further cases check multi-hit and spread reactions, partner abilities, traps, held-item switching, weather expiry and simultaneous knockouts. `tests/battle_full.c` exercises every generated move ID, all species at level 100, every ability ID, holdable items, Ball IDs and matching Mega forms. Specific assertions cover command undo, target selection, redirection, split teams, pivots, hazards, charge turns, Eevium, scripted bosses, map effects, trainer decisions, wild escape, drops, XP, friendship and PC handoff. `tests/encounter.c` checks the step, wild generation and fishing paths independently of field movement.
+
+The controller tests in `tests/battle_items.c` and `tests/battle_escape.c` exercise actual menu inputs, from choosing a particular Bag row to a Run attempt after fainting. `tests/battle_theft.c` checks ownership and restoration, including full storage and repeated Trick exchanges. `tests/field_items.c` covers field use, cancellation and registration. `tests/party_teaching.c` checks teaching, evolution records and field rides. `tests/eastern.c` completes the Blood Moon encounter through both a victory and a Poké Doll escape.
 
 The ID sweeps check execution and invariants. They do not prove that every combination of moves, abilities and items matches the original engine. The N64 implementation has its own random sequence, text layout and AI. Exact link-battle synchronization, full story scripting and hardware performance are outside the scope of these host tests.
 
 Run the following from a Linux shell at the project root. The optional trainer build exercises every generated trainer party against a duplicate team. The numeric argument sets the number of additional randomized battles. Long matches continue past the 100-turn checkpoint and must finish within 1,000 turns. Only the final Python command requires the original source checkout. Pass the path to the root of that checkout.
 
 ```sh
-mkdir -p build/battlecheck
+(
+set -e
+mkdir -p build/battlecheck build/qa-temp
+export TMPDIR="$PWD/build/qa-temp" TMP="$PWD/build/qa-temp" TEMP="$PWD/build/qa-temp"
 cc -std=c11 -Wall -Wextra -Werror -O2 -Isrc tests/battle.c \
   src/battle.c src/battle_data.c src/party.c src/bag.c src/care.c -o build/battlecheck/rules
 ./build/battlecheck/rules
@@ -238,4 +280,5 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -g -Isrc -DBATTLE_TEST_TRAINERS \
   src/trainers.c -o build/battlecheck/full
 ./build/battlecheck/full 12000
 python3 tests/battle_lists.py ~/IslandWalker
+)
 ```

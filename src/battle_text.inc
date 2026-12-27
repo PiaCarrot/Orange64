@@ -58,12 +58,20 @@ void battle_text(const Battle *b,char line0[36],char line1[36]) {
         return;
     }
     if (b->phase==BATTLE_SWITCH_REQUIRED) {
-        strcpy(line0,"Choose the next Pokémon.");
+        strcpy(line0,battle_can_choose(b,BATTLE_RUN,0)?"Use next Pokémon?":"Choose the next Pokémon.");
+        return;
+    }
+    if (b->phase==BATTLE_SHIFT_OFFER) {
+        display_nickname(b,WILD,nickname);
+        snprintf(line0,36,"%s is up next.",nickname);
+        strcpy(line1,"Change Pokémon?");
         return;
     }
     switch (e->kind) {
     case BE_APPEARED:
         if (b->trainer) strcpy(line0,"The Trainer wants to battle!");
+        else if(b->mon[1].species==BD_ONIX_CRYSTAL)
+            strcpy(line0,"The Crystal Onix appeared!");
         else snprintf(line0,36,"Wild %s appeared!",nickname);
         break;
     case BE_SEND:
@@ -211,15 +219,23 @@ void battle_text(const Battle *b,char line0[36],char line1[36]) {
         } else snprintf(line0,36,"Gotcha! %s was caught!",nickname);
         break;
     case BE_FLED:
-        if (e->move==BD_TELEPORT) snprintf(line0,36,"%s fled from battle!",nickname);
+        if (e->item==BAG_POKE_DOLL) {
+            snprintf(line0,36,"%.10s used a %.16s!",player,bag_display_name(e->item));
+            strcpy(line1,"Got away safely!");
+        } else if (e->move==BD_TELEPORT) snprintf(line0,36,"%s fled from battle!",nickname);
         else if (e->move) snprintf(line0,36,"%s was blown away!",name);
         else if (team(e->side)) snprintf(line0,36,"Wild %s fled!",nickname);
-        else if (b->mon[e->side].ability==BD_RUN_AWAY) {
+        else if (ability(b,e->side)==BD_RUN_AWAY) {
             strcpy(line0,name);
             strcpy(line1,"fled using Run Away!");
         } else strcpy(line0,"Got away safely!");
         break;
-    case BE_NO_ESCAPE: strcpy(line0,"Can't escape!"); break;
+    case BE_NO_ESCAPE:
+        if (b->trainer) {
+            strcpy(line0,"No! There's no running");
+            strcpy(line1,"from a trainer battle!");
+        } else strcpy(line0,"Can't escape!");
+        break;
     case BE_PARTY_XP:
         // IslandWalker, InterfaceText1392_english.
         strcpy(line0,"The rest of the");

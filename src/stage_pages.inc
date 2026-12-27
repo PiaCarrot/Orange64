@@ -1,5 +1,6 @@
-// PFX1. All disk records are big endian. Room for a single frame per
-// layer, regardless of the length of the move or the number of targets.
+#include "block_lz4.h"
+// PFX2. Short sequences unpack once on the first bind. Longer sequences
+// still stream one raw frame per layer, shared across all targets.
 // finish_display retires every reference before the next frame's DMA.
 typedef struct {
     uint32_t page;
@@ -13,21 +14,24 @@ typedef struct {
     uint16_t key;
     uint8_t start,stop;
 } ParticleLayer;
-_Static_assert(sizeof(ParticleCue)==16 && sizeof(ParticleLayer)==16,"PFX1 records");
+_Static_assert(sizeof(ParticleCue)==16 && sizeof(ParticleLayer)==16,"PFX2 records");
 enum { PFX_PHASED=1,PFX_CONTACT,PFX_CAST,PFX_PRESS,PFX_AERIAL,PFX_TOSS };
-enum { PFX_PAGES=6,PFX_BYTES=7680,PFX_INDEX=16*(BD_NUM_ATTACKS+2) };
+// The largest allowed packet is 127 cache lines. Its in-place LZ4 margin
+// of 32 + (packed bytes >> 8) rounds up to three more cache lines.
+enum { PFX_PAGES=6,PFX_GROUP=4608,PFX_MARGIN=48,PFX_WORK=11264,
+       PFX_INDEX=16*(BD_NUM_ATTACKS+2) };
 static struct {
     ParticleCue cue;
     ParticleLayer layers[PFX_PAGES];
     uint8_t *pixels;
     unsigned length,atlas;
     pi_addr_t rom;
-    uint16_t last,offset[PFX_PAGES],step[PFX_PAGES];
-    uint8_t loaded[PFX_PAGES];
+    uint16_t last,offset[PFX_PAGES];
+    uint8_t step16[PFX_PAGES],packed[PFX_PAGES],loaded[PFX_PAGES];
     int bound;
 } emit __attribute__((aligned(16)));
 
-_Static_assert(STAGE_LAYER_OFFSET+PFX_BYTES<=STAGE_LIMIT,"particle buffers outside stage");
+_Static_assert(STAGE_LAYER_OFFSET+PFX_WORK<=STAGE_LIMIT,"particle buffers outside stage");
 static void particles_retire(void) {
     emit.last=0;
     emit.pixels=NULL;
@@ -48,7 +52,7 @@ static bool particle_select(unsigned id) {
         emit.length=n;
         emit.rom=dfs_rom_addr("pbrfx.bin");
         uint32_t header[4] __attribute__((aligned(16)));
-        if(!particle_read(header,0,16) || header[0]!=0x50465831 ||
+        if(!particle_read(header,0,16) || header[0]!=0x50465832 ||
            header[1]!=((BD_NUM_ATTACKS+1)<<16|16) || header[3]!=emit.length ||
            header[2]<PFX_INDEX || header[2]>=emit.length || (header[2]&15)) {
             emit.rom=0;
@@ -57,7 +61,7 @@ static bool particle_select(unsigned id) {
         emit.atlas=header[2];
     }
     if(!emit.pixels) {
-        uint8_t *mem=overworld_borrow(2,STAGE_LAYER_OFFSET+PFX_BYTES);
+        uint8_t *mem=overworld_borrow(2,STAGE_LAYER_OFFSET+PFX_WORK);
         if(!mem)return false;
         emit.pixels=mem+STAGE_LAYER_OFFSET;
     }
@@ -72,18 +76,45 @@ static bool particle_select(unsigned id) {
        !particle_read(emit.layers,c->page,16*c->count)))return false;
     unsigned used=0;
     for(int i=0;i<c->count;i++) {
-        const ParticleLayer *l=&emit.layers[i];
+        ParticleLayer *l=&emit.layers[i];
         unsigned size=(l->format&1)?l->width*l->height*2:l->width*l->height/2;
-        unsigned pos=l->page16*16;
+        // The upper seven key bits give the packed group size in 16-byte
+        // units. Zero keeps the direct raw-frame path.
+        unsigned pos=l->page16*16,packet=l->key>>9;
+        l->key&=511;
+        unsigned span=packet?size*l->frames:size;
+        unsigned stored=packet?packet*16:size*l->frames;
         if(!size || size>2048 || (size&15) || !l->frames || l->frames>30 ||
-           used+size>PFX_BYTES || pos<emit.atlas || pos+size*l->frames>emit.length)return false;
+           span>PFX_GROUP || (packet && stored>=span) || used+span+PFX_MARGIN>PFX_WORK ||
+           pos<emit.atlas || pos+stored>emit.length)return false;
+        emit.packed[i]=packet;
         emit.offset[i]=used;
-        emit.step[i]=size;
+        emit.step16[i]=size>>4;
         emit.loaded[i]=255;
-        used+=size;
+        used+=span+PFX_MARGIN;
     }
     emit.last=id;
     return true;
+}
+
+static uint8_t *particle_frame(unsigned i,unsigned frame) {
+    uint8_t *mem=emit.pixels+emit.offset[i];
+    unsigned offset=emit.layers[i].page16*16,size=emit.step16[i]*16,packet=emit.packed[i]*16;
+    if(!packet) {
+        if(emit.loaded[i]!=frame && !particle_read(mem,offset+frame*size,size))return NULL;
+        emit.loaded[i]=frame;
+        return mem;
+    }
+    if(emit.loaded[i]==255) {
+        unsigned total=size*emit.layers[i].frames;
+        uint8_t *end=mem+total+PFX_MARGIN,*src=end-packet;
+        if(!particle_read(src,offset,packet))return NULL;
+        unsigned n=src[0]<<8|src[1];
+        if(!n || n>packet-2 || decompress_lz4_full_inplace(end-n,n,mem,total)!=(int)total)return NULL;
+        data_cache_hit_writeback(mem,total);
+        emit.loaded[i]=0;
+    }
+    return mem+frame*size;
 }
 
 static int particle_find(int key) {
@@ -103,14 +134,8 @@ static void particle_bind(int i,int tick) {
     submit();
     ParticleLayer *l=&emit.layers[i];
     int frame=tick%l->frames;
-    uint8_t *mem=emit.pixels+emit.offset[i];
-    if(emit.loaded[i]!=frame) {
-        unsigned n=emit.step[i];
-        bool ok=particle_read(mem,l->page16*16+frame*n,n);
-        assert(ok);
-        (void)ok;
-        emit.loaded[i]=frame;
-    }
+    uint8_t *mem=particle_frame(i,frame);
+    assert(mem);
     surface_t image=surface_make_linear(mem,(l->format&1)?FMT_RGBA16:FMT_I4,l->width,l->height);
     rdpq_tex_upload(TILE0,&image,NULL);
     if(l->format&1)

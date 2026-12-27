@@ -186,7 +186,7 @@ def blockade(r):
     r.tube([26,26,27,27],[(1,78,51),(1,75,50),(1,70,50),(1,68,49)],
            [3,7.8,7,2],'672437',7,basis=(1,0,0),depth=.7)
     hold_shape(r,[(26,{27:.58})])
-    from sword_source import Source
+    from creatures.sword_source import Source
     from variant_models import charts
     src=Source(443,267)
     keep=[]

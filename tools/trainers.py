@@ -20,7 +20,7 @@ from PIL import Image
 
 from library import library
 from rig import BASE, JOINT, weighted, weights, CHIN
-from cast import Model, CAST, ART, light, channels, color, BODY, LEG_L, LEG_R, FOOT_L, FOOT_R
+from characters.cast import Model, CAST, ART, light, channels, color, BODY, LEG_L, LEG_R, FOOT_L, FOOT_R
 from convert_explorer import (FIELD, FAR, arms, simplify, unit, restore_uv, weld_uv,
                               bake_expression, face_uv, rgba5551)
 

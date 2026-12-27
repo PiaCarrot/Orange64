@@ -1,14 +1,10 @@
 #include "info.h"
 #include "battle_data.h"
 #include <string.h>
-#ifdef __mips__
-#include <libdragon.h>
-#else
-#include <stdio.h>
-#endif
+#include "word_archive.h"
 
-// tools/info.py. Each lookup reads the header, one index line, and the
-// selected record. Both the index and all other records remain in the ROM.
+// The host reads the editable IWI1 bank. The cartridge reads the same
+// rows with the category byte appended by tools/word_archive.py.
 enum {
     MOVE_ROWS=BD_NUM_ATTACKS, ABILITY_ROWS=BD_NUM_ABILITIES+1,
     DEX_FIRST=MOVE_ROWS+ABILITY_ROWS, ROWS=DEX_FIRST+BD_NUM_POKEMON,
@@ -17,7 +13,7 @@ enum {
 _Static_assert(MAX_ROW%16 == 0 && MAX_ROW <= 255, "info DMA row size");
 
 typedef struct {
-    _Alignas(16) uint8_t data[MAX_ROW];
+    uint8_t data[MAX_ROW+1];
     unsigned bytes, category;
 } Row;
 typedef struct {
@@ -26,27 +22,17 @@ typedef struct {
 } Description;
 
 static unsigned u16(const uint8_t *p) {return p[0]*256u + p[1];}
-static uint32_t u32(const uint8_t *p) {return (u16(p)<<16) | u16(p+2);}
-
-#ifdef __mips__
-typedef pi_addr_t Source;
-static unsigned open_bank(Source *s) {
-    static pi_addr_t base;
-    static int bytes;
-    if (!base) {
-        bytes = dfs_rom_size("info.bin");
-        base = dfs_rom_addr("info.bin");
-    }
-    *s = base;
-    return base && bytes > 0 ? (unsigned)bytes : 0;
-}
-static bool read_bank(Source s, unsigned offset, void *dest, unsigned bytes) {
-    data_cache_hit_invalidate(dest, bytes);
-    dma_wait_finished(dma_read_async(dest, s+offset, bytes));
+#if defined(__mips__) || defined(IW_CART_WORDS)
+static bool read_row(unsigned slot, Row *row) {
+    unsigned size=word_record(WORD_INFO,ROWS,slot,row->data,sizeof row->data);
+    if(size<3 || row->data[size-2])return false;
+    row->category=row->data[size-1];
+    row->bytes=size-1;
     return true;
 }
-static void close_bank(Source s) {(void)s;}
 #else
+#include <stdio.h>
+static uint32_t u32(const uint8_t *p) {return (u16(p)<<16) | u16(p+2);}
 #ifndef INFO_FILE
 #define INFO_FILE "filesystem/info.bin"
 #endif
@@ -63,7 +49,6 @@ static bool read_bank(Source s, unsigned offset, void *dest, unsigned bytes) {
     return !fseek(s, (long)offset, SEEK_SET) && fread(dest, 1, bytes, s) == bytes;
 }
 static void close_bank(Source s) {if (s) fclose(s);}
-#endif
 
 static bool read_row(unsigned slot, Row *row) {
     _Alignas(16) uint8_t line[16];
@@ -90,6 +75,8 @@ done:
     return ok;
 }
 
+#endif
+
 static const char *description(Description *cache, unsigned slot) {
     if (cache->key != slot+1) {
         Row row;
@@ -102,8 +89,13 @@ static const char *description(Description *cache, unsigned slot) {
 }
 
 const char *info_move(uint16_t id) {
-    static Description cache;
-    return id && id <= MOVE_ROWS ? description(&cache, id-1) : NULL;
+    // Keep both sides of a lesson resident across frames. When the
+    // player moves to the next slot only its description needs a read.
+    static Description cache[2];
+    static unsigned last;
+    if(!id || id>MOVE_ROWS)return NULL;
+    if(cache[last].key!=id)last^=1;
+    return description(&cache[last],id-1);
 }
 const char *info_ability(uint16_t id) {
     static Description cache;

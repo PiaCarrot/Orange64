@@ -4,7 +4,7 @@
 static bool view_available(const Duel *d,unsigned view) {
     if(!view)return true;
     if(view>=LOOK_TRAINER) {
-        int owners=d->trainer?(d->trainer->partner_class?3:2):1;
+        int owners=d->battle.guest_class?4:d->trainer?(d->trainer->partner_class?3:2):1;
         return view-LOOK_TRAINER<(unsigned)owners;
     }
     int i=view-1;
@@ -16,7 +16,7 @@ static bool view_available(const Duel *d,unsigned view) {
 }
 
 static void next_focus(Duel *d) {
-    static const uint8_t next[]={1,3,4,2,LOOK_TRAINER,LOOK_TRAINER+1,LOOK_TRAINER+2,0};
+    static const uint8_t next[]={1,3,4,2,LOOK_TRAINER,LOOK_TRAINER+1,LOOK_TRAINER+2,LOOK_TRAINER+3,0};
     BattleCamera *v=&d->look;
     do v->focus=next[v->focus];while(!view_available(d,v->focus));
     if(!v->focus)v->goal=d->home;
@@ -24,7 +24,8 @@ static void next_focus(Duel *d) {
         int owner=v->focus-LOOK_TRAINER;
         float x,z;
         duel_stand(d,owner,&x,&z);
-        v->goal=(Lens){x,1.09f,z,owner?-.10f:2.85f,.096f,3.94f};
+        float center=!owner && d->battle.environment==BENV_UNDERWATER?1.21f:1.09f;
+        v->goal=(Lens){x,center,z,owner==3?-2.85f:owner?-.10f:2.85f,.096f,3.94f};
     } else {
         int i=v->focus-1;
         uint16_t id=duel_species(d,i);

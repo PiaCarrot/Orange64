@@ -2,17 +2,16 @@
 
 The three silhouettes use the same 22 joint IDs as every other islander.
 Coordinates are Y up, +Z forward and +X the character's left. Read only
-from reference/Elaine and write only the active playable hero under art/.
+from art/elaine and write only the active playable hero under art/.
 """
 from math import pi, tau, sin, cos
 
-from cast import ART, Model, light, clamp
-from mesh_io import mesh_batches
+from characters.cast import ART, Model, light, clamp
+from formats.mesh_io import mesh_batches
 from rig import JOINT, weighted
-from orange_pages import atlas
-from bandana import BANDANA
+from characters.orange_pages import ELAINE as BASE, atlas
+from characters.bandana import BANDANA
 
-BASE=ART.parent/'reference'/'Elaine'/'art'
 FACE, WRAP, HAIR, POLO, KHAKI, BAG, SHOE=2,4,5,6,7,8,9
 HEAD=JOINT['Head']
 TAIL=JOINT['Ponytail']
@@ -33,7 +32,7 @@ class Orange(Model):
         self.joint=j
         return self.point(xyz,base,clamp(u)*63,clamp(v)*31)
 
-    def cylinder(self,rows,n,mat,power=1.,phase=0.,shine=.1):
+    def cylinder(self,rows,n,mat,power=1.,phase=0.,shine=.1,sole=False):
         """Lit strips with a split at the UV seam down the back."""
         self.material=mat
         last=None
@@ -47,6 +46,14 @@ class Orange(Model):
                 rgb=light(shade,1-shine*(.68+.69*s-.37*c))
                 ring.append(self.vertex((x+rx*k,y+tilt*c,z+rz*l),j,rgb,u,t))
             if last:self.join(last,ring,False)
+            elif sole:
+                # Reuse the exact foot-joint rim and the dark rubber row
+                # of the shoe page. The last vertex duplicates the heel
+                # seam. Wind the underside down, with no extra centre fan.
+                tread=[v[:4]+(0x908a91 if i in (0,n//2) else 0x665f6c,)+v[5:]
+                       for i,v in enumerate(ring[:-1])]
+                for i in range(1,n-1):
+                    self.triangle(tread[0],tread[i+1],tread[i])
             last=ring
 
     def base_mesh(self,source):
@@ -72,6 +79,13 @@ class Orange(Model):
                         # Keep the same gentle face/arm shading in warm light.
                         val=clamp((col>>16)/251)
                         col=light(0xffdfb7,.42+.58*val)
+                        if role in (10,13) and y>1.14:
+                            # The donor's bare shoulders used to extend up
+                            # through the cap when the clavicle rolled. Tuck
+                            # the last skin ring just inside the rigid cuff.
+                            x=side*.243+(x-side*.204)*.64
+                            y=1.115
+                            z=-.021+(z+.026)*.64
                         if role in (4,5):
                             x*=.86
                             z=z*.85+.024
@@ -205,22 +219,42 @@ class Orange(Model):
         for side in (-1,1):
             arm=13 if side>0 else 10
             collar=8+(side>0)
-            # Sleeve cap rolls into the moving clavicle. The cuff rides
-            # the upper arm and ends well above the elbow seam.
+            # Keep the cuff on the arm. Wrap the cap over the shoulder,
+            # then end inside the chest even when the clavicle lifts.
             sleeve=[
               (arm,.243,1.076,-.021,.077,.082,0x962d12),
               (arm,.246,1.100,-.021,.084,.088,0xf76924),
               (arm,.243,1.134,-.020,.089,.090,0xff8733),
               (arm,.239,1.146,-.020,.085,.086,0xc34419),
-              (weighted(arm,collar,.31),.211,1.226,-.022,.091,.100,0xf87324),
-              (weighted(arm,collar,.77),.178,1.274,-.017,.076,.087,0xff8831),
-              (collar,.128,1.304,-.013,0,0,0xff942d)]
+              (weighted(arm,collar,.25),.216,1.219,-.022,.094,.104,0xf87324),
+              (weighted(collar,3,.32),.146,1.233,-.017,.041,.099,0xff8831),
+              (weighted(collar,3,.95),.090,1.261,-.013,0,0,0xff942d)]
             sub=self.detail((0,4,6),(0,2,4,6),(0,1,2,3,4,5,6))
             last=None
+            sides=self.detail(4,5,6)
             for i in sub:
                 joint,x,y,z,r,d,c=sleeve[i]
                 self.joint=joint
-                ring=self.loop(side*x,y,z,r*.96,d,c,self.detail(4,5,6),tilt=-.036)
+                if not i:
+                    # The inscribed cuff radius must clear the elbow side
+                    # of the arm even at the two lower levels of detail.
+                    r=self.detail(.098,.089,.084)
+                    d=max(r,d)
+                if i in (4,5):
+                    # Turn the two rings toward the side of the torso.
+                    # A horizontal cap folds flat in the high V pose.
+                    rise=.047 if i==4 else .080
+                    ring=[]
+                    for k in range(sides):
+                        u,v=sin(k*tau/sides),cos(k*tau/sides)
+                        xyz=side*x+r*u,y+rise*u*side-.036*d*v,z+d*v
+                        ring.append(self.point(xyz,light(c,.89+.11*v-.145*u+.065*side*u)))
+                else:
+                    ring=self.loop(side*x,y,z,r*.96,d,c,sides,tilt=-.036)
+                if not i:
+                    center=self.point((side*x,y+.012,z),0x77290f)
+                    for k in range(sides):
+                        self.triangle(center,ring[k],ring[k-1])
                 if last:self.join(last,ring)
                 last=ring
             self.joint=arm+1
@@ -269,7 +303,7 @@ class Orange(Model):
                   (foot,x,.172,-.019,.080,.103,.019,0xffffff,.022)]
             seq=self.detail((0,1,4),(0,1,2,4),(0,1,2,3,4))
             n=self.detail(5,6,8)
-            self.cylinder([boot[i] for i in seq],n,SHOE,.81,shine=.148)
+            self.cylinder([boot[i] for i in seq],n,SHOE,.81,shine=.148,sole=True)
             self.material=0
             self.joint=foot
             low=self.loop(x,.138,-.026,.075,.091,0xe4d4c7,n)

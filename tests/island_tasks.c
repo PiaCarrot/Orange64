@@ -45,7 +45,7 @@ static void fail_at(const char *expected,unsigned line) {
 #define Q(id) bag_quantity(&a.bag,(id))
 
 static void key(MenuInput m) {
-    Controls c={.action=m.ok,.cancel=m.back};
+    Controls c={.action=m.ok,.cancel=m.back,.start=m.start};
     if (a.mode==PLAY_ROOM) story_update(&a,&g,c,m,1.f/30);
     else {
         REQUIRE(a.mode==PLAY_FIELD);
@@ -53,14 +53,14 @@ static void key(MenuInput m) {
     }
     presses++;
     if (s->line) {
-        REQUIRE(s->line==LINE_COUNT);
+        REQUIRE(s->line==LINE_COUNT || s->line==LINE_NICKNAME);
         REQUIRE(strcmp(s->text,"There's nothing else here."));
         for (int i=0;i<2;i++) REQUIRE(story_width(s->page[i])<=STORY_WIDTH);
     }
 }
 static void advance(void) {key((MenuInput){.ok=true});}
 static void last_page(void) {
-    REQUIRE(s->line==LINE_COUNT);
+    REQUIRE(s->line==LINE_COUNT || s->line==LINE_NICKNAME);
     unsigned n=0;
     while (s->text[s->offset]) {REQUIRE(++n<60);advance();pages++;}
 }
@@ -392,7 +392,7 @@ static void hidden_and_gates(void) {
             REQUIRE(field_district==shores[remote].district);
             finish();
             REQUIRE(home==spots && field_district==g.district);
-            REQUIRE(live.district==g.district && live.area==g.area && live.visited==g.visited);
+            REQUIRE(live.district==g.district && live.area==g.area && !memcmp(&live.visited,&g.visited,sizeof(g.visited)));
             REQUIRE(live.taken==g.taken && !memcmp(live.stored,g.stored,sizeof(g.stored)));
             REQUIRE(live.x==g.x && live.z==g.z);
             for(int z=0;z<HEIGHT;z++)for(int x=0;x<WIDTH;x++)REQUIRE(before[z][x]==tile(x,z));
@@ -468,6 +468,20 @@ static void aria(void) {
     REQUIRE(!HAS(IS_LUNA));
 }
 
+static void gift_name(int species,bool type) {
+    REQUIRE(s->line==LINE_NICKNAME && s->ask==ASK_YES && strstr(s->text,bd_species(species)->name));
+    REQUIRE(!dex_known(&a.book,species,true));
+    choose(0);
+    REQUIRE(s->ask==ASK_KEYBOARD && s->naming);
+    if(type) {
+        advance();advance();key((MenuInput){.start=true});
+    } else {
+        key((MenuInput){.back=true});
+        REQUIRE(s->ask==ASK_YES);
+        back();
+    }
+    REQUIRE(!s->naming);
+}
 static void gifts(void) {
     static const int rooms[]={ROOM_TANGELO_SOUTH_HOUSE,ROOM_JUNGLE_HOUSE,ROOM_THICKET_HOUSE};
     static const int mons[]={BD_CYNDAQUIL,BD_TOTODILE,BD_CHIKORITA};
@@ -476,8 +490,10 @@ static void gifts(void) {
     static const int offer[]={ISLE_CyndaquilGiftText1,ISLE_TotodileGiftText1,ISLE_ChikoritaGiftText1};
     static const int got[]={ISLE_ReceivedCyndaquilText,ISLE_ReceivedTotodileText,ISLE_ReceivedChikoritaText};
     fresh();
+    PartyMon starter=*party_peek(&a.party,0);
     for (int i=0;i<3;i++) {
         int r=rooms[i];
+        a.menu.skip_nicknames=i==2;
         talk(r,2);
         REQUIRE(s->talk_line==first[i] && !s->ask && !HAS(flags[i]));
         finish();
@@ -490,10 +506,15 @@ static void gifts(void) {
         REQUIRE(!s->line && party_count(&a.party)==1+i && !(a.island_gifts&(1<<i)));
         talk(r,2);
         choose(0);
+        if(i!=2)gift_name(mons[i],i==0);
         REQUIRE(s->talk_line==got[i]);
         finish();
         REQUIRE(party_count(&a.party)==2+i && a.island_gifts==(2<<i)-1);
         const PartyMon *m=party_peek(&a.party,i+1);
+        char name[PARTY_NAME_SIZE];
+        party_name(m,name);
+        REQUIRE(!strcmp(name,i==0?"Aa":bd_species(mons[i])->name));
+        REQUIRE(!memcmp(&starter,party_peek(&a.party,0),sizeof(starter)));
         BattleMon got_mon;
         party_read(m,&got_mon);
         REQUIRE(got_mon.species==mons[i] && got_mon.level==5 && got_mon.item==BAG_ORAN_BERRY);
@@ -517,10 +538,16 @@ static void gifts(void) {
     boxes_free(&a.boxes);boxes_init(&a.boxes);
     talk(rooms[0],2);
     choose(0);
+    gift_name(BD_CYNDAQUIL,true);
     EXPECT(ReceivedCyndaquilText);
     REQUIRE(strstr(s->text,"PC"));
     finish();
     REQUIRE(a.island_gifts==1 && boxes_count(&a.boxes,0)==1 && boxes_species(&a.boxes,0,0)==BD_CYNDAQUIL);
+    PartyMon stored;
+    char name[PARTY_NAME_SIZE];
+    REQUIRE(boxes_get(&a.boxes,0,0,&stored));
+    party_name(&stored,name);
+    REQUIRE(!strcmp(name,"Aa"));
     REQUIRE(party_count(&a.party)==PARTY_CAPACITY && dex_known(&a.book,BD_CYNDAQUIL,true));
 }
 
@@ -633,6 +660,20 @@ static void charity(void) {
     finish();
     REQUIRE(Q(BAG_POKESCAN)==1 && HAS(IS_SCAN));
     REQUIRE(!room_target(room,4,false,-1));
+
+    // A distinct regional form earns the twentieth credit. Battle-only
+    // transformations of an already registered species do not.
+    fresh();
+    for(int id=1;id<=19;id++)dex_see(&a.book,id,true);
+    dex_see(&a.book,BD_CHARIZARD_MEGA_Y,true);
+    REQUIRE(dex_registered_count(&a.book)==19);
+    dex_see(&a.book,BD_CATERPIE_VALENCIA,true);
+    REQUIRE(a.book.caught_count==19 && dex_registered_count(&a.book)==20);
+    talk(room,4);
+    answer_line();
+    EXPECT(PokeScanTextReward);
+    finish();
+    REQUIRE(Q(BAG_POKESCAN)==1 && HAS(IS_SCAN));
 }
 
 static void pinkan_seller(void) {
@@ -807,6 +848,7 @@ static void block_recipes(void) {
         EXPECT(AlteringCaveFeederPlacedBlockText);
         finish();
         REQUIRE(a.islands.cave_block==wanted && Q(wanted)==before-1);
+        REQUIRE(g.feeder==1+wanted-BAG_GRASSY_BLOCK);
         feeder();
         EXPECT(WantToRemoveBlockAlteringCaveFeederText);
         back();
@@ -815,7 +857,7 @@ static void block_recipes(void) {
         choose(0);
         EXPECT(RemovedBlockAlteringCaveFeederText);
         finish();
-        REQUIRE(!a.islands.cave_block && Q(wanted)==before-1);
+        REQUIRE(!a.islands.cave_block && Q(wanted)==before-1 && !g.feeder);
     }
     // No fifth color in the bag: require a dense, filtered feeder list.
     for (int j=BAG_GRASSY_BLOCK;j<=BAG_CRUNCHYBLOCK;j++)
@@ -923,6 +965,42 @@ static void residents_and_guards(void) {
     }
 }
 
+static void oak_challenge(void) {
+    fresh();
+    REQUIRE(!a.menu.oak);
+    a.islands.flags|=IS_CHALLENGE_MODE;
+    talk(ROOM_MIKAN_GYM,4);
+    EXPECT(CissyBeforeBattleText);
+    const uint16_t starters[]={BD_PIKACHU_PARTNER,BD_EEVEE_PARTNER,BD_DRATINI_PARTNER,BD_BULBASAUR};
+    for(unsigned i=0;i<COUNT(starters);i++) {
+        fresh();
+        a.menu.oak=true;
+        a.starter=starters[i];
+        a.book=(FieldDex){0};
+        unsigned need=i<2?107:109;
+        for(unsigned id=1;id<need;id++)dex_see(&a.book,id,true);
+        // Seeing the last one and catching a species omitted by
+        // NUM_DEX_BEFORE_FORMS_BYTES must not release the challenge.
+        dex_see(&a.book,need,false);
+        dex_see(&a.book,BD_CERULEDGE+1,true);
+        dex_see(&a.book,BD_BELLSPROUT_VALENCIA,true);
+        REQUIRE(a.book.caught_count==need && dex_capture_count(&a.book)==need-1);
+        talk(ROOM_MIKAN_GYM,4);
+        REQUIRE(s->talk_line==(i<2?ISLE_CissyOakChallengePikaOrEeveeText:ISLE_CissyOakChallengeText));
+        finish();
+        REQUIRE(!HAS(IS_CISSY) && a.mode==PLAY_ROOM);
+        dex_see(&a.book,need,true);
+        talk(ROOM_MIKAN_GYM,4);
+        EXPECT(CissyBeforeBattleText);
+    }
+    // Turning Oak on after a win cannot block an outstanding TM.
+    fresh();
+    a.islands.flags|=IS_CISSY;
+    a.menu.oak=true;
+    talk(ROOM_MIKAN_GYM,4);
+    EXPECT(CissyExplainTMText);
+}
+
 static void lapras(void) {
     fresh();
     a.islands.flags|=IS_ROCKETS|IS_TRACEY_CENTER|IS_TRACEY_BATTLE;
@@ -938,6 +1016,8 @@ static void lapras(void) {
             REQUIRE(!Q(BAG_HM_SURF));
         }
     }
+    REQUIRE(!HAS(IS_LAPRAS) && !Q(BAG_HM_SURF));
+    gift_name(BD_LAPRAS_PARTNER,true);
     EXPECT(ReceivedLaprasText);
     REQUIRE(party_count(&a.party)==2 && HAS(IS_LAPRAS) && !Q(BAG_HM_SURF));
     answer_line();
@@ -954,6 +1034,7 @@ static void lapras(void) {
 
 int main(void) {
     residents_and_guards();
+    oak_challenge();
     lapras();
     stash_path(false);
     stash_path(true);

@@ -45,13 +45,19 @@ static void region(Game *g) {
     static const uint8_t sky[AREAS]={
         [ROUTE]=SKY_STARFALL,[NORTH]=SKY_STARFALL,[ROUTE50]=SKY_STARFALL,
         [ROUTE51]=SKY_STARFALL,[JUNGLE]=SKY_STARFALL,[ROUTE52]=SKY_STARFALL,
-        [ALTERING_CAVE]=SKY_FOG
+        [ROUTE53]=SKY_STARFALL,[ROUTE54]=SKY_STARFALL,[ROUTE68_SOUTH]=SKY_STARFALL,
+        [MILLSWEET]=SKY_STARFALL,[ROUTE55]=SKY_STARFALL,[ROUTE55_COVE]=SKY_STARFALL,
+        [PINKAN]=SKY_STARFALL,[ALTERING_CAVE]=SKY_FOG,
+        [ROUTE56_WEST]=SKY_STARFALL,[FUKUHARA]=SKY_STARFALL,[ROUTE56_EAST]=SKY_STARFALL,
+        [ROUTE57]=SKY_STARFALL,[OVALE]=SKY_STARFALL,[GRAPEFRUITS]=SKY_STARFALL,
+        [ROUTE58]=SKY_STARFALL,[ROUTE59]=SKY_STARFALL,[FUKUHARA_PAST]=SKY_STORM,
+        [ROUTE58_EAST]=SKY_SNOW,[NAVEL]=SKY_SNOW
     };
     for(int area=0;area<AREAS;area++) {
         g->clock.source=19*3600+3599;
         g->weather.random=17;
         field_arrive(g,area);
-        unsigned daytime=area==ALTERING_CAVE?SKY_FOG:SKY_AUTO;
+        unsigned daytime=sky[area]==SKY_STARFALL?SKY_AUTO:sky[area];
         assert(field_weather(g)==daytime && g->weather.random==17);
         g->clock.source++;
         step(g,(Controls){0});
@@ -193,5 +199,5 @@ int main(void) {
         automatic(&g);
         preview(&g);
     }
-    puts("All 13 areas, weather preview, clock boundaries and music priority verified");
+    printf("All %d areas, weather preview, clock boundaries and music priority verified.\n",AREAS);
 }

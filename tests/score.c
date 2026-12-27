@@ -48,7 +48,7 @@ static void wheel_boundary(void) {
 
 static void verify(const char *path,unsigned rate,unsigned notes,unsigned peak,
                    int64_t intro,int64_t repeat,uint32_t expected_events) {
-    uint8_t data[32768];
+    uint8_t data[48*1024]; // Host-only reference for the larger Ho-Oh MIDI.
     FILE *f=fopen(path,"rb");
     assert(f);
     size_t size=fread(data,1,sizeof(data),f);
@@ -115,7 +115,7 @@ static void verify(const char *path,unsigned rate,unsigned notes,unsigned peak,
             selected[ch]=true;
             break;
         case 11:
-            assert(!t);
+            assert(!t || (!repeat && e.key==10 && ch==0 && selected[ch]));
             if(e.key==101 || e.key==100) {
                 assert(ch!=9 && (e.value==0 || e.value==127));
                 int bit=e.key==101?1:2;

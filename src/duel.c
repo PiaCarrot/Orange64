@@ -9,6 +9,7 @@
 const PartyMon *duel_member(const Duel *d,int side) {
     const Battle *b=&d->battle;
     if((unsigned)side>=4 || d->demo || b->index[side]==BATTLE_NO_SLOT)return NULL;
+    if(side==2 && b->guest_class)return &b->wild_partner;
     if(!(side&1))return b->party?party_peek(b->party,b->index[side]):NULL;
     if(b->enemy)return party_peek(b->enemy,b->index[side]);
     return side==1?&b->wild:&b->wild_partner;
@@ -175,6 +176,7 @@ unsigned duel_special_music(uint16_t id,unsigned fallback) {
     case BD_ARTICUNO_GALAR:case BD_ZAPDOS_GALAR:case BD_MOLTRES_GALAR:
         return MUSIC_GALARIAN_BIRDS_BATTLE;
     case BD_SUICUNE:case BD_RAIKOU:case BD_ENTEI:return MUSIC_SUICUNE_BATTLE;
+    case BD_HO_OH:return MUSIC_HO_OH_BATTLE;
     default:return fallback;
     }
 }
@@ -189,7 +191,11 @@ static unsigned song(const Game *g,Party *p,int level) {
     return period==IW_NITE || period==IW_EVE?MUSIC_BATTLE_NIGHT:MUSIC_BATTLE;
 }
 
-static const Lens waist_view={DUEL_STAND_X,1.30f,DUEL_STAND_Z,3.12f,.049f,2.40f};
+static Lens waist_view(const Duel *d) {
+    // Leave headroom for the crest of the scull during a switch.
+    bool deep=d->battle.environment==BENV_UNDERWATER;
+    return (Lens){DUEL_STAND_X,deep?1.47f:1.30f,DUEL_STAND_Z,3.12f,.049f,deep?2.54f:2.40f};
+}
 static const Lens intro_view={-.39f,1.02f,.96f,.045f,.147f,7.31f};
 static Lens dolly(Lens a,Lens b,float seconds,float start,float end) {
     float u=fminf(1,fmaxf(0,(seconds-start)/(end-start)));
@@ -366,8 +372,11 @@ static void next_event(Duel *d) {
         d->finished=true;
         return;
     }
-    if(b->phase==BATTLE_SWITCH_REQUIRED) {
-        pack_open(d->pack,b,false);
+    if(b->phase==BATTLE_SWITCH_REQUIRED || b->phase==BATTLE_SHIFT_OFFER) {
+        if(b->phase==BATTLE_SHIFT_OFFER || battle_can_choose(b,BATTLE_RUN,0)) {
+            d->move=0;
+            battle_text(b,d->line[0],d->line[1]);
+        } else pack_open(d->pack,b,false);
         return;
     }
     if(b->phase==BATTLE_CHOICE) {
@@ -398,6 +407,12 @@ static void next_event(Duel *d) {
         if(item)snprintf(d->line[0],sizeof(d->line[0]),"%s used %s.",d->player,item);
     }
     unsigned side=e.side<4?e.side:0;
+    if(e.kind==BE_SEND && side==2 && b->guest_class) {
+        char nickname[PARTY_NAME_SIZE];
+        party_name(&b->wild_partner,nickname);
+        snprintf(d->line[0],sizeof(d->line[0]),"Yellow sent out %s!",nickname);
+        d->line[1][0]=0;
+    }
     if(d->trainer && (side&1) && (e.kind==BE_SEND || e.kind==BE_RECALL) &&
        !strncmp(d->line[0],"Trainer ",8)) {
         // In a tag battle the owner follows the party slot, including
@@ -443,7 +458,7 @@ static void next_event(Duel *d) {
             d->incoming=(side&1) || (side==2 && !d->slide);
             if(side==2)d->slide=1;
             if(d->incoming)d->camera=team_shot(d,side);
-            else d->camera=duel_full_draw(d)?waist_view:intro_view;
+            else d->camera=duel_full_draw(d)?waist_view(d):intro_view;
             d->duration=d->incoming?DUEL_TEAM_END:duel_full_draw(d)?DUEL_SWAP_END:2.40f;
             d->visible[side]=true;
             d->fallen_x[side]=d->fallen_z[side]=0;
@@ -452,6 +467,13 @@ static void next_event(Duel *d) {
             break;
         case BE_RECALL:d->duration=DUEL_RECALL_END;break;
         case BE_USED:
+            // Skip the attack cut without consuming the following damage,
+            // multihit, EXP or faint events. The ordinary move text remains.
+            if(d->skip_scene) {
+                d->attacker=side;
+                d->duration=.78f;
+                break;
+            }
             use_move(d,e);
             // A presentation beat only. Do not advance effects, HP, cues
             // or the next battle event while a trainer gives the order.
@@ -557,12 +579,18 @@ bool duel_start(Duel *d,Pack *p,const Game *g,const char *name,const PartyMon *w
     return duel_wild_pair(d,p,g,name,wild,NULL,seed);
 }
 bool duel_trainer(Duel *d,Pack *p,const Game *g,const char *name,const Trainer *tr,Party *enemy,uint32_t seed) {
+    return duel_paired(d,p,g,name,tr,enemy,seed,NULL,0);
+}
+bool duel_paired(Duel *d,Pack *p,const Game *g,const char *name,const Trainer *tr,Party *enemy,
+                 uint32_t seed,const PartyMon *ally,uint8_t guest_class) {
     *d=(Duel){.pack=p,.player=name,.trainer=tr};
     if(!tr || !enemy)return false;
     Battle *b=&d->battle;
     battle_init(b,p->party,p->bag,seed);
     b->trainer_split=tr->split;
-    if(!battle_begin_trainer(b,enemy,tr->doubles))return false;
+    if(ally) {
+        if(!tr->doubles || !tr->partner_class || !battle_begin_guest(b,enemy,ally,guest_class))return false;
+    } else if(!battle_begin_trainer(b,enemy,tr->doubles))return false;
     b->trainer_class[0]=tr->class_id;
     b->trainer_class[1]=tr->partner_class;
     b->mega_key[1]=tr->mega;
@@ -712,7 +740,7 @@ static void fight_choice(Duel *d,MenuInput key) {
         case CMD_TEAM:case CMD_BAG:pack_open(d->pack,b,d->command==CMD_BAG);break;
         case CMD_RUN:
             if(b->trainer && d->practice)d->forfeit=true;
-            else if(battle_choose(b,BATTLE_RUN,0))next_event(d);
+            else if(battle_menu_run(b))next_event(d);
             else d->sfx=SFX_MENU;
             break;
     }
@@ -874,7 +902,8 @@ static void pan(Duel *d,float dt) {
                 Lens hand={DUEL_STAND_X+.05f,1.44f,DUEL_STAND_Z-.23f,2.38f,.032f,2.56f};
                 Lens arc={-1.12f,1.78f,2.65f,1.76f,.082f,2.12f};
                 Lens portrait=portrait_view(d,b->event.side,1.64f,.145f,2.29f);
-                *c=dolly(waist_view,hand,t,.52f,DUEL_SWAP_THROW);
+                if(b->environment==BENV_UNDERWATER)hand.y+=.16f;
+                *c=dolly(waist_view(d),hand,t,.52f,DUEL_SWAP_THROW);
                 *c=dolly(*c,arc,t,DUEL_SWAP_THROW-.12f,DUEL_SWAP_THROW+.43f);
                 *c=dolly(*c,portrait,t,DUEL_SWAP_THROW+.39f,DUEL_SWAP_LAND+.19f);
                 *c=dolly(*c,home,t,DUEL_SWAP_LAND+.80f,DUEL_SWAP_END+.04f);
@@ -929,6 +958,7 @@ static void pan(Duel *d,float dt) {
                 *c=mega_camera(d,subject);
                 return;
             case BE_USED: {
+                if(d->skip_scene)break;
                 float p=clamp01(d->elapsed/d->duration);
                 if(d->fx.data && d->fx.target!=d->fx.actor) {
                     // Both endpoints of a shot must stay visible. A small
@@ -1061,7 +1091,11 @@ void duel_update(Duel *d,MenuInput key,float dt) {
     if(d->pack->screen!=PACK_CLOSED) {
         unsigned before=b->ready;
         int who=b->chooser;
-        pack_update(d->pack,key);
+        pack_update(d->pack,&key);
+        // Canceling the optional party picker means staying in. The
+        // required picker after a KO cannot close until a member is sent.
+        if(d->pack->screen==PACK_CLOSED && b->phase==BATTLE_SHIFT_OFFER)
+            battle_choose(b,BATTLE_SWITCH,-1);
         if(d->pack->screen==PACK_CLOSED && (b->phase!=BATTLE_CHOICE ||
             b->ready!=before || who!=b->chooser))next_event(d);
         return;
@@ -1092,16 +1126,37 @@ void duel_update(Duel *d,MenuInput key,float dt) {
     }
     if(b->phase==BATTLE_CHOICE && (key.x || key.y || key.ok || key.back ||
        key.z || key.more || key.start))d->elapsed=0;
+    // After the speed lines clear, let all four trainers share a beat
+    // before the push to the challengers. Advance the rigs throughout.
+    // next_event clears the trainer pose timer before every send-out.
+    if(b->guest_class && b->phase==BATTLE_EVENT && b->event.kind==BE_APPEARED &&
+       d->order_time<DUEL_SETTLE) {
+        float held=fminf(d->elapsed+dt-(DUEL_SLIDE+.08f),DUEL_SETTLE-d->order_time);
+        if(held>0) {
+            d->clock+=held;
+            d->order_time+=held;
+            dt-=held;
+            if(dt<=0)return;
+        }
+    }
     bool mega_cut=b->phase==BATTLE_EVENT && b->event.kind==BE_MEGA;
     if(!mega_cut)pan(d,dt);
     d->clock+=dt;
     float before=d->elapsed;
     d->elapsed+=dt;
     if(mega_cut)d->camera=mega_camera(d,b->event.side);
-    if((b->phase==BATTLE_CHOICE || b->phase==BATTLE_LEARN_REQUIRED) && (key.ok || key.back))
+    bool shift=b->phase==BATTLE_SHIFT_OFFER;
+    if((b->phase==BATTLE_CHOICE || b->phase==BATTLE_LEARN_REQUIRED ||
+        b->phase==BATTLE_SWITCH_REQUIRED || shift) && (key.ok || key.back))
         d->sfx=SFX_READ_TEXT_2;
     if(b->phase==BATTLE_CHOICE)fight_choice(d,key);
-    else if(b->phase==BATTLE_LEARN_REQUIRED) {
+    else if(b->phase==BATTLE_SWITCH_REQUIRED || shift) {
+        // AskUseNextPokemon and OfferSwitch default to Yes. B means No.
+        d->move=scroll(d->move,key.y?key.y:key.x,2);
+        if(key.back || (key.ok && d->move)) {
+            if(battle_choose(b,shift?BATTLE_SWITCH:BATTLE_RUN,shift?-1:0))next_event(d);
+        } else if(key.ok)pack_open(d->pack,b,false);
+    } else if(b->phase==BATTLE_LEARN_REQUIRED) {
         if(d->declining) {
             if(key.back)d->declining=false;
             else if(key.ok && battle_choose(b,BATTLE_LEARN,-1))next_event(d);

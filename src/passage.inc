@@ -1,9 +1,9 @@
 // Presentation only. The room/warp script runs exactly once, then waits
 // while the outgoing view closes. The RTC and audio keep ticking throughout.
 typedef struct {
-    enum { PASS_NONE, PASS_LEAVE, PASS_LOAD, PASS_REVEAL } phase;
+    enum { PASS_NONE, PASS_LEAVE, PASS_LOAD, PASS_REVEAL, PASS_CONTINUE } phase;
     float elapsed,seconds;
-    bool outside,approach;
+    bool outside,approach,glow;
     Game from;
     surface_t *previous;
 } Passage;
@@ -23,7 +23,7 @@ static void passage_copy(surface_t *dest,const surface_t *src) {
 static void passage_begin(Passage *p,Adventure *a,bool approach) {
     p->elapsed=0;
     p->outside=a->mode==PLAY_FIELD;
-    p->approach=approach;
+    p->approach=approach;p->glow=false;
     p->phase=PASS_LEAVE;
     p->seconds=approach?.30f:.19f;
     a->story.fade=0;
@@ -37,27 +37,40 @@ static void passage_begin(Passage *p,Adventure *a,bool approach) {
     } else p->phase=PASS_LOAD;
 }
 
-static void passage_shade(surface_t *frame,float k) {
+static void passage_tint(surface_t *frame,float k,bool glow) {
     if(k<=0)return;
     rdpq_attach(frame,NULL);
-    if(k>=.999f)rdpq_clear(RGBA32(0,0,0,255));
+    color_t tint=glow?RGBA32(217,255,230,255):RGBA32(0,0,0,255);
+    if(k>=.999f)rdpq_clear(tint);
     else {
         rdpq_set_mode_standard();
         rdpq_mode_combiner(RDPQ_COMBINER_FLAT);
         rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
-        rdpq_set_prim_color(RGBA32(0,0,0,(int)(k*255+.5f)));
+        tint.a=(uint8_t)(k*255+.5f);
+        rdpq_set_prim_color(tint);
         rdpq_fill_rectangle(0,0,320,240);
     }
     rdpq_detach_wait();
 }
 
-static void passage_close(Passage *p,const Game *g,surface_t *frame,float dt) {
+static void passage_shade(surface_t *frame,float k) {
+    passage_tint(frame,k,false);
+}
+
+static void passage_close(Passage *p,const Game *g,surface_t *frame,float dt,bool resumed) {
     if(p->phase==PASS_LOAD) {
         // At least one black frame has reached the VI before any tile loads.
-        passage_shade(frame,1);
+        passage_tint(frame,1,p->glow);
+        if(resumed) {
+            // The title has faded out. Finish the cold read while black
+            // and let the player move as soon as the first view appears.
+            if(p->outside)while(!scene_prime(g))sound_service();
+            p->elapsed=0;p->seconds=.22f;p->phase=PASS_CONTINUE;
+            return;
+        }
         p->elapsed+=dt;
         if((!p->outside || scene_prime(g)) && p->elapsed>=.048f) {
-            p->elapsed=0;p->seconds=.285f;p->phase=PASS_REVEAL;
+            p->elapsed=0;p->seconds=p->glow?.49f:.285f;p->phase=PASS_REVEAL;
         }
         return;
     }

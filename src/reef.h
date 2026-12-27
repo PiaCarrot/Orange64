@@ -1,5 +1,5 @@
 #pragma once
-#include "airways.h"
+#include "deep.h"
 #include "scenery.h"
 
 // Place each outcrop once in the local dive grid. The controller and the
@@ -27,9 +27,11 @@ static inline float reef_clearance(int area,float x,float z) {
     float sand=reef_bottom(x,z),floor=sand;
     int cx=(int)floorf(x*.25f),cz=(int)floorf(z*.25f);
     for(int j=cz-2;j<=cz+1;j++)for(int i=cx-2;i<=cx+1;i++) {
-        if(i<-8 || i>8 || j<-8 || j>8)continue;
+        char cell=dive_cell(area,deep_cx(area)+i,deep_cz(area)+j);
+        if(deep_wall(cell) || cell=='g' || cell=='S' || cell=='D')continue;
+        if(deep_reserved(area,deep_cx(area)+i,deep_cz(area)+j))continue;
         ReefPatch p=reef_patch(area,i,j);
-        if(!reef_rock(p) || p.x*p.x+p.z*p.z>36*36)continue;
+        if(!reef_rock(p))continue;
         float u=p.x-x,v=p.z-z,d=u*u+v*v;
         if(d>=24)continue;
         float top=reef_bottom(p.x,p.z)+.84f*p.size;

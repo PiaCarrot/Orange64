@@ -112,6 +112,7 @@ static void supply(Bag *bag) {
 // the rental editor, and start with a fresh inventory and PC every time.
 void practice_leave_field(Adventure *a,Game *g) {
     Practice saved=a->practice;
+    unsigned best=a->islands.best,race=a->islands.wave_best;
     IslandClock clock=g->clock;
     uint32_t seed=a->seed;
     bool muted=g->mute_music;
@@ -125,6 +126,13 @@ void practice_leave_field(Adventure *a,Game *g) {
     a->mode=PLAY_PRACTICE;
     g->cue=MUSIC_LAB;
     g->sfx=SFX_SHUT_DOWN_PC;
+    if(saved.screen==TEST_GAMES) {
+        // Records last until B returns to the title. Never touch FlashRAM.
+        a->islands.best=best;
+        a->islands.wave_best=race;
+        g->cue=MUSIC_MIKAN_ISLAND;
+        g->sfx=SFX_READ_TEXT_2;
+    }
     refresh(a);
 }
 static void copy_team(Adventure *a,Game *g,unsigned level) {
@@ -147,21 +155,19 @@ static void field_trial(Adventure *a,Game *g) {
     p->field_test=true;
     a->mode=PLAY_FIELD;
     a->quick=a->mom=a->mission=a->prima=a->dex=true;
-    a->mega=p->use_mega;
     a->exp_share=true;
     a->rewards.money=3000;
     g->cue=0;
-    field_arrive(g,ROUTE);
+    field_arrive(g,p->screen==TEST_GAMES?MILLSWEET:ROUTE);
     copy_team(a,g,p->level);
     a->starter=party_species(a->party.slot);
     for(int i=0;i<a->party.count;i++)dex_see(&a->book,party_species(&a->party.slot[i]),true);
     bag_init(&a->bag);
     static const uint16_t tools[]={
         BAG_SEA_MAP,BAG_BAMBOO_ROD,BAG_GOOD_ROD,BAG_SUPER_ROD,BAG_ITEMFINDER,
-        BAG_SHELL_BOX,BAG_EXP_SHARE,BAG_MEGA_CHARM,BAG_TM_FALSE_SWIPE,
-        // The normal sources of these discs are beyond Mikan. Expose
-        // their field actions in the disposable rental session only.
-        BAG_TM_DIG,BAG_HM_ROCK_CLIMB,BAG_SKATEBOARD,BAG_HM_SURF,BAG_HM_FLY,BAG_HM_DIVE
+        BAG_SHELL_BOX,BAG_EXP_SHARE,BAG_TM_FALSE_SWIPE,
+        // Try field actions without changing story progress or owned discs.
+        BAG_TM_DIG,BAG_SKATEBOARD
     };
     static const uint16_t kit[]={
         BAG_POKE_BALL,BAG_ULTRA_BALL,BAG_MASTER_BALL,BAG_QUICK_BALL,BAG_LURE_BALL,
@@ -173,6 +179,8 @@ static void field_trial(Adventure *a,Game *g) {
         BAG_HEART_SCALE,BAG_GOLD_CAP,BAG_SILVER_CAP,BAG_SACRED_ASH
     };
     for(unsigned i=0;i<sizeof(tools)/sizeof(*tools);i++)bag_add(&a->bag,tools[i],1);
+    if(p->use_mega)bag_add(&a->bag,BAG_MEGA_CHARM,1);
+    adventure_test_hms(&a->bag);
     if(!collected(g,V_BOX)) {
         g->taken|=UINT64_C(1)<<V_BOX;
         g->found++;
@@ -218,6 +226,7 @@ static void start(Adventure *a,Game *g) {
         d->battle.allow_box=true; // catches are previewed, then released when leaving practice
     }
     d->practice=true;
+    progression_prepare(a);
     // Start behind the closed wipe. Practice has no field map loaded.
     unsigned card=duel_card(tr);
     if(card)a->transition=duel_transition_seconds(d,false)-
@@ -481,6 +490,21 @@ void practice_update(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
     g->time+=dt;
     if(key.ok || key.back || key.start)g->sfx=SFX_READ_TEXT_2;
     else if(key.y || key.x || key.z)g->sfx=SFX_MENU;
+    if(p->screen==TEST_GAMES) {
+        if(key.back) {lobby(a,g,key);return;}
+        p->row=cycle(p->row,key.x?key.x:key.y,ISLAND_GAMES);
+        if(!key.ok && !key.start)return;
+        if(p->row==GAME_WAVE)trials_wave_open(a,g,a->islands.wave_best);
+        else if(p->row==GAME_SHOOT) {
+            trials_open(a,g);
+            a->trials.best=a->islands.best;
+        } else {
+            field_trial(a,g);
+            a->notice=NULL;
+            if(!millsweet_begin(a,g,BAG_BAMBOO_ROD))practice_leave_field(a,g);
+        }
+        return;
+    }
     if(p->screen==TEST_RESULTS) {
         if(key.ok || key.start)start(a,g);
         else if(key.back) {refresh(a);p->screen=TEST_LOBBY;g->cue=MUSIC_LAB;}
@@ -531,7 +555,8 @@ void practice_update(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
             g->sfx=SFX_CHOOSE_PC_OPTION;
         } else if(c.bag) {
             p->screen=TEST_MUSIC;
-            p->row=island_music(g);
+            int cue=island_music(g);
+            p->row=cue==MUSIC_NONE?0:cue;
             p->first=p->row/8*8;
             if(p->first>MUSIC_COUNT-8)p->first=MUSIC_COUNT-8;
             p->prior_mute=g->mute_music;

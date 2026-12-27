@@ -1,7 +1,8 @@
 #include "scene.h"
-#include "sequence.h"
+#include "score_archive.h"
 #include "cries.h"
 #include "rustle.h"
+#include "skate_audio.h"
 #include <math.h>
 
 // All game mixing runs between completed frames. Keep those RSP commands
@@ -9,6 +10,7 @@
 // strand a pending high-priority request on the ParaLLEl RSP. Preserve the
 // normal SDK behavior everywhere outside this synchronous mixer call.
 static bool mixing;
+static uint32_t mix_fence[4] __attribute__((aligned(16)));
 void __real_rspq_highpri_begin(void);
 void __real_rspq_highpri_end(void);
 void __real_rspq_highpri_sync(void);
@@ -16,16 +18,24 @@ void __wrap_rspq_highpri_begin(void) {
     if (!mixing) __real_rspq_highpri_begin();
 }
 void __wrap_rspq_highpri_end(void) {
-    if (mixing) rspq_flush();
-    else __real_rspq_highpri_end();
+    // The mixer may split a poll at every note boundary. Publish the
+    // command tail and its completion token together at the final sync.
+    if(!mixing)__real_rspq_highpri_end();
 }
 void __wrap_rspq_highpri_sync(void) {
     if (mixing) {
-        // Sleep until the mixer output is ready instead of polling the RSP.
-        kirq_wait_t wait = kirq_begin_wait_sp();
-        rspq_syncpoint_t id = rspq_syncpoint_new();
+        // Keep this synchronous with sample-buffer reuse. The RSP queue
+        // starts DMEM with its immutable vector shifts (80 40 20 ...).
+        // One ordered DMA after the mix gives us a completion marker
+        // independent of any SP interrupt raised in the display pass.
+        volatile uint32_t *ready=UncachedAddr(mix_fence);
+        ready[0]=0;
+        MEMORY_BARRIER();
+        rspq_dma_to_rdram(mix_fence,0,8,false);
         rspq_flush();
-        while (!rspq_syncpoint_check(id)) kirq_wait(&wait);
+        RSP_WAIT_LOOP(200) {
+            if(ready[0])break;
+        }
     }
     else __real_rspq_highpri_sync();
 }
@@ -33,15 +43,8 @@ void __wrap_rspq_highpri_sync(void) {
 // Each player owns eight MIDI channels. The two players alternate for
 // crossfades, independent of how many arrangements are on the cartridge.
 enum { VOICES=18, RATE=22050, FADE=RATE/3, MAX_FRAMES=512 };
-static const char *const scores[]={
-#define CUE(tag,title,source) title ".mid",
-#include "scores.def"
-#undef CUE
-};
-_Static_assert(sizeof(scores)/sizeof(scores[0])==MUSIC_COUNT,"Music cue mismatch");
 typedef struct {
-    uint8_t page[SCORE_PAGE] __attribute__((aligned(16)));
-    pi_addr_t rom;
+    ScoreFile file;
     int base, cue;
     Score score;
     MidiEvent event;
@@ -58,6 +61,7 @@ static bool muted;
 static unsigned starving;
 static int request,sea;
 static bool fast_rustle;
+static SkateVoice skate;
 static short music[MAX_FRAMES*2] __attribute__((aligned(16)));
 
 static int play_notes(void *arg) {
@@ -128,15 +132,12 @@ static void envelopes(void *arg,int samples) {
     }
 }
 
-// Each crossfade player owns one aligned KiB. Read from the cartridge
+// Each crossfade player owns one aligned score page. Read from the cartridge
 // only on a page boundary, a repeat or a change of score. A second player
 // must never invalidate the first player's currently scheduled note.
 static const uint8_t *score_page(void *ctx,size_t offset,size_t bytes) {
     Music *m=ctx;
-    assert(bytes && bytes<=SCORE_PAGE);
-    data_cache_hit_invalidate(m->page,SCORE_PAGE);
-    dma_wait_finished(dma_read_async(m->page,m->rom+offset,(bytes+1)&~1u));
-    return m->page;
+    return score_file_page(&m->file,offset,bytes);
 }
 
 static void retire(Music *m) {
@@ -153,7 +154,7 @@ static void retire(Music *m) {
 }
 
 static void select_music(int cue,bool audition,bool replay) {
-    bool once=cue==MUSIC_HEAL || (cue>=MUSIC_MEDAL_NONE && cue<=MUSIC_MEDAL_PLATINUM);
+    bool once=cue==MUSIC_OPENING || cue==MUSIC_TITLE || cue==MUSIC_HEAL || (cue>=MUSIC_MEDAL_NONE && cue<=MUSIC_MEDAL_PLATINUM);
     // Reversing direction near a map seam should reverse the fade rather
     // than restart the intro. A third request waits for a vacant player.
     for(int i=0;i<2;i++) if(tracks[i].active && tracks[i].cue==cue) {
@@ -176,10 +177,10 @@ static void select_music(int cue,bool audition,bool replay) {
     m->frames=0;
     for(int i=0;i<8;i++)m->velocity[i]=0;
     assert((unsigned)cue<MUSIC_COUNT);
-    m->rom=dfs_rom_addr(scores[cue]);
-    unsigned bytes=dfs_rom_size(scores[cue]);
-    assert(m->rom && bytes);
-    score_stream(&m->score,score_page,m,bytes,audio_get_frequency());
+    bool opened=score_file_open(&m->file,dfs_rom_addr("scores.bin"),dfs_rom_size("scores.bin"),cue,MUSIC_COUNT);
+    assert(opened);
+    if(!opened)return;
+    score_stream(&m->score,score_page,m,m->file.size,audio_get_frequency());
     m->event=score_next(&m->score);
     m->active=true;
     m->finished=false;
@@ -204,7 +205,51 @@ static inline int16_t limit(int sample) {
 
 // The mixer writes a cached scratch buffer by DMA. Mix the little procedural
 // effects and surf into the uncached AI output only after the RSP has finished.
+// The mixer is idle until the opening cue or a skip. Borrow its aligned
+// input page to stream the studio credit at half rate.
+#include "current.h"
+static pi_addr_t current_rom;
+static unsigned current_bytes;
+static CurrentStream ocean;
+static int current_prev;
+static bool current_active;
+static bool current_refill(CurrentStream *s) {
+    if(!current_bytes)return false;
+    unsigned bytes=current_bytes<sizeof(music)?current_bytes:sizeof(music);
+    data_cache_hit_invalidate(music,bytes);
+    dma_wait_finished(dma_read_async(music,current_rom,bytes));
+    current_bytes-=bytes;
+    current_rom+=bytes;
+    s->p=(uint8_t *)music;
+    s->end=s->p+bytes;
+    return true;
+}
+void sound_current(bool active) {
+    if(current_active==active)return;
+    current_active=active;
+    if(active) {
+        current_rom=dfs_rom_addr("current.dpc");
+        current_bytes=dfs_rom_size("current.dpc");
+        assert(current_rom && current_bytes && !(current_bytes&15));
+        ocean=(CurrentStream){.left=CURRENT_FRAMES};
+        current_prev=0;
+    }
+}
+static void current_block(short *out,int count) {
+    assert(!(count&1) && count<=MAX_FRAMES);
+    for(int i=0;i<count/2;i++) {
+        int y=current_next(&ocean);
+        out[0]=out[1]=(current_prev+y)/2;
+        out[2]=out[3]=y;
+        current_prev=y;
+        out+=4;
+    }
+}
 static void fill(short *out,int count) {
+    if(current_active) {
+        current_block(out,count);
+        return;
+    }
     // AI buffers are eight-byte aligned. Write one big-endian stereo
     // frame per uncached store instead of crossing the bus twice.
     typedef uint32_t Stereo __attribute__((may_alias));
@@ -221,6 +266,7 @@ static void fill(short *out,int count) {
     const int16_t *effect=sfx_block(music,count);
     cry_mix(music,count);
     static Rustle brush;
+    bool skateboard=skate.level || skate.goal || skate.impact;
     if (request) {
         kind=request; request=0; age=0;
         if(kind==RUSTLE)rustle_start(&brush,noise,fast_rustle);
@@ -234,6 +280,12 @@ static void fill(short *out,int count) {
         int sample=(int)(noise>>16)-32768;
         wash+=(sample-wash)>>4;
         int v=wash*volume>>10;
+        // A shortcut can interrupt the prelude at any sample.
+        if(current_prev) {
+            v+=current_prev;
+            current_prev=current_prev*15/16;
+        }
+        if(skateboard)v+=skate_next(&skate,sample);
         if (effect) v+=effect[i];
         if (kind==STEP || kind==SPLASH) {
             v+= (kind==STEP?wash:sample/3)*(int)(1200-age)/10800;
@@ -275,6 +327,12 @@ MusicView sound_track(void) {
     return view;
 }
 void sound_title(unsigned cue,char dest[32]) {
+    static const char *const scores[]={
+#define CUE(tag,title,source) title,
+#include "scores.def"
+#undef CUE
+    };
+    _Static_assert(sizeof(scores)/sizeof(scores[0])==MUSIC_COUNT,"Music cue mismatch");
     const char *s=cue<MUSIC_COUNT?scores[cue]:"";
     int i=0;
     while(i<31 && s[i] && s[i]!='.') {
@@ -287,6 +345,7 @@ void sound_init(void) {
     // renderer and a score crossfade in the same video interval.
     audio_init(RATE,AUDIO_INIT_LATENCY_MS(125));
     assert(audio_get_buffer_length()<=MAX_FRAMES);
+    data_cache_hit_invalidate(mix_fence,sizeof(mix_fence));
     mixer_init(VOICES);
     mixer_set_vol(1.85f);
     for (int i=0;i<VOICES;i++) mixer_ch_set_limits(i,16,60000,0);
@@ -321,11 +380,14 @@ void sound_update(const Game *g) {
     muted=g->mute_music;
     // The nurse stops the score while loading the machine. Release the
     // previous player normally and keep the user's mute preference intact.
-    if(g->cue==MUSIC_NONE && !g->audition)current=-1;
-    else select_music(island_music(g),g->audition!=0,g->replay_music);
+    // Silence can also belong to a map (Fukuhara's past).
+    int cue=island_music(g);
+    if(cue==MUSIC_NONE || (g->cue==MUSIC_NONE && !g->audition))current=-1;
+    else select_music(cue,g->audition!=0,g->replay_music);
     sea=g->audition?0:g->sailing?65:15;
+    skate_frame(&skate,g);
     if (g->cry) cry_start(g->cry);
-    if (g->sound==STEP || g->sound==SPLASH || g->sound==RUSTLE) {
+    if ((!g->mount.skating && g->sound==STEP) || g->sound==SPLASH || g->sound==RUSTLE) {
         request=g->sound;
         fast_rustle=g->speed>WALK_SPEED+.7f;
     }

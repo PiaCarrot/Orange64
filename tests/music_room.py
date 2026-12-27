@@ -1,13 +1,17 @@
 """Exercise the production Music Room through the controller only."""
 from array import array
+from math import ceil
 import os
 from pathlib import Path
 import sys
 from zlib import crc32
 import n64
 from record import save_picture
-sys.path.insert(0, "tools")
-from score_names import ONE_SHOTS, TRACKS
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from library import use_sdk_packages
+use_sdk_packages('synth')
+import mido
+from audio.score_names import ONE_SHOTS, TRACKS
 
 
 def hold(vi, *buttons):
@@ -55,11 +59,13 @@ def run():
             hold(33)
             clips.append((track, begin, n64.audio_out.tell()))
             if TRACKS[track] in ONE_SHOTS:
+                # The opening plays for nearly fifty seconds. Wait for
+                # this score's actual end before measuring a silent tail.
+                duration = mido.MidiFile(Path('filesystem')/(TRACKS[track]+'.mid')).length
                 # Leave the one-shot selected after its end, replay it on
                 # the same row, then interrupt a third performance early.
                 for _ in range(2):
-                    # Longest score in the group is Platinum, just under 6s.
-                    hold(360 if TRACKS[track].startswith('Medal-') else 95)
+                    hold(ceil(duration*60))
                     start_tail = n64.audio_out.tell()
                     hold(38)
                     tails.append((start_tail, n64.audio_out.tell()))

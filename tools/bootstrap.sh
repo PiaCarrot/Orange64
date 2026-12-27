@@ -3,6 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 project="$PWD"
+export TMPDIR="${IW64_TMPDIR:-$project/build/qa-temp}"
+export TMP="$TMPDIR" TEMP="$TMPDIR"
+mkdir -p "$TMPDIR"
+test -w "$TMPDIR"
 archive="${IW_ARCHIVE:-$(dirname "$project")/IslandWalker64-Archive}"
 mkdir -p .sdk
 cd .sdk

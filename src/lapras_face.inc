@@ -20,23 +20,18 @@ static void partner_head_vertex(int16_t p[3],int16_t uv[2],int joint,int materia
     }
 }
 static void partner_face(Batch *b) {
-    // Only the first pair carries a joint number and vertex count.
-    // Every pair in that run moves together, including duplicated seams.
-    for(int i=0;i<b->paired;) {
-        T3DVertPacked *pair=(T3DVertPacked *)(b->v+i);
+    // Visit the same live vertices in the finished buffer, skipping the
+    // spare half-pair after each odd joint run.
+    T3DVertPacked *pair=(T3DVertPacked*)b->v;
+    for(int i=0;i<b->live;) {
         int joint=(pair->rgbaA&255)-VERTEX_TAG;
         int n=(pair->rgbaB&255)-VERTEX_TAG;
-        if(joint==16 || joint==18)for(int j=0;j<n/2;j++) {
-            partner_head_vertex(pair[j].posA,pair[j].stA,joint,b->material);
-            partner_head_vertex(pair[j].posB,pair[j].stB,joint,b->material);
+        if(joint==16 || joint==18)for(int j=0;j<n;j+=2) {
+            partner_head_vertex(pair[j/2].posA,pair[j/2].stA,joint,b->material);
+            if(j+1<n)partner_head_vertex(pair[j/2].posB,pair[j/2].stB,joint,b->material);
         }
         i+=n;
-    }
-    for(int i=b->paired;i<b->vertices;i++) {
-        Vertex *v=b->v+i;
-        int16_t pos[]={v->x,v->y,v->z},st[]={v->u,v->v};
-        partner_head_vertex(pos,st,v->pad,b->material);
-        v->x=pos[0];v->y=pos[1];v->z=pos[2];v->u=st[0];v->v=st[1];
+        pair+=(n+1)/2;
     }
 }
 

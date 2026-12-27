@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Field rides · Orange 64</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--ink:#15394a;--blue:#00679b;--cool:#607580;--paper:#f7f5ef;--line:#d3dbd7;--accent:#ca481a;background:var(--paper);color:var(--ink);font:16px/1.4 "Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+body,h1,h2,p,figure{margin:0}
+button,input,select{font:inherit;color:inherit}
+button,select,a{cursor:pointer}
+button{border:0;padding:0;background:none}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #ffab39;outline-offset:3px}
+a{color:var(--blue);text-underline-offset:.18em}
+.wrap{max-width:1500px;margin:auto;padding-inline:clamp(14px,3.6vw,56px)}
+header{background:#0e3846;color:#fff;overflow:hidden}
+.mast{display:flex;align-items:center;justify-content:space-between;gap:24px;padding-block:31px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:850;letter-spacing:.13em;text-transform:uppercase;font-size:13px;color:#ffce89}
+.orange{width:24px;height:24px}
+h1{font-size:clamp(34px,4.8vw,66px);letter-spacing:-.05em;line-height:1.12;margin:7px 0 12px;font-weight:760}
+.meta{color:#c0d9df;font-size:clamp(13px,1.3vw,17px)}
+.banner{display:flex;width:min(45%,520px);padding-right:6px;align-items:center;justify-content:flex-end;isolation:isolate}
+.banner button{width:35%;aspect-ratio:4/3;position:relative;border:5px solid #fffbee;box-shadow:0 4px 14px #001a2e66;transform:rotate(-7deg);flex-shrink:0;margin-left:-2%}
+.banner button:nth-child(2){transform:rotate(2deg) translateY(-6%);z-index:1}
+.banner button:last-child{transform:rotate(8deg)}
+.banner button:hover,.banner button:focus-visible{z-index:2;translate:0 -5px}
+img{display:block;width:100%;height:auto;image-rendering:pixelated}
+.toolbar{background:#fffdf9;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+.bar,nav,.fields,.tabs{display:flex;align-items:center;gap:8px}
+.bar{justify-content:space-between;padding-block:15px;flex-wrap:wrap}
+nav button,.tabs button{display:inline-flex;align-items:center;justify-content:center;border-radius:9px;gap:7px;padding:9px 14px;font-weight:670;min-height:41px}
+nav small{font-size:12px;color:var(--cool);font-weight:600}
+nav svg{height:17px;width:19px;fill:currentColor}
+nav button[aria-pressed=true],.tabs button[aria-pressed=true]{background:var(--ink);color:white}
+nav button[aria-pressed=true] small{color:#b5ebed}
+nav button:not([aria-pressed=true]):hover,.tabs button:hover{box-shadow:inset 0 0 0 1px var(--line)}
+.fields{flex-wrap:wrap}
+input,select{padding:9px 11px;border:1px solid #c7d0cd;border-radius:9px;background:white;min-width:0;font-size:15px;height:42px}
+input{width:210px}
+.info{display:flex;align-items:center;justify-content:space-between;padding-block:20px 12px;gap:20px;flex-wrap:wrap}
+.info span{color:var(--cool);font-variant-numeric:tabular-nums}
+.info button{color:var(--blue);margin-left:12px}
+details{max-width:900px;margin-bottom:14px;font-size:14px}
+summary{cursor:pointer;font-weight:620;color:var(--blue)}
+details p{margin:.7em 0;line-height:1.55}
+section{margin:11px 0 42px}
+section h2{font-size:29px;letter-spacing:-.035em;display:flex;gap:11px;align-items:center;margin-bottom:16px}
+section h2:after{content:"";height:1px;flex:1;background:var(--line)}
+h2 small{font-weight:500;font-size:15px;letter-spacing:0;color:var(--cool)}
+.grid{display:grid;gap:19px;grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr))}
+.card{border-radius:12px;overflow:hidden;background:white;box-shadow:0 1px 2px #173f4a1a,0 0 0 1px #142e4210;display:flex;flex-direction:column;text-align:left;max-width:445px}
+.card:hover{box-shadow:0 0 0 2px #24737d,0 6px 22px #13495716}
+.card img{background:#d6e5e6;aspect-ratio:4/3}
+.label{padding:13px 15px 14px;display:grid;gap:5px;width:100%}
+.title{display:flex;align-items:baseline;justify-content:space-between;font-size:18px;letter-spacing:-.02em;font-weight:680;line-height:1.22;gap:5px}
+.code{font-size:12px;color:#617781;font-weight:500;letter-spacing:0;font-variant-numeric:tabular-nums}
+.note{color:#57717b;font-size:14px}
+.note b{font-weight:650;color:#ac431b}
+footer{padding-block:25px 55px;border-top:1px solid var(--line);font-size:14px;color:var(--cool)}
+footer a{margin-left:12px}
+dialog{padding:0;border:none;border-radius:18px;background:#fffdfa;color:var(--ink);width:min(1060px,96vw);box-shadow:0 20px 80px #092b4773;max-height:95dvh}
+dialog::backdrop{background:#041d2fdb}
+body:has(dialog[open]){overflow:hidden}
+.viewer{display:grid;grid-template-columns:minmax(0,1.98fr) minmax(300px,1fr)}
+figure{background:#062433;padding:16px;display:grid;gap:13px;align-content:center}
+#photo{aspect-ratio:4/3;max-height:67dvh;object-fit:contain}
+#strip{display:flex;justify-content:center;gap:10px}
+#strip button{flex:0 1 92px;border:2px solid transparent;opacity:.65;padding:2px}
+#strip button:hover,#strip button[aria-pressed=true]{opacity:1;border-color:#ffbc69}
+aside{padding:22px 23px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+aside h2{font-size:clamp(24px,2.3vw,32px);letter-spacing:-.044em;line-height:1.11;overflow-wrap:anywhere}
+.topline,.paging{display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px}
+#close{border-radius:100%;width:37px;height:37px;background:#e6edeb;font:24px/1 sans-serif}
+#number{color:#4b6571;letter-spacing:.07em;font-size:13px;text-transform:uppercase;font-weight:620}
+#caption{font-weight:650;color:var(--accent)}
+#method{line-height:1.48}
+.tabs{gap:4px;border-radius:10px;padding:3px;background:#edf1ee}
+.tabs button{font-size:14px;padding:7px 12px;min-height:32px}
+#download{font-size:15px}
+.paging{margin-top:auto;border-top:1px solid var(--line);padding-top:12px}
+.paging button{font-size:15px;font-weight:660;padding-block:8px;color:var(--blue)}
+.hint{font-size:13px;color:var(--cool)}
+[hidden]{display:none!important}
+@media(max-width:900px){.bar{gap:10px}.fields{width:100%}input{flex:1}.viewer{grid-template-columns:minmax(0,1fr)}figure,aside,#photo,#strip{min-width:0}dialog{width:min(660px,94vw)}#photo{max-height:44vh}#strip button{flex-basis:64px}aside{gap:8px;padding:14px 18px}.hint{display:none}.paging{padding-top:6px}.banner{width:43%}}
+@media(max-width:610px){.mast{padding-block:20px}.banner{display:none}.toolbar{position:static}.bar{padding-block:9px}nav{width:100%;justify-content:space-between;gap:1px}nav button{padding:7px;font-size:15px;gap:4px}nav svg{display:none}.fields{display:grid;grid-template-columns:1fr 1fr}input{width:100%;grid-column:span 2}.info{padding-block:12px 8px;font-size:14px}.grid{gap:12px}.card{margin:auto;width:100%;max-width:none}section{margin-bottom:20px}figure{padding:9px;gap:6px}#strip button{min-width:0}#close{position:absolute;right:10px;top:10px;background:white}aside{font-size:14px}}
+</style>
+<body>
+<header>
+ <div class="wrap mast">
+  <div>
+   <div class="brand"><svg class="orange" viewBox="0 0 32 32" aria-hidden="true"><circle cx="15" cy="19" r="12" fill="#ff9534"/><path d="M14 8C15 1 23 0 29 2C26 8 20 10 14 8Z" fill="#8dd5a2"/><path d="M8 17q.4-3 4-4" fill="none" stroke="#fff2b9" stroke-width="3" stroke-linecap="round"/></svg>Orange 64</div>
+   <h1>Field rides</h1>
+   <p class="meta" id="summary"></p>
+  </div>
+  <div class="banner" id="banner"></div>
+ </div>
+</header>
+<div class="toolbar">
+ <div class="wrap bar">
+  <nav aria-label="Move" id="nav"></nav>
+  <div class="fields">
+   <input type="search" aria-label="Search the ride gallery" placeholder="Find a Pokémon or ID" id="query">
+   <select id="source" aria-label="How the move is learned">
+    <option value="">All methods</option>
+    <option value="hm">HM compatible</option><option value="level">Level up</option>
+    <option value="field">Field only</option><option value="evo">Evolution</option>
+    <option value="sketch">Sketch</option>
+   </select>
+   <select id="forms" aria-label="Form type">
+    <option value="">All forms</option><option value="regular">Hide Megas</option><option value="mega">Megas only</option>
+   </select>
+  </div>
+ </div>
+</div>
+<main class="wrap">
+ <div class="info"><div><span aria-live="polite" id="count"></span><button type="button" id="reset" hidden>Clear filters</button></div><a href="Rides.csv" download>Download roster ↓</a></div>
+ <details><summary>How to read the guide</summary>
+  <p>Each ride has three stills from different moments in the N64 field animation. The first two use a closer camera. The third uses the normal gameplay lens. All are full 320 × 240 frames.</p>
+  <p>IDs follow IslandWalker’s internal roster. Regional and Partner forms have their own entries. Field access requires the corresponding HM in the Bag. A Pokémon can also use a move it retained after evolving or copied permanently with Sketch.</p>
+  <p>Fly shows boosted forms in flight. For Surf and Dive, Mega entries are model previews captured in a test build. They do not unlock Mega Evolution in the water. The gallery does not check which Pokémon can be obtained during the current story.</p>
+ </details>
+ <div id="groups"></div>
+</main>
+<footer class="wrap">Orange 64 · N64 field renderer <a href="#nav" id="top">Back to top ↑</a></footer>
+<dialog id="light" aria-labelledby="title">
+ <div class="viewer">
+  <figure><img id="photo" width="320" height="240" alt=""><div id="strip" aria-label="Camera views"></div></figure>
+  <aside>
+   <div class="topline"><span id="number"></span><button type="button" id="close" aria-label="Close">×</button></div>
+   <h2 id="title"></h2>
+   <div class="tabs" id="changes" aria-label="Other moves for this Pokémon"></div>
+   <div id="caption"></div>
+   <p id="method"></p>
+   <a id="download" download>Save PNG ↓</a>
+   <p class="hint">Press 1, 2 or 3 for a view. Use ← and → to browse. Esc closes.</p>
+   <div class="paging"><button id="prev" type="button">← Previous</button><button id="next" type="button">Next →</button></div>
+  </aside>
+ </div>
+</dialog>
+<script>
+'use strict'
+const data=/*RECORDS*/[]
+const $=id=>document.getElementById(id)
+const icons={Fly:'M2 17Q2 7 12 7Q18 7 22 3Q21 11 12 12L19 12Q15 17 8 16L13 18Q9 21 2 17Z',Surf:'M1 10C5 9 4 5 10 6C14 7 12 10 19 9L23 7Q22 13 17 13C12 13 12 9 8 10C6 10 3 14 1 10ZM1 16Q5 16 8 13C13 13 12 17 19 16L23 14Q21 21 13 19Q8 15 5 18Q3 19 1 16',Dive:'M11 22A8 8 0 1 1 12 22ZM18 9A4 4 0 1 1 19 9ZM6 4A2 2 0 1 1 7 4Z'}
+const trips=Object.keys(icons)
+const labels={Back:'Riding',Hanging:'Hanging grip',Tow:'Swimming tow',Glider:'Hang glider',Balloons:'Balloons','Shared board':'Shared board','Coin board':'Coin board'}
+const details={'HM':'Can learn the move from its HM.','Level up':'Learns the move by leveling up.','HM or level up':'Can learn the move by leveling up or from its HM.','Field only':'Special field access with the HM in the Bag. This does not teach the battle move.',Sketch:'Use Sketch to copy the move permanently. Keep the HM in the Bag for field use.'}
+let move='',current,view=0,list=[]
+const id=r=>'#'+String(r.id).padStart(3,'0')
+const amount=(n,s)=>n+' '+s+(n===1?'':'s')
+const category=r=>r.mega?(r.move==='Fly'?'Mega boost':'Form preview'):r.source
+function node(tag,text,cls){
+ const n=document.createElement(tag)
+ if(text)n.textContent=text
+ if(cls)n.className=cls
+ return n
+}
+function button(text,action,cls){
+ const n=node('button',text,cls)
+ n.type='button'
+ n.onclick=action
+ return n
+}
+function picture(r,v=0,lazy=false){
+ const n=node('img')
+ if(lazy)n.loading='lazy'
+ n.width=320
+ n.height=240
+ n.alt=r.name+' · '+r.move+' · View '+(v+1)
+ n.src=r.shots[v]
+ return n
+}
+function paint(){
+ const terms=$('query').value.trim().toLowerCase().split(/\s+/)
+ const form=$('forms').value,src=$('source').value
+ const selected=data.filter(r=>{
+  const text=[r.move,r.name,r.source,r.previous,labels[r.rig],id(r)].join(' ').toLowerCase()
+  return (!form||Boolean(r.mega)===(form==='mega'))&&r.source.toLowerCase().includes(src)&&terms.every(t=>text.includes(t))
+ })
+ $('nav').replaceChildren()
+ for(const m of ['',...trips]){
+  const b=button('',()=>{move=m;paint();window.scrollTo(0,0)})
+  if(m)b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[m]+'"/></svg>'
+  b.append(m||'All',node('small',String(selected.filter(r=>!m||r.move===m).length)))
+  b.setAttribute('aria-pressed',m===move)
+  $('nav').append(b)
+ }
+ list=selected.filter(r=>!move||r.move===move)
+ $('count').textContent=list.length?amount(list.length,'ride')+' · '+amount(list.length*3,'screenshot'):'No rides match these filters.'
+ $('reset').hidden=list.length===data.length
+ $('groups').replaceChildren()
+ for(const m of trips){
+  const rows=list.filter(r=>r.move===m)
+  if(!rows.length)continue
+  const sec=node('section'),grid=node('div','','grid'),h=node('h2',m)
+  h.append(node('small',amount(rows.length,'ride')))
+  for(const r of rows){
+   const b=button('',()=>show(r,0),'card')
+   const label=node('span','','label'),name=node('span',r.name,'title')
+   name.append(node('span',id(r),'code'))
+   const note=node('span',labels[r.rig]+' · ','note')
+   note.append(node(!r.mega&&r.source.startsWith('HM')?'span':'b',category(r)))
+   label.append(name,note)
+   b.append(picture(r,0,true),label)
+   grid.append(b)
+  }
+  sec.append(h,grid)
+  $('groups').append(sec)
+ }
+}
+function change(v){
+ view=v
+ $('photo').src=current.shots[v]
+ $('photo').alt=current.name+' · '+current.move+' · View '+(v+1)
+ $('download').href=current.shots[v]
+ $('download').textContent='Save view '+(v+1)+' · 320 × 240 PNG ↓'
+ Array.from($('strip').children).forEach((b,i)=>b.setAttribute('aria-pressed',v===i))
+}
+function show(r,v){
+ current=r
+ $('title').textContent=r.name
+ $('number').textContent=id(r)+'  ·  '+r.move
+ $('caption').textContent=labels[r.rig]+' · '+category(r)
+ $('method').textContent=r.mega?(r.move==='Fly'?'Activate the Mega boost in flight with the matching stone and the Mega Charm.':'Test build preview of the Mega model. You cannot select this form for '+r.move+' in the party menu.'):r.previous?'Teach '+r.move+' to '+r.previous+' before evolving it. Keep the learned move and the HM.':details[r.source]
+ $('strip').replaceChildren()
+ r.shots.forEach((_,i)=>{
+  const b=button('',()=>change(i))
+  b.append(picture(r,i))
+  $('strip').append(b)
+ })
+ $('changes').replaceChildren()
+ for(const alt of data.filter(a=>a.id===r.id)){
+  const b=button(alt.move,()=>show(alt,view))
+  b.setAttribute('aria-pressed',alt===r)
+  $('changes').append(b)
+ }
+ $('changes').hidden=$('changes').children.length<2
+ change(v)
+ if(!$('light').open)$('light').showModal()
+ $('light').scrollTop=0
+}
+function step(delta){
+ let items=list.includes(current)?list:data.filter(r=>r.move===current.move)
+ show(items[(items.indexOf(current)+delta+items.length)%items.length],view)
+}
+$('summary').textContent=new Set(data.map(r=>r.id)).size+' species and forms · Three views per ride'
+for(const [m,s] of [['Fly',25],['Surf',391],['Dive',419]]){
+ const r=data.find(r=>r.move===m&&r.id===s)
+ if(!r)continue
+ const b=button('',()=>show(r,0))
+ b.append(picture(r))
+ $('banner').append(b)
+}
+$('prev').onclick=()=>step(-1)
+$('next').onclick=()=>step(1)
+$('light').addEventListener('keydown',e=>{
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();step(e.key==='ArrowRight'?1:-1)}
+ if('123'.includes(e.key)&&e.key.length===1)change(Number(e.key)-1)
+})
+$('light').onclick=e=>{if(e.target===$('light'))$('light').close()}
+$('close').onclick=()=>$('light').close()
+$('top').onclick=e=>{e.preventDefault();window.scrollTo(0,0)}
+$('query').oninput=paint
+$('source').onchange=$('forms').onchange=paint
+$('reset').onclick=()=>{
+ move=$('query').value=$('forms').value=$('source').value=''
+ paint()
+ window.scrollTo(0,0)
+}
+paint()
+</script>
+</body>
+</html>

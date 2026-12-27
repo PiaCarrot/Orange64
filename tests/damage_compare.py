@@ -11,9 +11,12 @@ import hashlib
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
+import sys
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent/"tools"))
+from qa_temp import scratch, scratch_env
+
 DAMAGE_CASES = 2048
 CATCH_CASES = 256
 CAPTURE = ("rate", "threshold", "critical")
@@ -30,13 +33,14 @@ def original_runner(root, emulator, work):
         raise SystemExit(f"Build VibeEmu's core with --release first. No core library in {deps}")
     exe = work / "iw_damage"
     rustc = shutil.which("rustc") or str(Path.home() / ".cargo/bin/rustc")
+    env = scratch_env(work)
     subprocess.run([rustc, "--edition=2021", "-O", HERE / "iw_damage.rs", "-L",
                     f"dependency={deps}", "--extern", f"vibe_emu_core={libs[-1]}", "-o", exe],
-                   check=True)
+                   env=env, check=True)
 
     def replay(chunk):
         data = b"\n".join(row[0] for row in chunk) + b"\n"
-        return subprocess.run([exe, root], input=data, stdout=subprocess.PIPE,
+        return subprocess.run([exe, root], input=data, stdout=subprocess.PIPE, env=env,
                               check=True).stdout.splitlines()
     return replay
 
@@ -113,7 +117,7 @@ def main():
     reference = None
     if args.original:
         print(f"Running {len(rows):,} original {title.lower()} calculations", flush=True)
-        with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(args.jobs) as pool:
+        with scratch("damage-") as tmp, ThreadPoolExecutor(args.jobs) as pool:
             replay = original_runner(args.original.resolve(), args.emulator.resolve(), Path(tmp))
             size = (len(rows) + args.jobs - 1) // args.jobs
             chunks = (rows[i:i + size] for i in range(0, len(rows), size))

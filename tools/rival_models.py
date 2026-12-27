@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from cast import Model, light
+from characters.cast import Model, light
 from library import library
 from convert_explorer import bake_expression, face_uv, rgba5551
 from trainers import Source, gather, grey, reduce_piece
@@ -28,6 +28,8 @@ BUDGET={
     'James':dict(face=118,hair1=152,hair2=27,neck=18,body1=269,body2=202),
     'Jessie':dict(face=118,hair=226,earring=32,body=74,tops=268,shoes=98),
 }
+# Leave the jaw clear of Prima's high collar when she turns her head.
+PRIMA_RISE=.038
 HEAD={'face','hat','hair','hair1','hair2','lsidehair','rsidehair','antenna','ribbon','earring','pony'}
 # The leg seam inside the hem must stay covered when the hips rotate.
 SKIRTS={'Lorelei':('skirt','tops'),'Jessie':('bottoms',)}
@@ -140,7 +142,29 @@ class Fit:
         if part=='pony' or (part=='hair' and self.name=='Jessie' and y<self.chin-2):
             rel*=.86
             z*=.85
-        return (x*scale,CHIN-.012+rel,z*scale+.014),5
+        h=CHIN-.012+rel
+        if self.name=='Lorelei':h+=PRIMA_RISE
+        return (x*scale,h,z*scale+.014),5
+
+    def neckline(self,m):
+        # The source neck is a separate, short cap entirely behind the
+        # collar after retargeting. Fit a tapered sleeve of skin between
+        # chest and jaw. The bottom follows the jacket and the top turns
+        # with the head so neither end pulls away during a throw.
+        last=None
+        for y,z,rx,rz,bone,tone in (
+            (1.294,-.065,.080,.054,3,0xf4c0ae),
+            (1.342,-.049,.069,.051,weighted(3,4,.85),0xffdbc3),
+            (CHIN+PRIMA_RISE-.010,-.037,.061,.057,weighted(4,5,.8),0xeaa995),
+            (CHIN+PRIMA_RISE+.063,-.023,.069,.072,5,0xbc746a)):
+            ring=[]
+            m.joint=bone
+            for i in range(8):
+                a=i*np.pi/4
+                shade=.93+.07*np.cos(a)-.11*np.sin(a)
+                ring.append(m.point((rx*np.sin(a),y,z+rz*np.cos(a)),light(tone,shade)))
+            if last is not None:m.join(last,ring)
+            last=ring
 
     def arm(self,x,y,z,side):
         arm=13 if side==1 else 10
@@ -246,6 +270,7 @@ class Fit:
         model=Model()
         rocket=self.name in ('Jessie','James')
         if self.name in SKIRTS:self.hem(model)
+        if self.name=='Lorelei':self.neckline(model)
         for part,count in BUDGET[self.name].items():
             kind=self.s.model[part][0][-1].split('-')[0]
             body=kind=='body'
@@ -284,6 +309,8 @@ class Fit:
                     else:rgb=light(0xf9d4bc if self.name!='Lorelei' else 0xffddc9,.969+.065*sun)
                     if not model.material:u,v=0,1
                     verts.append(model.point(coord,rgb,u*63,(1-v)*31))
+                if self.name=='Lorelei' and part=='body' and all(v[3]&31==4 for v in verts):
+                    continue
                 model.triangle(*verts)
         order_faces(model)
         mesh=bytes(model.compile())
@@ -299,8 +326,8 @@ def main():
     ap.add_argument('names',nargs='*')
     ap.add_argument('--check',action='store_true')
     args=ap.parse_args()
-    from monster_codec import lz4
-    from mesh_io import mesh_batches
+    from formats.monster_codec import lz4
+    from formats.mesh_io import mesh_batches
     OUT.mkdir(exist_ok=True)
     for name in args.names or BUDGET:
         actor=Fit(name)

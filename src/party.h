@@ -40,6 +40,9 @@ PartyMon *party_at(Party *party,int index);
 const PartyMon *party_peek(const Party *party,int index);
 bool party_add(Party *party,const PartyMon *mon);
 bool party_swap(Party *party,int a,int b);
+uint16_t party_move_id(const PartyMon *mon,int slot);
+bool party_swap_moves(PartyMon *mon,int a,int b);
+const char *party_nature_name(unsigned nature);
 bool party_generate(PartyMon *mon,uint16_t species,uint8_t level,uint32_t seed);
 void party_read(const PartyMon *src,struct BattleMon *out);
 void party_write(PartyMon *dst,const struct BattleMon *in);
@@ -47,6 +50,15 @@ void party_heal(Party *party);
 int party_boosted_pp(int base,int boosts);
 int party_pp_max(const PartyMon *mon,int slot);
 void party_reconcile(Party *party);
+// Read-only projection of the original caught data. An unset Ball has
+// no icon in the memo, even when the battle animation uses a default.
+typedef struct {
+    char name[PARTY_NAME_SIZE];
+    uint16_t trainer,ball;
+    uint8_t location,level;
+    bool hatched,gender_known,female;
+} PartyOrigin;
+PartyOrigin party_origin(const PartyMon *mon);
 void party_owner(PartyMon *mon,const char *name,uint16_t id,bool female,int period,uint8_t location);
 void party_set_nickname(PartyMon *mon,const char *name);
 void party_name(const PartyMon *mon,char out[PARTY_NAME_SIZE]);
@@ -55,6 +67,7 @@ uint16_t party_species(const PartyMon *mon);
 // to the ordinary Poké Ball, as in LoadTradeBallPalette.
 uint16_t party_ball(const PartyMon *mon);
 bool party_shiny(const PartyMon *mon);
+uint16_t party_item(const PartyMon *mon);
 void party_set_item(PartyMon *mon,uint16_t item);
 
 // Raw wPokemonData through wPartyMonNicknamesEnd, plus the separate

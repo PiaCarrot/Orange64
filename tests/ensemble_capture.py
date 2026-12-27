@@ -1,6 +1,6 @@
 """Audition staged songs with controller input and the actual N64 Music Room.
 
-Run under /usr/bin/python3 in WSL with IW_CORE_DIR pointing to .sdk/test.
+Run under /usr/bin/python3 in WSL. IW_CORE_DIR overrides core discovery.
 No memory patches or alternate music driver. Each capture includes a short
 silent cue before the real fade-in. See ensemble_listen.py for loop checks.
 """
@@ -18,14 +18,16 @@ import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = ROOT / 'build' / 'islesound'
-sys.path[:0] = [str(ROOT / 'tools'), str(ROOT / '.sdk' / 'synth')]
+sys.path.insert(0, str(ROOT / 'tools'))
+from library import use_sdk_packages
+use_sdk_packages('synth')
 import mido
 import n64
 from check_rom import contents, assets
 from ensemble_scores import ARRANGEMENTS
 from music_room import hold, strip
 from record import save_picture
-from score_names import ONE_SHOTS, TRACKS
+from audio.score_names import ONE_SHOTS, TRACKS
 
 
 def timeline(path):
@@ -53,6 +55,8 @@ def verify_rom(stage, tracks):
     rom = (stage/'IslandWalker64.z64').read_bytes()
     toc, _ = contents(rom)
     cart = assets(rom, toc['field.dfs'])
+    from score_pages import cartridge_scores
+    cart.update(cartridge_scores(cart, TRACKS))
     names = ['IslandWalker64.sf64'] + [title+'.mid' for title in tracks]
     for name in names:
         assert cart[name] == (stage/'filesystem'/name).read_bytes(), 'ROM differs from '+name
@@ -74,7 +78,7 @@ def starve_counter(stage):
 
 
 def capture(stage, output, tracks, extra, watch=False):
-    assert n64.memory == 4 and n64.options[b'parallel-n64-gfxplugin'] == b'angrylion'
+    assert n64.memory == 8 and n64.options[b'parallel-n64-gfxplugin'] == b'angrylion'
     rom_hash = verify_rom(stage, tracks)
     print('Cartridge', rom_hash, flush=True)
     output.mkdir(parents=True, exist_ok=True)

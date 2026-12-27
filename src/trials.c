@@ -207,6 +207,8 @@ static void tick(Adventure *a,Game *g,int dirs) {
     }
 }
 
+#include "wave_race.inc"
+
 bool trials_update(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
     Trials *t=&a->trials;
     if(t->show_case) {
@@ -216,6 +218,7 @@ bool trials_update(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
     }
     if(!t->active)return false;
     g->time+=dt;
+    if(t->racing){wave_update(a,g,c,key,dt);return true;}
     if(t->phase==TRIAL_GUIDE || (t->phase==TRIAL_RESULTS &&
        t->timer>=TRIAL_FLASH+(t->hits==TRIAL_PERFECT?TRIAL_EVOLVE:0))) {
         if(key.back) {

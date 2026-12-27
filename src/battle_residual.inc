@@ -219,15 +219,17 @@ static void residual_phase(Battle *b,int s,int phase) {
         }
         break;
     case RT_TIMERS:
-        expire(b,s,&e->uproar,"calmed down.");
-        tick(&e->lock_on);
         if (e->blood_moon) e->blood_moon--;
         if (e->syrup) {
             change(b,foe(b,s),s,SPE,-1,false);
             e->syrup--;
         }
         break;
-    case RT_YAWN:if (tick(&e->yawn)) inflict(b,foe(b,s),s,BS_SLEEP,false);break;
+    case RT_YAWN:
+        // YawnCanSleep rechecks terrain, abilities and noise. Safeguard
+        // only prevents the original Yawn, not an existing countdown.
+        if (tick(&e->yawn)) apply_status(b,foe(b,s),s,BS_SLEEP,false,true);
+        break;
     case RT_PERISH:
         if (e->perish) {
             static const char *const countdown[]={"Perish count fell to zero!",

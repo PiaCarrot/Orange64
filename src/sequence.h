@@ -4,7 +4,7 @@
 
 // Type 0 MIDI. The hardware reader supplies one aligned page on demand.
 // All positions, including loopStart, are offsets into the unmodified MIDI.
-enum { SCORE_PAGE=1024 };
+enum { SCORE_PAGE=4096 };
 typedef const uint8_t *(*ScoreRead)(void *context,size_t offset,size_t size);
 typedef struct {
     const uint8_t *data;

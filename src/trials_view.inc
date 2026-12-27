@@ -41,7 +41,7 @@ static void trial_case_view(const Trials *t) {
         diamond(x,33,4,brass);diamond(x,32,3,gold);
         round_rect(x-8,3,16,13,brass);round_rect(x-5,3,10,10,gold);
         fill(x-2,4,4,7,brass);
-        int game=t->top+i,k=!game?t->rank:0;
+        int game=t->top+i,k=!game?t->rank:game==2?trials_wave_medal(t->race.best):0;
         round_rect(24,y,272,65,rim);
         round_rect(25,y+1,270,63,SEA);
         round_rect(27,y+3,266,59,cloth);
@@ -49,6 +49,12 @@ static void trial_case_view(const Trials *t) {
         trial_medal(61,y+11,k);
         ui_left(113,y+14,games[game],cloth,PAGE,true);
         ui_left(113,y+37,trial_tiers[k],cloth,k?trial_inks[k][1]:rim,true);
+        if(game==2 && k) {
+            unsigned time=t->race.best;
+            char line[12];
+            snprintf(line,sizeof(line),"%u:%02u.%02u",time/6000,time/100%60,time%100);
+            ui_right(272,y+39,line,cloth,MINT,false);
+        }
     }
     ui_center(160,27,"Medal Case",cloth,CREAM,true);
     for(int i=0;i<5;i++) {
@@ -93,10 +99,13 @@ static void trial_sight(const Trials *t) {
     }
     fill(x-1,y-1,2,2,PAGE);
 }
+#include "wave_view.inc"
+
 static void trials_view(const Adventure *a,const Game *g) {
     (void)g;
     const Trials *t=&a->trials;
     if(t->show_case){trial_case_view(t);return;}
+    if(t->racing){wave_view(t);return;}
     if(t->phase==TRIAL_GUIDE){trial_guide();return;}
     char line[24];
     bool result=t->phase==TRIAL_RESULTS;

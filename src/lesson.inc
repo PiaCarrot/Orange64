@@ -77,9 +77,7 @@ static void clock_step(Adventure *a,Game *g,MenuInput key,float dt) {
     if(key.back || (confirm && s->choice)) {
         if(s->setup==WAKE_DOZE) {
             island_finish(&g->clock,false);
-            a->mode=PLAY_TIMELINE;
-            g->cue=MUSIC_LAB;
-            s->choice=a->mega;s->fade=0;
+            story_open(a,g);
         } else if(s->setup==WAKE_MINUTE || s->setup==WAKE_RESPONSE ||
                   s->setup==WAKE_DAY || s->setup==WAKE_NAP) {
             setup_page(s,s->setup==WAKE_MINUTE?WAKE_HOUR:s->setup==WAKE_NAP?WAKE_DAY:WAKE_MINUTE);

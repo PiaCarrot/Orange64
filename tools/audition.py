@@ -1,9 +1,8 @@
 """Write a two-second example for each of the 83 exported BGM programs."""
 import csv
-import sys
-from pathlib import Path
-from island_music import OUT,BASE
-sys.path.insert(0,str(BASE/'.sdk'/'synth'))
+from island_music import OUT
+from library import use_sdk_packages
+use_sdk_packages('synth')
 from tinysoundfont import Synth
 from mido import MidiFile,MidiTrack,Message,MetaMessage
 from music_render import write_wav

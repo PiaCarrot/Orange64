@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
 from library import library
 from ensemble_scores import ARRANGEMENTS, TRACKS, mido
-from score_names import ONE_SHOTS
+from audio.score_names import ONE_SHOTS
 
 
 def written_rests(path, rate, first, count):

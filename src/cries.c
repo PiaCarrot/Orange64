@@ -1,4 +1,6 @@
 #include "cries.h"
+#include "cry_ded.h"
+#include "effect_codes.h"
 #include "battle_data.h"
 #include "world.h"
 #include <libdragon.h>
@@ -7,17 +9,19 @@
 #include <string.h>
 
 // The cry directory is indexed by IslandWalker species. Read only the
-// header, requested entry and one cache-line-aligned mono IMA packet.
-enum { FX_SAMPLES=1024, FX_MARGIN=64, BLOCK=512, DUCK=9600, INTERRUPT=128,
+// header, requested entry and one cache-line-aligned packet at a time.
+enum { BLOCK=512, DUCK=9600, INTERRUPT=128,
        IMA_BYTES=256, IMA_FRAMES=1+2*(IMA_BYTES-4) };
 typedef struct {
     pi_addr_t source;
     int frames, scale;
-    unsigned length, bytes; // PCM only, unused by the IMA cry decoder
+    unsigned length, bytes; // PCM length + coding, and remaining stream bytes
+    unsigned rate;          // DED input rate, zero for IMA and sound effects
 } Sample;
 
 static uint8_t samples[IMA_BYTES] __attribute__((aligned(16)));
 static Sample voice, queued;
+static CryDed ded;
 static int offset, available, fade, duck, predictor, step_index;
 
 static inline unsigned be16(const uint8_t *p) {
@@ -33,9 +37,77 @@ static void read_block(void *dst,pi_addr_t source,unsigned bytes) {
     dma_wait_finished(dma_read_async(dst,source,bytes));
 }
 
+static bool ded_refill(CryDed *d) {
+    if (!voice.bytes) return false;
+    unsigned n=voice.bytes<sizeof(samples)?voice.bytes:sizeof(samples);
+    read_block(samples,voice.source,n);
+    voice.source+=n;
+    voice.bytes-=n;
+    d->p=samples;
+    d->end=samples+n;
+    return true;
+}
+
+// IWC5 keeps DED and standard IMA payloads intact. A smaller IMA stream
+// shares the DED input cursor and refill function. It expands only the
+// current 505-frame block, with no second queue or whole-call allocation.
+#include "../build/ima_lookup.inc"
+static _Alignas(16) uint8_t ima[IMA_BYTES];
+
+static bool ima_copy(uint8_t *dest,unsigned count) {
+    while(count) {
+        if(ded.p==ded.end && !ded_refill(&ded))return false;
+        unsigned n=ded.end-ded.p;
+        if(n>count)n=count;
+        memcpy(dest,ded.p,n);
+        ded.p+=n;
+        dest+=n;
+        count-=n;
+    }
+    return true;
+}
+
+static bool ima_decode(void) {
+    if(!voice.length) {
+        read_block(ima,voice.source,IMA_BYTES);
+        voice.source+=IMA_BYTES;
+        return true;
+    }
+    if(!ima_copy(ima,4) || ima[2]>88)return false;
+    unsigned profile=ima[3];
+    if(!profile)return ima_copy(ima+4,IMA_BYTES-4);
+    if(profile>sizeof(ima_lookup)/sizeof(*ima_lookup) || !ima_copy(ima+4,2))return false;
+    const uint16_t *table=ima_lookup[profile-1];
+    const uint8_t *p=ded.p,*end=ded.end;
+    unsigned state=be16(ima+4),ctx=0,prev=0;
+    if(state<256)return false;
+    for(unsigned i=4;i<IMA_BYTES;i++) {
+        unsigned pair=0;
+        for(unsigned shift=0;shift<8;shift+=4) {
+            unsigned code=table[ctx|(state&63)];
+            state=(state>>6)*((code>>6)&63)+(code&63);
+            if(state<256) {
+                if(p==end) {
+                    if(!ded_refill(&ded))return false;
+                    p=ded.p;
+                    end=ded.end;
+                }
+                state=state*256+*p++;
+            }
+            unsigned sym=code>>12;
+            ctx=((sym&4)<<5)|((sym&8)<<3);
+            prev=sym^(prev&8);
+            pair|=prev<<shift;
+        }
+        ima[i]=pair;
+    }
+    ded.p=p;
+    return state==256;
+}
+
 // All three banks have one aligned line per ID. The scale and sample
 // count stay independent of the number of cartridge bytes.
-static Sample indexed_sample(const char *file,const char *magic,unsigned species,bool ima) {
+static Sample indexed_sample(const char *file,const char *magic,unsigned species,bool cry) {
     pi_addr_t base=dfs_rom_addr(file);
     unsigned size=dfs_rom_size(file);
     if (!base || size<32 || (size&15) || !species) return (Sample){0};
@@ -49,18 +121,27 @@ static Sample indexed_sample(const char *file,const char *magic,unsigned species
     if (be16(entry)!=species || !scale || scale>124 || !frames || (start&15) ||
         start<end || start>size || frames>0x7fffffff) return (Sample){0};
     Sample sample={.source=base+start,.frames=(int)frames,.scale=(int)scale};
-    if(ima) {
-        if(frames>((size-start)/IMA_BYTES)*IMA_FRAMES)return (Sample){0};
+    if(cry) {
+        unsigned tag=be16(entry+14);
+        if (frames<512 || frames>30*22050) return (Sample){0};
+        if (tag&0x8000) {
+            sample.bytes=(tag&0x7fff)*16;
+            sample.length=1;
+            if(!sample.bytes || sample.bytes>size-start)return (Sample){0};
+        } else if (tag) {
+            sample.rate=ded_rate(tag);
+            sample.bytes=(tag&4095)*16;
+            if (!sample.rate || !sample.bytes || sample.bytes>size-start) return (Sample){0};
+        } else if ((frames+IMA_FRAMES-1)/IMA_FRAMES>(size-start)/IMA_BYTES) return (Sample){0};
     } else {
         sample.length=be16(entry+12);
         sample.bytes=be16(entry+14)*16;
-        if(!sample.length || sample.length>FX_SAMPLES || sample.length>frames ||
-           sample.bytes>size-start || sample.length+2>sample.bytes)return (Sample){0};
+        if(!fx_packet_valid(sample.length,frames,sample.bytes))return (Sample){0};
     }
     return sample;
 }
 void cry_start(uint16_t species) {
-    Sample next=indexed_sample("cries.bin","IWC3",bd_base_species(species),true);
+    Sample next=indexed_sample("cries.iwc","IWC5",bd_base_species(species),true);
     if(!next.frames)return;
     queued=next;
     if (voice.frames && !fade) fade=INTERRUPT;
@@ -72,6 +153,7 @@ void cry_start(uint16_t species) {
 typedef struct {
     int8_t pcm[FX_SAMPLES+FX_MARGIN] __attribute__((aligned(16)));
     Sample now,next;
+    FxReader reader;
     int cursor,left,fade,value;
     uint16_t attenuation;
 } Effect;
@@ -87,18 +169,14 @@ void sfx_start(unsigned id) {
 #define EFFECT(name,key,gain) case key:
 #include "effects.def"
 #undef EFFECT
-        next=indexed_sample("effects.bin","IWF3",id,false);
+        next=indexed_sample("effects.bin","IWF4",id,false);
         break;
     default:
-        next=indexed_sample("move.sfx","IWS3",id,false);
+        next=indexed_sample("move.sfx","IWS4",id,false);
     }
     if (!next.frames) return;
-    bool prompt=id==SFX_READ_TEXT_2 || id==SFX_MENU || id==SFX_SWITCH_POCKETS;
-    // A thud can start during the final part of an attack, without
-    // interrupting the original effect or a menu prompt.
-    bool hit=id==SFX_DAMAGE || id==SFX_NOT_VERY_EFFECTIVE || id==SFX_SUPER_EFFECTIVE;
-    Effect *f=&fx[prompt?0:hit?2:1];
-    bool jingle=id==SFX_GET_BADGE || id==SFX_GET_TM || id==SFX_SAVE || id==SFX_ITEM || id==SFX_BERRY_FANFARE || id==SFX_CAUGHT_MON ||
+    Effect *f=&fx[fx_voice(id)];
+    bool jingle=id==SFX_REGISTER_PHONE_NUMBER || id==SFX_GET_BADGE || id==SFX_GET_TM || id==SFX_SAVE || id==SFX_ITEM || id==SFX_BERRY_FANFARE || id==SFX_CAUGHT_MON ||
                 id==SFX_LEVEL_UP || id==SFX_EVOLVED;
     // Mega's 13 cues have long rests between them. Keep the backing
     // audible through those gaps instead of muting almost the entire bar.
@@ -115,16 +193,19 @@ _Static_assert(FX_MARGIN>=32+(FX_SAMPLES>>8)+2+15,"FX block overlap");
 static bool refill(Effect *f) {
     Sample *s=&f->now;
     unsigned n=s->frames<FX_SAMPLES?s->frames:FX_SAMPLES;
-    unsigned length=s->length, bytes=(length+2+15)&~15u;
-    if(!length || length>n || bytes>s->bytes)return false;
+    unsigned length=s->length&FX_MASK, bytes=(length+2+15)&~15u;
+    if(!fx_packet_valid(s->length,n,s->bytes))return false;
     uint8_t *pcm=(uint8_t *)f->pcm;
-    uint8_t *src=length==n?pcm:pcm+sizeof(f->pcm)-bytes;
+    uint8_t *src=length==n && s->length==length?pcm:pcm+sizeof(f->pcm)-bytes;
     read_block(src,s->source,bytes);
     unsigned next=be16(src+length);
     if((unsigned)s->frames==n) {
         if(next || bytes!=s->bytes)return false;
-    } else if(!next || next>FX_SAMPLES || next+2>s->bytes-bytes)return false;
-    if(length<n && decompress_lz4_full_inplace(src,length,pcm,n)!=(int)n)return false;
+    } else if(!fx_packet_valid(next,s->frames-n,s->bytes-bytes))return false;
+    f->reader.book=NULL;
+    if(s->length!=length) {
+        if(!fx_begin(&f->reader,s->length,src,n))return false;
+    } else if(length<n && decompress_lz4_full_inplace(src,length,pcm,n)!=(int)n)return false;
     f->value=0;
     s->source+=bytes;
     s->bytes-=bytes;
@@ -156,7 +237,7 @@ const int16_t *sfx_block(short *music,int frames) {
     if (!fx[0].now.frames && !fx[0].next.frames && !fx[1].now.frames && !fx[1].next.frames &&
         !fx[2].now.frames && !fx[2].next.frames)return NULL;
     assert(frames>0 && frames<=BLOCK);
-    memset(dry,0,frames*sizeof(*dry));
+    int ready=0;
     for (int j=0;j<3;j++) {
         Effect *f=&fx[j];
         int pos=0;
@@ -173,23 +254,58 @@ const int16_t *sfx_block(short *music,int frames) {
             int n=frames-pos;
             if (n>f->left) n=f->left;
             if (f->fade && n>f->fade) n=f->fade;
+            if(f->reader.book && !fx_read(&f->reader,(uint8_t *)f->pcm,f->cursor,n)) {
+                f->now.frames=0;
+                continue;
+            }
             bool interrupted=f->fade>0;
             // Integrate first differences as the sound is heard, so an
             // interrupted cue never spends a frame decoding its unused tail.
-            int value=f->value;
-            for (int k=0;k<n;k++) {
-                value+=f->pcm[f->cursor++];
-                int v=(int8_t)value*f->now.scale;
-                if (interrupted) v=v*(--f->fade)>>7;
-                int mixed=dry[pos]+v;
-                dry[pos++]=mixed>32767?32767:mixed< -32768?-32768:mixed;
+            int value=f->value, scale=f->now.scale;
+            const int8_t *d=f->pcm+f->cursor;
+            int16_t *out=dry+pos;
+            if(!interrupted && pos>=ready) {
+                // No earlier channel has written this span.
+                int k=0;
+                for(;k+3<n;k+=4) {
+                    value+=d[k];out[k]=(int8_t)value*scale;
+                    value+=d[k+1];out[k+1]=(int8_t)value*scale;
+                    value+=d[k+2];out[k+2]=(int8_t)value*scale;
+                    value+=d[k+3];out[k+3]=(int8_t)value*scale;
+                }
+                for(;k<n;k++) {
+                    value+=d[k];
+                    out[k]=(int8_t)value*scale;
+                }
+            } else {
+                // The sum of two signed-byte voices at max gain 124 fits
+                // in 16 bits. Only a third voice can need saturation.
+                if(pos+n>ready)memset(dry+ready,0,(pos+n-ready)*sizeof(*dry));
+                if(!interrupted && j<2) {
+                    for(int k=0;k<n;k++) {
+                        value+=d[k];
+                        out[k]+=(int8_t)value*scale;
+                    }
+                } else {
+                    for(int k=0;k<n;k++) {
+                        value+=d[k];
+                        int v=(int8_t)value*scale;
+                        if(interrupted)v=v*(--f->fade)>>7;
+                        int mixed=out[k]+v;
+                        out[k]=mixed>32767?32767:mixed< -32768?-32768:mixed;
+                    }
+                }
             }
+            f->cursor+=n;
+            pos+=n;
+            if(pos>ready)ready=pos;
             f->value=value;
             f->now.frames-=n;
             f->left-=n;
             if (interrupted && !f->fade) f->now.frames=0;
         }
     }
+    if(ready<frames)memset(dry+ready,0,(frames-ready)*sizeof(*dry));
     return dry;
 }
 
@@ -233,7 +349,7 @@ static inline int ima_sample(int n) {
     static const int8_t change[]={-1,-1,-1,-1,2,4,6,8};
     if (!n) return predictor;
     --n;
-    unsigned code=(samples[4+(n>>1)]>>(4*(n&1)))&15;
+    unsigned code=(ima[4+(n>>1)]>>(4*(n&1)))&15;
     int diff=delta[step_index][code&7];
     predictor+=(code&8)?-diff:diff;
     if ((unsigned)(predictor+32768)>=65536u) predictor=predictor<0?-32768:32767;
@@ -249,14 +365,25 @@ void cry_mix(short *music,int frames) {
             voice=queued;
             queued.frames=0;
             offset=available=fade=0;
+            // Wait for the outgoing cry to finish its fade before reusing
+            // its packet or replacing its Huffman table.
+            if (voice.rate) {
+                if (!ded_open(&ded,voice.rate,voice.frames)) {
+                    voice.frames=0;
+                    continue;
+                }
+                available=voice.frames;
+            } else if(voice.length)ded.p=ded.end=samples;
         }
         if (!available) {
             offset=0;
             available=voice.frames<IMA_FRAMES?voice.frames:IMA_FRAMES;
-            read_block(samples,voice.source,IMA_BYTES);
-            voice.source+=IMA_BYTES;
-            predictor=(int16_t)(samples[0]|(samples[1]<<8));
-            step_index=samples[2]>88?88:samples[2];
+            if(!ima_decode()) {
+                voice.frames=available=0;
+                continue;
+            }
+            predictor=(int16_t)(ima[0]|(ima[1]<<8));
+            step_index=ima[2]>88?88:ima[2];
         }
         int count=available<frames?available:frames;
         bool interrupted=fade>0;
@@ -268,7 +395,8 @@ void cry_mix(short *music,int frames) {
                 duck+=100;
                 if (duck>DUCK) duck=DUCK;
             }
-            int value=(ima_sample(offset+i)*voice.scale)>>8;
+            int pcm=voice.rate?ded_sample(&ded):ima_sample(offset+i);
+            int value=(pcm*voice.scale)>>8;
             if (interrupted) value=(value*(--fade))>>7;
             overlay(music,value);
             music+=2;
@@ -277,7 +405,7 @@ void cry_mix(short *music,int frames) {
         voice.frames-=count;
         offset+=count;
         available-=count;
-        if (interrupted && !fade) voice.frames=0;
+        if ((interrupted && !fade) || (voice.rate && ded.failed)) voice.frames=0;
     }
     // Release over 87 ms, returning to exact unity even mid-buffer.
     while (frames-- > 0 && duck) {

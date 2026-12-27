@@ -1,4 +1,4 @@
-"""Four CI4 pages for the new island facades, in the original 64x32 UV grid.
+"""Seven CI4 pages for the island facades, in the original 64x32 UV grid.
 
 The exterior blocks in Valencia and Mikan reuse tile shapes. One neutral
 ceramic page takes the red, blue and ochre roof tints. The small notices
@@ -34,6 +34,8 @@ class Page:
             'M': (17, 27, 21, 17, 17, 17), 'A': (6, 9, 9, 15, 9, 9),
             'R': (14, 9, 9, 14, 10, 9), 'T': (31, 4, 4, 4, 4, 4),
             'G': (7, 8, 11, 9, 9, 7), 'Y': (17, 17, 10, 4, 4, 4),
+            'C': (7, 8, 8, 8, 8, 7), 'U': (9, 9, 9, 9, 9, 6),
+            'I': (15, 6, 6, 6, 6, 15),
         }
         for ch in word:
             width = 5 if ch in 'MTY' else 4
@@ -43,9 +45,11 @@ class Page:
                         self.rect(x+i, y+j, 1, 1, ink)
             x += width+1
 
-    def bytes(self):
+    def bytes(self, cutout=False):
         pal = [((c >> 8) & 0xf800) | ((c >> 5) & 0x7c0) | ((c >> 2) & 62) | 1
                for c in self.rgb]
+        if cutout:
+            pal[0]=0
         return pack('>16H', *pal) + bytes((r[x] << 4) | r[x+1]
                                           for r in self.rows for x in range(0, 64, 2))
 
@@ -196,10 +200,185 @@ def timber():
     return a
 
 
+def workshop_signs():
+    """One shared kiln, station, fish and ranger seal plus the Curio marquee."""
+    a = Page('211d32 3c3448 805061 b47652 dd343d ff7858 ffce62 fff4c8 '
+             'ffffff 153553 177184 29c6b6 9afdf4 918091 c4b7ba f3eeed')
+    # A vermilion R, with the clipped heel and shadow of the tower block.
+    # The other three signs use the same enamel cameos as the cottages.
+    def seal(x, art):
+        for j, row in enumerate(art.strip().splitlines()):
+            assert len(row) == 16
+            for i, value in enumerate(row):
+                a.rect(x+i, j, 1, 1, int(value, 16))
+    seal(0, """
+1111111111111111
+1eeeeeeeeeeeee11
+1d00000000000011
+1d05555555540011
+1d05444444454011
+1d05444000454011
+1d05444000454011
+1d05445555540011
+1d05444444400011
+1d05444044440011
+1d05444005444011
+1d05444000544411
+1d04444000444411
+1d00000000000011
+1111111111111111
+0000000000000000""")
+    seal(16, """
+9999999999999999
+9bbbbbbbbbbbbbb9
+9b999699699999b9
+9b999666699999b9
+9b995555549996b9
+9b957774444966b9
+9b957074454466b9
+9b957774554496b9
+9b655547774499b9
+9b654447749669b9
+9b994444499999b9
+9b9996669999c9b9
+9bc9999999cc99b9
+9b9ccccccc9999b9
+9aaaaaaaaaaaaaa9
+9999999999999999""")
+    seal(32, """
+1111111111111111
+1e666666666666e1
+1699999999989961
+16999cccc9888961
+169999bb99989961
+1699998b99999961
+1699988bb9999961
+1699c8cbbba99961
+1699c8bbbbba9961
+1699cbbbbcba9961
+1699bbbcbbba9961
+16999bcbbaa99961
+16999aaaaaa99961
+1699666666669961
+1e333333333333e1
+1111111111111111""")
+    seal(48, """
+1111111111111111
+1699999999999961
+1966666666666691
+19699b9999b99691
+19699bb99bb99691
+1969bbbbbbba9691
+196999b67ba99691
+1969966776699691
+1969677777769691
+1969674774769691
+1969677777769691
+1969966776699691
+1196999669996911
+1119666996669111
+1111999669991111
+1111111991111111""")
+    a.rim(0, 16, 32, 16, 1, 6)
+    a.rim(2, 18, 28, 12, 3, 9)
+    a.rect(2, 17, 28, 1, 7)
+    a.rect(3, 19, 26, 1, 10)
+    a.labels(4, 22, 'CURIO', 10)
+    a.labels(4, 21, 'CURIO', 7)
+    # Neutral ribbed steel, cedar or canvas, tinted by the vertex gradients.
+    for x in range(32):
+        a.rect(32+x, 16, 1, 4, 11 if x % 8 < 4 else 8)
+        a.rect(32+x, 20, 1, 4, 6 if x % 8 < 4 else 7)
+        a.rect(32+x, 24, 1, 8, (13, 15, 14, 14, 13, 15, 14, 14)[x % 8])
+    for x in range(32, 64, 4):
+        a.rect(x, 24, 1, 8, 1)
+        a.rect(x+1, 24, 1, 8, 15)
+        a.rect(x+1, 25, 1, 1, 13)
+        a.rect(x+1, 30, 1, 1, 13)
+        a.rect(x+3, 31, 1, 1, 13)
+        a.rect(x+2, 24, 1, 1, 13)
+    return a
+
+
+def limestone():
+    """The shore cliffs' cracked bedding planes, wrapped around a portal."""
+    from math import cos, sin, tau, hypot, floor
+    from random import Random
+    a = Page('4e3740 644943 765649 89614e 976954 a0735c ab7c5f b88663 '
+             'c18f6b cb9972 d4a47f dfb083 e6b88d ebc69d f6d5aa ffedc0')
+    rng = Random(843)
+    cracks = [(rng.uniform(.13,.87),rng.uniform(.13,.87)) for i in range(16)]
+    for y, row in enumerate(a.rows):
+        for x in range(64):
+            fleck = rng.uniform(-1,1)
+            u = x/16 + .071*sin(y*.44)+.037*sin(.73*x+.91*y)
+            v = y/8 + .098*sin(x*.39) + .049*cos(.87*x+.52*y)+.048*fleck
+            near = []
+            for j in range(floor(v)-1,floor(v)+2):
+                for i in range(floor(u)-1,floor(u)+2):
+                    p,q = cracks[(i%4)+4*(j%4)]
+                    near.append((hypot(u-i-p,v-j-q),j+q-v,i+p-u))
+            (d,e,f),(g,_,_) = sorted(near)[:2]
+            rim = max(0,1.-(g-d)*4.4)
+            band = 8.59+2.4*e+f-1.8*d+1.15*fleck+.62*cos(v*tau)
+            band += 2.6*rim*max(0,2*e)-5.6*rim**3
+            row[x] = max(0, min(15, round(band)))
+    return a
+
+
+def trailing_leaves():
+    """Two broken fringes of crevice plants and two long climbing stems."""
+    from math import cos,sin
+    from random import Random
+    rng = Random(17)
+    p = Page('000000 142e2b 1d482c 28592c 366b28 467b24 609327 80aa31 '
+             '97ba33 adcd44 cbde5c ecf593 21553a 337238 448937 6cae38')
+
+    def dot(x,y,c):
+        if 0<=x<64 and 0<=y<32:
+            p.rows[y][x] = c
+
+    def leaf(x,y,dx,dy,w,c):
+        # Light and shadow meet along the raised central vein.
+        n = (dx*dx+dy*dy)**.5
+        for j in range(int(min(y,y+dy)-w),int(max(y,y+dy)+w+2)):
+            for i in range(int(min(x,x+dx)-w),int(max(x,x+dx)+w+2)):
+                h = ((i-x)*dx+(j-y)*dy)/n**2
+                s = ((j-y)*dx-(i-x)*dy)/n
+                if 0<=h<=1 and abs(s)<.32+w*(4*h*(1-h))**.79:
+                    dot(i,j,max(1,min(11,c+(2 if abs(s)<.35 else 0 if s<0 else -2))))
+
+    # Tufts are slightly offset from one another. Leave gaps down to
+    # the stone and let some fingers of foliage overhang the others.
+    for i in range(12):
+        x = 2+i*3.8
+        h = 12+7*sin(i*2.35)+rng.random()*4
+        for j in range(int(h),1,-2):
+            t = x+1.4*sin(j*.29+i)
+            for sign in (-1,1):
+                leaf(t,j,sign*rng.uniform(1.7,3.9),rng.uniform(3,6),1.49,
+                     min(8,2+int(j*.2)+rng.randint(0,2)))
+    for i in range(48):
+        x,y = rng.uniform(3,42),rng.uniform(2,9)
+        leaf(x,y,rng.uniform(-4,4),rng.uniform(-2,5),1.8,rng.randint(5,9))
+    for i in range(32):
+        p.rows[i][46:]=[0]*18
+    for k,cx in enumerate((50,59)):
+        for j in range(30):
+            u=cx+1.03*sin(.35*j+2*k)
+            dot(round(u),j,3)
+            if j%2 or j>27:continue
+            direction = (-1 if (j//2+k)%2 else 1)
+            leaf(u,j,direction*rng.uniform(1.6,3.0),rng.uniform(2.8,4.4),1.22,
+                 rng.randint(5,9))
+    return p
+
+
 def build():
-    pages = [ceramic(), masonry(), signs(), timber()]
+    pages = [ceramic(), masonry(), signs(), timber(), workshop_signs(), limestone()]
     data = b''.join(p.bytes() for p in pages)
-    assert len(data) == 4*1056
+    data += trailing_leaves().bytes(cutout=True)
+    assert len(data) == 7*1056
     return data
 
 

@@ -1,4 +1,4 @@
-"""Check all 569 move previews under the 4 MiB memory limit.
+"""Check all 569 move previews under the 8 MiB memory limit.
 
 Build Features.z64 with tests/features.mk. C-Right starts sequential
 playback. All party and box data are kept resident throughout the run.

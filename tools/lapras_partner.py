@@ -68,10 +68,11 @@ def vertex(v,material):
 
 
 def generate():
-    from rig_batches import batches
+    from formats.monster_compact import read_alias
+    from formats.rig_batches import batches
     bank=(ROOT/'filesystem/monsters.bin').read_bytes()
     lookup=unpack_from('>I',bank,8)[0]
-    assert bank[lookup+419*2]==bank[lookup+131*2]==131
+    assert read_alias(bank,lookup+419*2)[0]==read_alias(bank,lookup+131*2)[0]==131
     base,size=unpack_from('>II',bank,131*16+4)
     used=set()
     for mat,vertices,*_ in batches(bank,base,size):

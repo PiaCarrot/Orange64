@@ -656,6 +656,7 @@ static void fainting(void) {
         assert(battle.mon[0].pp[0]==pp && occurred(BE_USED)==1);
         if (i+1<PARTY_CAPACITY) {
             assert(battle.phase==BATTLE_SWITCH_REQUIRED);
+            assert(battle_can_choose(&battle,BATTLE_RUN,0));
             assert(!battle_can_choose(&battle,BATTLE_MOVE,0));
             assert(!battle_can_choose(&battle,BATTLE_SWITCH,0));
             assert(!battle_can_choose(&battle,BATTLE_POTION,0));
@@ -666,11 +667,56 @@ static void fainting(void) {
         }
     }
     assert(battle.result==BATTLE_LOST && battle.phase==BATTLE_DONE);
+    assert(!battle_can_choose(&battle,BATTLE_RUN,0));
     assert(!battle_begin(&battle,&wild));
     party_heal(&party);
     begin();
     assert(!battle.active && battle.mon[0].hp==battle.mon[0].max_hp);
     assert(!battle.mon[0].status);
+}
+
+static void escape_after_faint(void) {
+    enum { FASTER, SLOWER, RUN_AWAY, LOCKED };
+    for (int mode=FASTER;mode<=LOCKED;mode++) {
+        setup(BD_SQUIRTLE,mode==FASTER?60:5,BD_RATTATA,17,48);
+        only(&wild,BD_QUICK_ATTACK);
+        PartyMon reserve=generate(BD_DRATINI_PARTNER,5,301);
+        assert(party_add(&party,&reserve));
+        party.slot[0].bytes[PM_HP]=0;
+        party.slot[0].bytes[PM_HP+1]=1;
+        begin();
+        if (mode>=RUN_AWAY) battle.mon[0].ability=BD_RUN_AWAY;
+        battle.fixed_trap=mode==LOCKED;
+        choose(BATTLE_MOVE,0);
+        assert(battle.phase==BATTLE_SWITCH_REQUIRED && !battle.mon[0].hp);
+        assert(occurred(BE_FAINT)==1 && !occurred(BE_SEND));
+        char one[36],two[36];
+        battle_text(&battle,one,two);
+        assert(!strcmp(one,"Use next Pokémon?") && !*two);
+        assert(battle_can_choose(&battle,BATTLE_SWITCH,1));
+        assert(!battle_can_choose(&battle,BATTLE_BALL,0));
+        unsigned turn=battle.turn;
+        battle.rng=123456; // Next escape roll is 181, out of reach at Lv. 5.
+        choose(BATTLE_RUN,0);
+        assert(count==1 && !events[0].move && !events[0].side && !events[0].item);
+        assert(!read_mon(&party.slot[0]).hp && !memcmp(&party.slot[1],&reserve,sizeof(reserve)));
+        assert(battle.turn==turn && battle.active==0);
+        if (mode==FASTER || mode==RUN_AWAY) {
+            assert(battle.phase==BATTLE_DONE && battle.result==BATTLE_FLED);
+            assert(events[0].kind==BE_FLED);
+            if (mode==FASTER) expect_text(BE_FLED,"Got away safely!","");
+            else expect_text(BE_FLED,"Squirtle","fled using Run Away!");
+        } else {
+            expect_text(BE_NO_ESCAPE,"Can't escape!","");
+            assert(battle.phase==BATTLE_SWITCH_REQUIRED && battle.result==BATTLE_ONGOING);
+            battle_text(&battle,one,two);
+            assert(!strcmp(one,"Choose the next Pokémon.") && !*two);
+            assert(!battle_choose(&battle,BATTLE_RUN,0) && !battle_advance(&battle));
+            choose(BATTLE_SWITCH,1);
+            assert(count==1 && events[0].kind==BE_SEND && battle.active==1);
+            assert(battle.phase==BATTLE_CHOICE && battle.turn==turn);
+        }
+    }
 }
 
 static void techniques(void) {
@@ -1160,6 +1206,73 @@ static void join_party(int species,int level,int first,int second) {
     party_set_item(&raw,0);
     assert(party_add(&party,&raw));
 }
+static void shift_style(void) {
+    enum { YES, NO, SET, ROOTED, RETREAT, SHED, GHOST, ALONE, PAIR, PIVOT, BOTH, MASK };
+    for (int mode=YES;mode<=MASK;mode++) {
+        Party enemy;
+        party_init(&enemy);
+        setup(mode==GHOST?BD_GENGAR:BD_CHARIZARD,65,BD_RATTATA,4,642);
+        only(&party.slot[0],mode==PIVOT?BD_U_TURN:mode==BOTH?BD_EXPLOSION:BD_AERIAL_ACE);
+        party_set_item(&party.slot[0],mode==SHED?BAG_SHED_SHELL:0);
+        if (mode!=ALONE) join_party(BD_BULBASAUR,50,BD_AERIAL_ACE,0);
+        if (mode==PAIR) join_party(BD_CHANSEY,48,BD_SPLASH,0);
+        only(&wild,BD_SPLASH);
+        assert(party_add(&enemy,&wild));
+        PartyMon reserve=generate(mode==MASK?BD_ZORUA:BD_SQUIRTLE,5,745);
+        only(&reserve,BD_SPLASH);
+        party_set_item(&reserve,0);
+        assert(party_add(&enemy,&reserve));
+        if (mode==MASK || mode==PAIR) {
+            reserve=generate(BD_PIDGEY,8,875);
+            only(&reserve,BD_SPLASH);
+            assert(party_add(&enemy,&reserve));
+        }
+        assert(battle_begin_trainer(&battle,&enemy,mode==PAIR));
+        battle.shift_style=mode!=SET;
+        field_drain();
+        battle.effect[0].ingrain=mode==ROOTED || mode==GHOST;
+        battle.effect[0].no_retreat=mode==RETREAT || mode==SHED;
+        field_move(0,mode==BOTH?-1:1);
+        if (mode==PAIR) field_move(0,1);
+        assert(field_events(BE_FAINT,1)==1);
+        if (mode==PIVOT || mode==BOTH) {
+            // U-turn has already opened the picker. Explosion replaces
+            // both sides. Neither should offer a second free switch.
+            assert(battle.phase==BATTLE_SWITCH_REQUIRED && !battle_can_choose(&battle,BATTLE_RUN,0));
+            field_switch(1);
+            assert(battle.phase==BATTLE_CHOICE && battle.active==1 && battle.index[1]==1);
+            continue;
+        }
+        if (mode==SET || mode==ROOTED || mode==RETREAT || mode==ALONE || mode==PAIR) {
+            assert(battle.phase==BATTLE_CHOICE && field_events(BE_SEND,1)==1);
+            continue;
+        }
+        assert(!occurred(BE_SEND) && battle.phase==BATTLE_SHIFT_OFFER);
+        assert(battle.index[1]==1 && battle.chooser==0 && battle.mon[0].hp);
+        assert(!battle_choose(&battle,BATTLE_RUN,0) && !battle_choose(&battle,BATTLE_MOVE,0));
+        assert(!battle_choose(&battle,BATTLE_SWITCH,0) && !battle_choose(&battle,BATTLE_SWITCH,2));
+        assert(battle_can_choose(&battle,BATTLE_SWITCH,1) && battle_can_choose(&battle,BATTLE_SWITCH,-1));
+        char one[36],two[36];
+        battle_text(&battle,one,two);
+        assert(!strcmp(one,mode==MASK?"Pidgey is up next.":"Squirtle is up next."));
+        assert(!strcmp(two,"Change Pokémon?"));
+        assert(!battle_advance(&battle));
+        unsigned turn=battle.turn;
+        bool stay=mode==NO || mode==MASK;
+        field_switch(stay?-1:1);
+        assert(battle.phase==BATTLE_CHOICE && battle.turn==turn && battle.active==!stay);
+        assert(events[0].kind==BE_SEND && events[0].side==1);
+        assert(!occurred(BE_USED) && field_events(BE_RECALL,0)==!stay);
+        assert(battle.reward_mask[1]==(1u<<battle.active));
+        if (!stay) {
+            assert(events[1].kind==BE_RECALL && events[2].kind==BE_SEND && events[2].side==0);
+            unsigned old=read_mon(&party.slot[0]).exp;
+            field_move(0,1);
+            assert(battle.phase==BATTLE_DONE && battle.result==BATTLE_WON);
+            assert(read_mon(&party.slot[0]).exp==old);
+        }
+    }
+}
 static void field_pair(int species,int level,int move) {
     PartyMon other=generate(species,level,971);
     only(&other,move);
@@ -1222,6 +1335,7 @@ static void trap_links(void) {
         assert(battle.effect[0].trapped && battle.effect[0].anchor==anchor);
         field_move(1,-1);
         assert(battle.phase==BATTLE_SWITCH_REQUIRED);
+        assert(!battle_choose(&battle,BATTLE_RUN,0));
         field_switch(1);
         assert(battle.index[0]==1 && battle.effect[0].trapped==!anchor);
         assert(battle_can_choose(&battle,BATTLE_SWITCH,0)==anchor);
@@ -1245,6 +1359,336 @@ static void calm_battle(bool doubles) {
 static void idle_turn(void) {
     field_move(0,-1);
     if (battle.phase==BATTLE_CHOICE && battle.chooser==2) field_move(0,-1);
+}
+static int first_event_side(BattleEventKind kind) {
+    for (int i=0;i<count;i++) if (events[i].kind==kind) return events[i].side;
+    return -1;
+}
+static void speed_order(void) {
+    // SnapshotResidualOrder ignores Trick Room in singles. DoublesSpeedKey
+    // inverts the saved order as well as the commands.
+    for (int pair=0;pair<2;pair++) {
+        calm_battle(pair);
+        battle.trick_room=3;
+        battle.mon[0].spe=430;
+        battle.mon[1].spe=10;
+        battle.mon[0].status=battle.mon[1].status=BS_POISON;
+        idle_turn();
+        assert(first_event_side(BE_USED)==1 && first_event_side(BE_RESIDUAL)==pair);
+    }
+    setup(BD_CHARIZARD,45,BD_BLASTOISE,45,3817);
+    only(&party.slot[0],BD_SPLASH);only(&wild,BD_SPLASH);
+    party_set_item(&party.slot[0],BAG_CHARIZARDITE_Y);
+    party_set_item(&wild,BAG_BLASTOISINITE);
+    Party enemy;
+    party_init(&enemy);
+    assert(party_add(&enemy,&wild) && battle_begin_trainer(&battle,&enemy,false));
+    field_drain();
+    battle.trick_room=4;
+    battle.mon[0].spe=180;battle.mon[1].spe=60;
+    battle.mega_key[0]=battle.mega_key[1]=true;
+    assert(battle_choose_target(&battle,BATTLE_MOVE,0,-1,0,true));
+    field_drain();
+    assert(occurred(BE_MEGA)==2 && first_event_side(BE_MEGA)==0);
+    assert(first_event_side(BE_USED)==1);
+    // A weather boost caps the stored stat at 999 before an Iron Ball
+    // halves it. Choice Scarf, Quick Powder and Tailwind can exceed 999.
+    calm_battle(false);
+    battle.mon[0].spe=620;
+    battle.mon[0].ability=BD_SWIFT_SWIM;
+    battle.mon[0].item=BAG_IRON_BALL;
+    battle.weather=BW_RAIN;
+    battle.weather_turns=3;
+    battle.mon[1].spe=500;
+    idle_turn();
+    assert(first_event_side(BE_USED)==1);
+    // Gyro Ball uses the same two effective Speeds. Scaling the pair from
+    // 550:720 to 1100:1440 must leave the exact damage roll unchanged.
+    int first=0;
+    for (int scale=1;scale<=2;scale++) {
+        setup(BD_CHARMANDER,50,BD_SNORLAX,65,1112);
+        only(&party.slot[0],BD_GYRO_BALL);only(&wild,BD_SPLASH);
+        party_set_item(&wild,0);
+        assert(battle_begin(&battle,&wild));field_drain();
+        battle.team[0].tailwind=battle.team[1].tailwind=3;
+        battle.mon[0].spe=275*scale;
+        battle.mon[1].spe=360*scale;
+        int hp=battle.mon[1].hp;
+        idle_turn();
+        assert(first_event_side(BE_USED)==1 && hp>battle.mon[1].hp);
+        if (scale==1) first=hp-battle.mon[1].hp;
+        else assert(first==hp-battle.mon[1].hp);
+    }
+}
+static void entry_effects(void) {
+    // Check_Entrance_Ability resolves both sides' herbs before commands.
+    static const struct {
+        int ability,item,attack,speed;
+        bool consumed;
+    } reactions[]={
+        {BD_UNBURDEN,BAG_WHITE_HERB,0,0,true},
+        {BD_CONTRARY,BAG_CLEAR_AMULET,1,0,false},
+        {BD_RATTLED,BAG_ADRENALINE_ORB,-1,2,true},
+        {BD_INNER_FOCUS,BAG_ADRENALINE_ORB,0,1,true},
+        {BD_DEFIANT,BAG_CLEAR_AMULET,0,0,false},
+        {BD_DEFIANT,0,1,0,false}
+    };
+    for (unsigned i=0;i<sizeof(reactions)/sizeof(*reactions);i++) {
+        setup(BD_RATTATA,30,BD_ARCANINE,45,723);
+        party_set_item(&party.slot[0],reactions[i].item);
+        assert(battle_begin(&battle,&wild));
+        battle.mon[0].ability=reactions[i].ability;
+        battle.mon[1].ability=BD_INTIMIDATE;
+        field_drain();
+        assert(!battle.turn && battle.phase==BATTLE_CHOICE);
+        assert(battle.effect[0].stage[0]==reactions[i].attack);
+        assert(battle.effect[0].stage[2]==reactions[i].speed);
+        assert(battle.mon[0].item==(reactions[i].consumed?0:reactions[i].item));
+        assert(battle.effect[0].unburden==(i==0));
+    }
+    // A replacement's Intimidate has to pass the Substitute check.
+    setup(BD_CHANSEY,40,BD_RATTATA,4,857);
+    Party enemy;
+    party_init(&enemy);
+    combo(&party.slot[0],BD_SUBSTITUTE,BD_SEISMIC_TOSS);
+    only(&wild,BD_SPLASH);
+    assert(party_add(&enemy,&wild));
+    PartyMon next=generate(BD_GYARADOS,35,47);
+    next.bytes[PM_PERSONALITY]&=~0x60;
+    assert(read_mon(&next).ability==BD_INTIMIDATE && party_add(&enemy,&next));
+    assert(battle_begin_trainer(&battle,&enemy,false));
+    field_drain();
+    field_move(0,-1);
+    field_move(1,1);
+    assert(battle.index[1]==1 && battle.effect[0].substitute && !battle.effect[0].stage[0]);
+
+    // Download compares stored defenses. Assault Vest is only applied
+    // during damage calculation, while Fur Coat changes the stored stat.
+    for (int mode=0;mode<4;mode++) {
+        setup(BD_PORYGON,30,BD_RATTATA,27,43);
+        party_set_item(&wild,mode==0?BAG_ASSAULT_VEST:0);
+        assert(battle_begin(&battle,&wild));
+        battle.mon[0].ability=BD_DOWNLOAD;
+        battle.mon[1].ability=mode==1?BD_FUR_COAT:BD_GUTS;
+        battle.mon[1].def=mode==0?120:mode==2?100:70;
+        battle.mon[1].spd=100;
+        field_drain();
+        assert(battle.effect[0].stage[0]==(mode==3) && battle.effect[0].stage[3]==(mode!=3));
+    }
+    // DoublesLoadFoeFor selects the opposite lane for awareness. Only
+    // abilities with their own doubles handlers visit both opponents.
+    const int senses[]={BD_FOREWARN,BD_ANTICIPATION,BD_SUPERSWEET_SYRUP,BD_FRISK,BD_DOWNLOAD};
+    for (unsigned i=0;i<sizeof(senses)/sizeof(*senses);i++) {
+        setup(BD_RATTATA,35,BD_RATTATA,24,180);
+        join_party(BD_SQUIRTLE,42,BD_SPLASH,0);
+        only(&wild,BD_TACKLE);
+        party_set_item(&wild,BAG_CHOICE_BAND);
+        PartyMon other=generate(BD_RATTATA,25,55);
+        only(&other,BD_FISSURE);
+        party_set_item(&other,BAG_ASSAULT_VEST);
+        assert(battle_begin_double(&battle,&wild,&other));
+        battle.mon[0].ability=senses[i];
+        battle.mon[1].def=60;battle.mon[1].spd=100;
+        battle.mon[3].def=145;battle.mon[3].spd=100;
+        field_drain();
+        switch(senses[i]) {
+        case BD_FOREWARN:
+            assert(field_events(BE_EFFECT,0)==1);
+            for(int j=0;j<count;j++) if(events[j].kind==BE_EFFECT && !events[j].side)
+                assert(events[j].amount==BD_TACKLE);
+            break;
+        case BD_ANTICIPATION:assert(!field_events(BE_EFFECT,0));break;
+        case BD_SUPERSWEET_SYRUP:
+            assert(battle.effect[1].stage[6]==-1 && !battle.effect[3].stage[6]);
+            break;
+        case BD_FRISK:
+            assert(field_events(BE_EFFECT,1)==1 && field_events(BE_EFFECT,3)==1);
+            break;
+        case BD_DOWNLOAD:assert(!battle.effect[0].stage[0] && battle.effect[0].stage[3]==1);break;
+        }
+    }
+}
+static void entry_hazards(void) {
+    // PlaceEntryHazard has one Spikes flag, two Toxic Spikes flags
+    // and one Stealth Rock flag. All failed layers still cost PP.
+    const int hazards[]={BD_SPIKES,BD_TOXIC_SPIKES,BD_STEALTH_ROCK};
+    for (int i=0;i<3;i++) {
+        setup(BD_RATTATA,34,BD_RATTATA,27,43);
+        only(&party.slot[0],hazards[i]);
+        only(&wild,BD_SPLASH);
+        assert(battle_begin(&battle,&wild));
+        field_drain();
+        int layers=i==1?2:1,pp=battle.mon[0].pp[0];
+        for (int n=1;n<=layers+1;n++) {
+            field_move(0,-1);
+            assert(battle.mon[0].pp[0]==pp-n);
+            assert(field_events(BE_FAILED,0)==(n>layers));
+            assert(battle.team[1].spikes==(i==0));
+            assert(battle.team[1].toxic_spikes==(i==1?(n>1?2:1):0));
+            assert(battle.team[1].stealth_rock==(i==2));
+        }
+    }
+    // ApplyToxicSpikes checks grounding and absorption before the boots.
+    // Immediate status berries must resolve before any action or poison tick.
+    static const struct {
+        int species,item,poison;
+        bool spikes,absorb,cure;
+    } cases[]={
+        {BD_RATTATA,0,BS_POISON|BS_TOXIC,true,false,false},
+        {BD_RATTATA,BAG_HEAVY_DUTY_BOOTS,0,false,false,false},
+        {BD_RATTATA,BAG_AIR_BALLOON,0,false,false,false},
+        {BD_RATTATA,BAG_PECHA_BERRY,0,true,false,true},
+        {BD_RATTATA,BAG_LUM_BERRY,0,true,false,true},
+        {BD_MAGNEMITE,0,0,true,false,false},
+        {BD_NIDORAN_M,0,0,true,true,false},
+        {BD_NIDORAN_M,BAG_HEAVY_DUTY_BOOTS,0,false,true,false},
+        {BD_ZUBAT,BAG_HEAVY_DUTY_BOOTS,0,false,false,false},
+        {BD_ZUBAT,BAG_IRON_BALL,0,true,true,false}
+    };
+    for (unsigned i=0;i<sizeof(cases)/sizeof(*cases);i++) {
+        setup(BD_RATTATA,35,BD_RATTATA,24,180);
+        join_party(cases[i].species,35,BD_SPLASH,0);
+        party_set_item(&party.slot[1],cases[i].item);
+        only(&wild,BD_SPLASH);
+        assert(battle_begin(&battle,&wild));
+        field_drain();
+        battle.team[0].spikes=1;
+        battle.team[0].toxic_spikes=2;
+        field_switch(1);
+        assert(battle.mon[0].status==cases[i].poison);
+        assert(battle.mon[0].item==(cases[i].cure?0:cases[i].item));
+        assert(battle.team[0].toxic_spikes==(cases[i].absorb?0:2));
+        int hp=battle.mon[0].max_hp;
+        assert(battle.mon[0].hp==hp-(cases[i].spikes?hp/8:0)-(cases[i].poison?hp/16:0));
+        if (cases[i].cure) {
+            assert(field_events(BE_CURED,0)==1);
+            int k=0;
+            while (k<count && events[k].kind!=BE_CURED && events[k].kind!=BE_USED) k++;
+            assert(k<count && events[k].kind==BE_CURED);
+        }
+    }
+}
+static void hazard_moves(void) {
+    // DoDefog lowers evasion before clearing Mist. Field or weather
+    // removal can succeed even when no stat change is possible.
+    for (int mode=0;mode<5;mode++) {
+        setup(BD_RATTATA,35,BD_RATTATA,24,180);
+        only(&party.slot[0],BD_DEFOG);
+        only(&wild,BD_HARDEN);
+        assert(battle_begin(&battle,&wild));
+        field_drain();
+        if (mode==0) {
+            battle.team[0].spikes=1;
+            battle.team[0].reflect=4;
+            battle.team[1].mist=battle.team[1].light_screen=battle.team[1].safeguard=4;
+            battle.team[1].toxic_spikes=2;
+            battle.terrain=BT_GRASSY;
+            battle.terrain_turns=255;
+        } else if (mode<4) {
+            battle.effect[1].stage[6]=-6;
+            if (mode<3) {
+                battle.weather=BW_FOG;
+                battle.weather_turns=255;
+                if (mode==2) battle.mon[1].ability=BD_CLOUD_NINE;
+            }
+        }
+        field_move(0,1);
+        assert(!battle.weather && !battle.weather_turns && !battle.terrain && !battle.terrain_turns);
+        assert(!battle.team[0].spikes && !battle.team[1].toxic_spikes);
+        assert(!battle.team[1].mist && !battle.team[1].light_screen && !battle.team[1].safeguard);
+        assert(battle.team[0].reflect==(mode==0?3:0));
+        assert(battle.effect[1].stage[6]==(mode==0?0:mode==4?-1:-6));
+        assert(field_events(BE_FAILED,1)==(mode==3));
+        assert(field_events(BE_FIELD,0)==(mode<3));
+    }
+    // Both on-hit hazard commands check Sheer Force before touching
+    // either side, including a hit that only damages a Substitute.
+    for (int mode=0;mode<8;mode++) {
+        bool spin=mode&1,sheer=mode&2,doll=mode&4;
+        setup(BD_RATTATA,35,BD_CHANSEY,55,180);
+        only(&party.slot[0],spin?BD_RAPID_SPIN:BD_STONE_AXE);
+        only(&wild,BD_SPLASH);
+        assert(battle_begin(&battle,&wild));
+        field_drain();
+        battle.mon[0].ability=sheer?BD_SHEER_FORCE:BD_GUTS;
+        battle.mon[1].ability=BD_NO_GUARD;
+        battle.effect[1].substitute=doll?200:0;
+        battle.team[0].spikes=1;
+        battle.team[0].toxic_spikes=2;
+        battle.team[0].stealth_rock=true;
+        battle.effect[0].binding=3;
+        battle.effect[0].seeded=true;
+        battle.effect[0].seeder=1;
+        field_move(0,1);
+        bool kept=!spin || sheer;
+        assert(battle.team[1].stealth_rock==(!spin && !sheer));
+        assert(battle.team[0].stealth_rock==kept && battle.team[0].spikes==kept);
+        assert(battle.team[0].toxic_spikes==(kept?2:0));
+        assert(battle.effect[0].seeded==kept && battle.effect[0].binding==(kept?2:0));
+        assert(battle.effect[0].stage[2]==!kept);
+    }
+}
+static void escape_rules(void) {
+    // BattleMenu_Run returns a blocked attempt straight to the menu.
+    // Only losing a Speed roll hands the enemy an action.
+    for (int mode=0;mode<5;mode++) {
+        calm_battle(false);
+        battle.mon[0].ability=BD_GUTS;
+        battle.fixed_trap=mode==0;
+        battle.effect[0].ingrain=mode==1;
+        battle.effect[0].trapped=mode==2;
+        battle.effect[0].binding=mode==3?2:0;
+        if (mode==4) battle.mon[1].ability=BD_SHADOW_TAG;
+        unsigned rng=battle.rng;
+        field_choice(BATTLE_RUN,0,-1);
+        assert(battle.phase==BATTLE_CHOICE && !battle.turn && !battle.escapes);
+        assert(count==1 && events[0].kind==BE_NO_ESCAPE && rng==battle.rng);
+    }
+    // A blocked second choice preserves the player's first command.
+    calm_battle(true);
+    battle.fixed_trap=true;
+    field_move(0,-1);
+    assert(battle.chooser==2 && battle.ready==1);
+    field_choice(BATTLE_RUN,0,-1);
+    assert(battle.chooser==2 && battle.ready==1 && !battle.turn && battle_undo(&battle));
+    // ApplyHeldEscapeSpeeds reads stored Speed plus equipment. Tailwind
+    // doesn't enter this formula, even when it changes move order.
+    for (int mode=0;mode<3;mode++) {
+        setup(BD_BULBASAUR,5,BD_RATTATA,17,506);
+        only(&wild,BD_TAIL_WHIP);
+        begin();
+        battle.mon[0].spe=90;
+        battle.mon[1].spe=130;
+        if (mode==1) battle.team[0].tailwind=2;
+        if (mode==2) battle.mon[0].item=BAG_CHOICE_SCARF;
+        choose(BATTLE_RUN,0);
+        if (mode==2) assert(battle.result==BATTLE_FLED);
+        else assert(occurred(BE_NO_ESCAPE)==1 && occurred(BE_USED)==1);
+    }
+}
+static void exit_abilities(void) {
+    for (int mode=0;mode<4;mode++) {
+        setup(BD_CHANSEY,70,BD_RATTATA,3,626);
+        only(&party.slot[0],BD_SEISMIC_TOSS);only(&wild,BD_SPLASH);
+        party_set_item(&party.slot[0],0);
+        party.slot[0].bytes[PM_STATUS]=BS_BURN;
+        Party enemy;
+        party_init(&enemy);
+        if (mode==2) {
+            assert(party_add(&enemy,&wild) && battle_begin_trainer(&battle,&enemy,false));
+        } else assert(battle_begin(&battle,&wild));
+        field_drain();
+        battle.mon[0].ability=mode==3?BD_REGENERATOR:BD_NATURAL_CURE;
+        battle.mon[0].hp-=20;
+        assert(battle.mon[0].status==BS_BURN);
+        int hp=battle.mon[0].hp;
+        if (mode==1 || mode==3) field_choice(BATTLE_RUN,0,-1);
+        else field_move(0,1);
+        assert(battle.phase==BATTLE_DONE);
+        BattleMon saved=read_mon(&party.slot[0]);
+        if (mode==3) assert(saved.status==BS_BURN && saved.hp==hp);
+        else assert(!saved.status);
+    }
 }
 static void weather_timing(void) {
     for (int rock=0;rock<2;rock++) {
@@ -1324,6 +1768,24 @@ static void simultaneous_faints(void) {
     idle_turn();
     assert(occurred(BE_FAINT)==2 && occurred(BE_RESIDUAL)==2);
     assert(battle.result==BATTLE_LOST && !battle_remaining(&battle,true));
+    // A surviving reserve ends this wild double KO in a win. With a
+    // living opponent, only singles offer to escape after residual damage.
+    for (int mode=0;mode<3;mode++) {
+        calm_battle(mode==2);
+        join_party(BD_SQUIRTLE,45,BD_SPLASH,0);
+        battle.mon[0].hp=1; battle.mon[0].status=BS_POISON;
+        if (!mode) {battle.mon[1].hp=1; battle.mon[1].status=BS_POISON;}
+        idle_turn();
+        if (!mode) {
+            assert(battle.phase==BATTLE_DONE && battle.result==BATTLE_WON);
+            assert(!battle_can_choose(&battle,BATTLE_RUN,0));
+        } else {
+            assert(battle.phase==BATTLE_SWITCH_REQUIRED && !battle.chooser);
+            assert(battle_can_choose(&battle,BATTLE_RUN,0)==(mode==1));
+            field_switch(mode);
+            assert(battle.phase==BATTLE_CHOICE && battle.active==mode);
+        }
+    }
     // In doubles every poisoned battler participates before any of the
     // resulting KOs can award the match.
     calm_battle(true);
@@ -1445,6 +1907,7 @@ static void switch_item_reactions(void) {
             assert(battle.phase==BATTLE_CHOICE && battle.mon[0].item==BAG_EJECT_BUTTON);
         } else {
             assert(battle.phase==BATTLE_SWITCH_REQUIRED && !battle.mon[0].item);
+            assert(!battle_choose(&battle,BATTLE_RUN,0));
             field_switch(1);
             assert(battle.index[0]==1 && battle.phase==BATTLE_CHOICE);
         }
@@ -1676,6 +2139,133 @@ static void mold_breaker_reactions(void) {
     }
 }
 
+static void inverse_chart(void) {
+    // Every combination of attacking and displayed defending types,
+    // respecting both orders and a single type repeated in both fields.
+    static const int move[]={BD_SCRATCH,BD_KARATE_CHOP,BD_GUST,BD_SLUDGE,BD_EARTHQUAKE,
+        BD_ROCK_THROW,BD_X_SCISSOR,BD_SHADOW_BALL,BD_IRON_HEAD,BD_EMBER,BD_WATER_GUN,
+        BD_VINE_WHIP,BD_THUNDERSHOCK,BD_CONFUSION,BD_ICE_BEAM,BD_DRAGON_CLAW,BD_BITE,BD_MOONBLAST};
+    enum { TYPES=sizeof(move)/sizeof(*move) };
+    int type[TYPES];
+    for(int i=0;i<TYPES;i++) {
+        type[i]=bd_move(move[i])->type;
+        for(int j=0;j<i;j++) assert(type[j]!=type[i]);
+    }
+    calm_battle(false);
+    battle.mon[0].ability=battle.mon[1].ability=BD_NO_ABILITY;
+    uint32_t seed=battle.rng;
+    for(int inv=0;inv<2;inv++) {
+        battle.inverse=inv;
+        for(int a=0;a<TYPES;a++)for(int i=0;i<TYPES;i++)for(int j=0;j<TYPES;j++) {
+            battle.effect[1].type[0]=type[i];
+            battle.effect[1].type[1]=type[j];
+            int x=bd_matchup(type[a],type[i]),y=bd_matchup(type[a],type[j]);
+            if(inv) {
+                x=x==20?5:x==10?10:20;
+                y=y==20?5:y==10?10:20;
+            }
+            int hint=battle_matchup(&battle,0,1,move[a]);
+            assert(hint==(i==j?x:x*y/10));
+        }
+    }
+    assert(battle.rng==seed);
+    // Hidden abilities and Illusion must not leak through the move menu.
+    battle.mon[1].ability=BD_VOLT_ABSORB;
+    battle.effect[1].illusion=BD_GYARADOS;
+    assert(battle_matchup(&battle,0,1,BD_THUNDERBOLT)==2);
+    assert(battle_matchup(&battle,0,1,BD_FREEZE_DRY)==2);
+    assert(battle_matchup(&battle,0,1,BD_STRUGGLE)==10);
+    assert(battle_matchup(&battle,0,1,BD_THUNDER_WAVE)<0);
+}
+static void inverse_target(int move,int first,int second,int ability,int item) {
+    start_contact(move,ability,0,item);
+    battle.inverse=true;
+    battle.mon[0].ability=BD_NO_GUARD;
+    battle.effect[1].type[0]=first;
+    battle.effect[1].type[1]=second;
+}
+static int inverse_hit(int hint,int message) {
+    assert(battle_matchup(&battle,0,1,battle.mon[0].move[0])==hint);
+    idle_turn();
+    assert(field_events(BE_DAMAGE,1)==!!message);
+    assert(field_events(BE_EFFECTIVE,1)==(message>10));
+    assert(field_events(BE_RESISTED,1)==(message && message<10));
+    for(int i=0;i<count;i++) if(events[i].kind==BE_DAMAGE && events[i].side==1) {
+        assert(events[i].detail==message);
+        return events[i].amount;
+    }
+    return 0;
+}
+static void inverse_battles(void) {
+    // The source inverts damage one row at a time. Its generic
+    // CheckTypeMatchup instead turns a combined zero into 20.
+    inverse_target(BD_THUNDERBOLT,BD_NORMAL,BD_NORMAL,0,0);
+    int base=inverse_hit(10,10);
+    inverse_target(BD_THUNDERBOLT,BD_GROUND,BD_GRASS,0,0);
+    int quad=inverse_hit(40,20);
+    assert(base>1 && quad>=4*base && quad<4*base+4);
+    inverse_target(BD_THUNDERBOLT,BD_GROUND,BD_FLYING,0,0);
+    assert(inverse_hit(10,20)==base);
+    inverse_target(BD_THUNDERBOLT,BD_GROUND,BD_WATER,0,0);
+    int mixed=inverse_hit(10,20);
+    assert(mixed>=base-1 && mixed<=base);
+    inverse_target(BD_THUNDERBOLT,BD_GROUND,BD_GROUND,BD_VOLT_ABSORB,0);
+    inverse_hit(20,0);
+    inverse_target(BD_SCRATCH,BD_GHOST,BD_GHOST,0,BAG_RING_TARGET);
+    inverse_hit(20,20);
+    inverse_target(BD_SCRATCH,BD_GHOST,BD_GHOST,0,0);
+    battle.mon[0].ability=BD_SCRAPPY;
+    inverse_hit(10,10);
+    inverse_target(BD_SCRATCH,BD_GHOST,BD_GHOST,0,0);
+    battle.effect[1].identified=true;
+    inverse_hit(10,20);
+    inverse_target(BD_CONFUSION,BD_DARK,BD_DARK,0,0);
+    battle.effect[1].miracle=true;
+    inverse_hit(10,10);
+    inverse_target(BD_FREEZE_DRY,BD_WATER,BD_WATER,0,0);
+    inverse_hit(5,5);
+    inverse_target(BD_EMBER,BD_GRASS,BD_GRASS,BD_CRYSTAL_BODY,0);
+    inverse_hit(5,20);
+    inverse_target(BD_WATER_GUN,BD_WATER,BD_WATER,BD_CRYSTAL_MEMORY,0);
+    inverse_hit(20,5);
+    for(int i=0;i<7;i++) {
+        inverse_target(BD_EARTHQUAKE,BD_FLYING,BD_FLYING,i==1?BD_LEVITATE:0,
+                       i==2?BAG_AIR_BALLOON:i==4?BAG_IRON_BALL:0);
+        if(i==3)battle.effect[1].magnet=2;
+        if(i==5)battle.gravity=2;
+        if(i==6)battle.effect[1].ingrain=true;
+        inverse_hit(i>=5?10:20,i>=5?10:i>0 && i<4?0:20);
+    }
+    // Status-type immunities and ability protections are separate.
+    inverse_target(BD_THUNDER_WAVE,BD_GROUND,BD_GROUND,0,0);
+    idle_turn();
+    assert(battle.mon[1].status==BS_PARALYSIS);
+    inverse_target(BD_THUNDER_WAVE,BD_ELECTRIC,BD_ELECTRIC,0,0);
+    idle_turn();
+    assert(!battle.mon[1].status);
+    inverse_target(BD_TOXIC,BD_STEEL,BD_STEEL,0,0);
+    idle_turn();
+    assert(!battle.mon[1].status);
+    inverse_target(BD_SLUDGE,BD_STEEL,BD_STEEL,0,0);
+    inverse_hit(20,20);
+    assert(!battle.mon[1].status);
+    for(int inv=0;inv<2;inv++) {
+        setup(BD_GASTLY,35,BD_RATTATA,24,180);
+        only(&wild,BD_TACKLE);
+        assert(battle_begin(&battle,&wild));
+        battle.inverse=inv;
+        battle.mon[0].ability=BD_ANTICIPATION;
+        field_drain();
+        assert(field_events(BE_EFFECT,0)==inv);
+        join_party(BD_CHARIZARD,90,BD_SPLASH,0);
+        battle.team[0].stealth_rock=true;
+        battle.mon[1].move[0]=BD_SPLASH;
+        field_switch(1);
+        int hp=battle.mon[0].max_hp;
+        assert(battle.mon[0].hp==hp-hp/(inv?32:2));
+    }
+    puts("All 11664 normal and inverse type previews, immunities, abilities and hazard damage passed");
+}
 int main(void) {
     starters();
     stats();
@@ -1690,17 +2280,27 @@ int main(void) {
     interrupted_escape();
     switching();
     fainting();
+    escape_after_faint();
     techniques();
     status_and_items();
     abilities();
     roster();
+    shift_style();
     mold_breaker_reactions();
+    inverse_chart();
+    inverse_battles();
     weather_abilities();
     contact_reactions();
     trainer_item_switches();
     switch_item_reactions();
     faint_abilities();
     berserk_reactions();
+    speed_order();
+    entry_effects();
+    entry_hazards();
+    hazard_moves();
+    escape_rules();
+    exit_abilities();
     weather_timing();
     late_abilities();
     simultaneous_faints();

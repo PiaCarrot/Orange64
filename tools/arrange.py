@@ -2,8 +2,9 @@
 from pathlib import Path
 import sys
 from collections import defaultdict
-from island_music import Score,BASE,OUT,SCORE_NAMES,source_file,TICKS,PPQ
-sys.path.insert(0,str(BASE/'.sdk'/'synth'))
+from island_music import Score,OUT,SCORE_NAMES,source_file,TICKS,PPQ
+from library import use_sdk_packages
+use_sdk_packages('synth')
 import mido
 from mido import Message,MetaMessage,MidiTrack,MidiFile
 
@@ -154,7 +155,7 @@ def midi(song,score,original=False):
     mid.save(path)
     result=MidiFile(path)
     assert len(result.tracks)==len(parts)+1
-    print(path.relative_to(BASE),len(parts),'parts,',sum(map(len,parts.values())),
+    print(path,len(parts),'parts,',sum(map(len,parts.values())),
           'note events,',round(result.length,3),'seconds,',round(6e7/score.us_per_quarter,3),'bpm')
 
 if __name__=='__main__':

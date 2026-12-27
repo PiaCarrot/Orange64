@@ -184,10 +184,6 @@ static void apply_trainer_item(Battle *b,int s) {
     if (id==BAG_GUARD_SPEC) b->team[1].mist=5;
 }
 
-static int switch_matchup(const uint8_t types[2],int attack) {
-    int f=bd_matchup(attack,types[0]);
-    return types[0]==types[1]?f:f*bd_matchup(attack,types[1])/10;
-}
 // FindMonInOTPartyToSwitchIntoBattle ranks the reserve's move types
 // against the player's two active types. PP is immaterial to this pass.
 // Keep party order for ties unless every eligible reserve is vulnerable.
@@ -203,8 +199,8 @@ static int trainer_replacement(Battle *b,int s,int first) {
         BattleMon m;
         party_read(party_peek(b->enemy,i),&m);
         const BdSpecies *sp=bd_species(m.species);
-        bool exposed=switch_matchup(sp->type,target->type[0])>10 ||
-                     switch_matchup(sp->type,target->type[1])>10;
+        bool exposed=chart_matchup(b,sp->type,target->type[0])>10 ||
+                     chart_matchup(b,sp->type,target->type[1])>10;
         bool hits=false;
         for (int j=0;j<FOUR && m.move[j];j++) {
             const BdMove *move=bd_move(m.move[j]);
@@ -218,13 +214,13 @@ static int trainer_replacement(Battle *b,int s,int first) {
 }
 // CheckPlayerMoveTypeMatchups uses only revealed move IDs. In particular
 // it cannot inspect a player's incoming command or the PP behind it.
-static int switch_coverage(const uint16_t moves[FOUR],const uint8_t types[2]) {
+static int switch_coverage(const Battle *b,const uint16_t moves[FOUR],const uint8_t types[2]) {
     int best=0;
     for (int i=0;i<FOUR && moves[i];i++) {
         const BdMove *m=bd_move(moves[i]);
         // GetMoveTypeIfDamaging checks the base power byte. A fixed-damage
         // move with power 1 participates, one with power 0 does not.
-        if (m && m->power) best=max_i(best,switch_matchup(types,m->type));
+        if (m && m->power) best=max_i(best,chart_matchup(b,types,m->type));
         if (best>10) break;
     }
     return best>10?1:best==10?0:best?-1:-2;
@@ -232,10 +228,10 @@ static int switch_coverage(const uint16_t moves[FOUR],const uint8_t types[2]) {
 static int switch_score(const Battle *b,int s,int d) {
     const uint8_t *player=b->effect[d].type,*enemy=b->effect[s].type;
     const uint16_t *observed=b->revealed[d/2];
-    int score=10+switch_coverage(b->mon[s].move,player);
-    if (observed[0]) return score-switch_coverage(observed,enemy);
-    if (switch_matchup(enemy,player[0])>10) score--;
-    if (player[0]!=player[1] && switch_matchup(enemy,player[1])>10) score--;
+    int score=10+switch_coverage(b,b->mon[s].move,player);
+    if (observed[0]) return score-switch_coverage(b,observed,enemy);
+    if (chart_matchup(b,enemy,player[0])>10) score--;
+    if (player[0]!=player[1] && chart_matchup(b,enemy,player[1])>10) score--;
     return score;
 }
 // CheckAbleToSwitch returns a party slot with a light, medium or emergency
@@ -260,9 +256,9 @@ static int switch_candidate(const Battle *b,int s,int *preference) {
         BattleMon m;
         party_read(party_peek(b->enemy,i),&m);
         const uint8_t *types=bd_species(m.species)->type;
-        int danger=known?switch_matchup(types,last->type):
-            max_i(switch_matchup(types,player[0]),switch_matchup(types,player[1]));
-        int reply=switch_coverage(m.move,player);
+        int danger=known?chart_matchup(b,types,last->type):
+            max_i(chart_matchup(b,types,player[0]),chart_matchup(b,types,player[1]));
+        int reply=switch_coverage(b,m.move,player);
         // An immune replacement only needs one HP. A neutral reply is
         // enough when the current matchup is losing. This path has
         // precedence over ordinary replacements, even when it rejects.
@@ -381,7 +377,7 @@ static bool wasted_status(const Battle *b,int s,int d,const BdMove *m) {
     case BD_EFFECT_TAILWIND:return ours->tailwind;
     case BD_EFFECT_SUBSTITUTE:return e->substitute || own->hp*4<=own->max_hp;
     case BD_EFFECT_ENTRY_HAZARD:
-        return m->id==BD_SPIKES?theirs->spikes>=3:m->id==BD_TOXIC_SPIKES?
+        return m->id==BD_SPIKES?theirs->spikes:m->id==BD_TOXIC_SPIKES?
             theirs->toxic_spikes>=2:theirs->stealth_rock;
     case BD_EFFECT_RAIN_DANCE:return b->weather==BW_RAIN;
     case BD_EFFECT_SUNNY_DAY:return b->weather==BW_SUN;

@@ -9,7 +9,7 @@ from struct import pack, unpack, pack_into
 import argparse
 import re
 from PIL import Image
-import sprite_bank
+from interface import sprite_bank
 
 ROOT = Path(__file__).resolve().parents[1]
 # Source entries whose battle pages currently contain literal question

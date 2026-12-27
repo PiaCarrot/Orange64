@@ -1,10 +1,10 @@
-# Weather from Valencia through Mikan
+# Weather from Valencia through Moro
 
 [Controls](../release/Playtest.txt) · [Field travel](field-travel.md)
 
 A shower carries into the sky over the battle arena and into the flight view. On foot, look for stardust glints. The aurora and streaks above the fight are scenery. Misty Terrain has its own effect near the ground. Inside Altering Cave, cool violet fog hides the far wall and grows denser down long passages.
 
-For a quick visit, press **Z** at the title and **Start → Down → Down → A** outside Orange’s house.
+For a quick visit, press **Z** at the title and **Start → Sea Map → Down → Down → A** outside Orange’s house.
 Go to the shallows on Route 49 North
 and hold C-Up to look toward the horizon. Press Start, then C-Left to
 open Island Time. Set the preview to Night, use C-Up to move from Auto
@@ -19,15 +19,24 @@ selection. A shower also ends at dawn.
 
 ## Automatic and local weather
 
-On Auto, **Route 49, Route 49 North, Routes 50–52 and Tangelo Jungle**
+On Auto, **Route 49, Route 49 North, Routes 50–55, Tangelo Jungle, Route 68 South,
+Millsweet Camp, Route 55 Cove, Pinkan Island, both halves of Route 56,
+Fukuhara, Route 57, Ovale, Grapefruit Cluster, Route 58 and Route 59**
 get one chance in twenty of Falling Stars when you enter at night or
 when night begins at 20:00. A shower ends at 04:00. Crossing
 midnight, turning the camera or opening the clock does not repeat the
 roll. Both clock sources use this rule. Weather has its own random
 stream and does not advance encounter or battle randomness.
 
-**Altering Cave** has fog all day on Auto. Valencia, Blimp Hangar,
-Tangelo Island, Mikan Island, Mikan Ranch and Mikan Thicket stay clear.
+**Altering Cave** starts foggy on Auto. Use **Party → Field → Defog** to clear the mist for the rest of that visit. The fog returns on re-entry.
+
+Valencia, Blimp Hangar,
+Tangelo Island, Mikan Island, Mikan Ranch, Mikan Thicket, Mandarin North,
+Sunburst Island, Crystal Cave, Kinnow and Moro stay clear.
+**Route 58 East and Navel Island** get snow. It stops at the cave mouth.
+**Ancient Fukuhara** has thunderstorms. Taking the Old Amber changes the
+light inside the cave and the nighttime sky over Fukuhara. The Blood Moon
+can affect music and encounters independently of the weather menu.
 The Mikan Thicket clip uses a local override. Island Time also offers
 rain, thunderstorm, snow, sandstorm, hail, fog and sunlight. These
 choices last until you travel, change areas or return to Auto.
@@ -63,7 +72,7 @@ go into the save file.
 
 ## Checks
 
-Run the clock, all 13 destinations and music priority checks with the same host
+Run the clock, all 27 destinations and music priority checks with the same host
 compiler as the rest of the field tests.
 
 ```sh
@@ -78,10 +87,10 @@ own small cartridge with a telemetry row and no sound engine.
 
 ```sh
 make -j6 IslandWalker64.z64
-IW_DRAM=4 /usr/bin/python3 -B tests/sky.py
-IW_DRAM=4 /usr/bin/python3 -B tests/weather_replay.py
+IW_DRAM=8 /usr/bin/python3 -B tests/sky.py
+IW_DRAM=8 /usr/bin/python3 -B tests/weather_replay.py
 make -j6 -f tests/weather_view.mk WeatherView.z64
-IW_DRAM=4 /usr/bin/python3 -B tests/weather_view.py
+IW_DRAM=8 /usr/bin/python3 -B tests/weather_view.py
 ```
 
 `build/starfall/Falling-Stars.mp4` includes the game's own audio.

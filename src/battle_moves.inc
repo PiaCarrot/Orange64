@@ -179,6 +179,7 @@ static bool force_out(Battle *b,int s,int d) {
         b->forced|=bit(d);
         return true;
     }
+    if (b->fixed_trap) return false;
     int lv=b->mon[d].level,user=b->mon[s].level;
     if (lv>user && pick(b,lv+user+1)<lv/4) return false;
     b->result=BATTLE_FLED;
@@ -345,11 +346,20 @@ static bool status_move(Battle *b,int s,int d,const BdMove *move) {
     int screen=has_item(b,s,BAG_LIGHT_CLAY)?8:5;
     bool ok=false;
     if (id==BD_DEFOG) {
-        clear_hazards(team_a);
-        clear_hazards(team_d);
-        team_d->reflect=team_d->light_screen=team_d->safeguard=team_d->mist=0;
-        start_terrain(b,s,BT_NONE);
-        field_note(b,"The field was cleared!");
+        // DoDefog tests the stat drop before clearing Mist. ClearBattleFog
+        // reads raw weather even while Cloud Nine suppresses its effects.
+        bool clear=b->terrain || has_hazards(team_a) || has_hazards(team_d) ||
+            team_d->reflect || team_d->light_screen || team_d->safeguard || team_d->mist;
+        bool fog=b->weather==BW_FOG;
+        ok=change(b,s,d,EVA,-1,!clear && !fog);
+        if (clear) {
+            clear_hazards(team_a);
+            clear_hazards(team_d);
+            team_d->reflect=team_d->light_screen=team_d->safeguard=team_d->mist=0;
+            if (!start_terrain(b,s,BT_NONE)) field_note(b,"The field was cleared!");
+        }
+        if (fog) start_weather(b,s,BW_CLEAR);
+        return ok || clear || fog;
     }
     if (id==BD_HOWL && alive(b,partner(s))) {
         ok=boost(b,partner(s),ATK,1);
@@ -448,7 +458,8 @@ static bool status_move(Battle *b,int s,int d,const BdMove *move) {
         f->trapped=true; f->trapper=s;
         return note(b,d,"can no longer escape!");
     case BD_EFFECT_LOCK_ON:
-        e->lock_on=2; e->lock_target=d;
+        // The target link survives until checked, used or broken by a switch.
+        e->lock_on=1; e->lock_target=d;
         return note(b,s,"took aim!");
     case BD_EFFECT_MIRACLE_EYE:case BD_EFFECT_FORESIGHT:
         if (id==BD_MIRACLE_EYE) f->miracle=true;
@@ -646,9 +657,12 @@ static bool status_move(Battle *b,int s,int d,const BdMove *move) {
         e->magnet=5;
         return note(b,s,"levitated with electromagnetism!");
     case BD_EFFECT_PERISH_SONG:
-        for (int i=0;i<POS;i++) if (alive(b,i) && !b->effect[i].perish &&
-            !(team(i)!=t && ability(b,s)==BD_PRANKSTER && typed(b,i,BD_DARK)) &&
-            defense_ability(b,s,i)!=BD_SOUNDPROOF && defense_ability(b,s,i)!=BD_CACOPHONY) {
+        // Good as Gold protects every other recipient, including an ally.
+        // Soundproof and Cacophony also protect the singer.
+        for (int i=0;i<POS;i++) if (alive(b,i) && !b->effect[i].perish) {
+            if (team(i)!=t && ability(b,s)==BD_PRANKSTER && typed(b,i,BD_DARK)) continue;
+            int ab=defense_ability(b,s,i);
+            if (ab==BD_SOUNDPROOF || ab==BD_CACOPHONY || (i!=s && ab==BD_GOOD_AS_GOLD)) continue;
             b->effect[i].perish=4; ok=true;
         }
         return ok && field_note(b,"A perish count has started!");
@@ -682,7 +696,7 @@ static bool status_move(Battle *b,int s,int d,const BdMove *move) {
     case BD_EFFECT_TELEPORT:
         if (self_trap(b,s)) return false;
         if (b->trainer) return pivot(b,s);
-        if (b->wild_mega) return false;
+        if (b->fixed_trap) return false;
         b->result=BATTLE_FLED; b->step=DONE;
         return emit(b,BE_FLED,s,0,0);
     case BD_EFFECT_BATON_PASS:
@@ -706,7 +720,8 @@ static bool status_move(Battle *b,int s,int d,const BdMove *move) {
         int list[18],n=0;
         for (int i=BD_NORMAL;i<=BD_FAIRY;i++) {
             if (i==BD_BIRD || (i>BD_STEEL && i<BD_FIRE)) continue;
-            if (!typed(b,s,i) && bd_matchup(previous->type,i)<10) list[n++]=i;
+            int f=bd_matchup(previous->type,i);
+            if (!typed(b,s,i) && (b->inverse?inverted(f):f)<10) list[n++]=i;
         }
         if (!n) return false;
         int type=list[pick(b,n)];
@@ -858,7 +873,7 @@ static bool self_blocked(Battle *b,int s,const BdMove *m) {
     }
     if (a->status&BS_SLEEP) {
         a->status=max_i(0,a->status-1-(ability(b,s)==BD_EARLY_BIRD));
-        if (!(a->status&BS_SLEEP) || (loud(b) && ability(b,s)!=BD_SOUNDPROOF)) {
+        if (!(a->status&BS_SLEEP)) {
             clear_status(b,s);
             emit(b,BE_CURED,s,CURE_SLEEP,0);
         } else if (id!=BD_SNORE && id!=BD_SLEEP_TALK) return emit(b,BE_BLOCKED,s,BLOCK_SLEEP,0);
@@ -1100,7 +1115,9 @@ static void execute_move(Battle *b) {
         b->echoed_voice=min_i(5,b->echoed_voice+1);
         b->used_echo=true;
     }
-    if (m->effect==BD_EFFECT_RAMPAGE || m->effect==BD_EFFECT_ROLLOUT || id==BD_UPROAR) {
+    // StartRampageOrUproar skips the forced sequence during Sleep Talk.
+    if (!(b->mon[s].status&BS_SLEEP) &&
+        (m->effect==BD_EFFECT_RAMPAGE || m->effect==BD_EFFECT_ROLLOUT || id==BD_UPROAR)) {
         e->charge_slot=b->choice[s].slot; e->locked_move=id; e->charge_target=d;
         if (id==BD_UPROAR && !e->uproar) e->uproar=3;
         if (m->effect==BD_EFFECT_RAMPAGE && !e->rampage) e->rampage=2+pick(b,2);

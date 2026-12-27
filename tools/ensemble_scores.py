@@ -1,30 +1,33 @@
 """Orchestrate the existing IslandWalker cues without shifting their loop markers."""
 from collections import defaultdict
 from pathlib import Path
-from library import library
-import sys
+from library import library, use_sdk_packages
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / ".sdk" / "synth"))
+use_sdk_packages('synth')
 
 import mido
 from cart_audio import merge
-from ensemble_battles import ARRANGEMENTS as BATTLE_SCORES
-from ensemble_fanfare import ARRANGEMENTS as FANFARES
-from ensemble_kanto import ARRANGEMENTS as KANTO
-from ensemble_champions import ARRANGEMENTS as CHAMPIONS
-from ensemble_rocket import ARRANGEMENTS as ROCKET
-from ensemble_rivals import ARRANGEMENTS as RIVALS
-from ensemble_finals import ARRANGEMENTS as FINALS
-from ensemble_legend import ARRANGEMENTS as LEGEND
-from ensemble_story import ARRANGEMENTS as STORY_SCORES
-from ensemble_stars import ARRANGEMENTS as WEATHER
-from ensemble_visits import ARRANGEMENTS as VISITS
-from ensemble_coast import ARRANGEMENTS as COAST
-from ensemble_practice import ARRANGEMENTS as PRACTICE
-from ensemble_challenges import ARRANGEMENTS as CHALLENGES
-from ensemble_rides import RIDES, ride_source
-from score_names import ONE_SHOTS, TRACKS
+from audio.ensemble_battles import ARRANGEMENTS as BATTLE_SCORES
+from audio.ensemble_fanfare import ARRANGEMENTS as FANFARES
+from audio.ensemble_kanto import ARRANGEMENTS as KANTO
+from audio.ensemble_champions import ARRANGEMENTS as CHAMPIONS
+from audio.ensemble_rocket import ARRANGEMENTS as ROCKET
+from audio.ensemble_rivals import ARRANGEMENTS as RIVALS
+from audio.ensemble_finals import ARRANGEMENTS as FINALS
+from audio.ensemble_legend import ARRANGEMENTS as LEGEND
+from audio.ensemble_story import ARRANGEMENTS as STORY_SCORES
+from audio.ensemble_stars import ARRANGEMENTS as WEATHER
+from audio.ensemble_visits import ARRANGEMENTS as VISITS
+from audio.ensemble_coast import ARRANGEMENTS as COAST
+from audio.ensemble_practice import ARRANGEMENTS as PRACTICE
+from audio.ensemble_challenges import ARRANGEMENTS as CHALLENGES
+from audio.ensemble_rides import RIDES, ride_source
+from audio.ensemble_pinkan import ARRANGEMENTS as PINKAN
+from audio import ensemble_hooh
+from audio import ensemble_yambera
+from audio import ensemble_east
+from audio.score_names import ONE_SHOTS, TRACKS
 
 # Zero-based program, part, pan, volume. The N64 plays two groups of
 # eight channels during a segue. Chords share their instrument's channel.
@@ -70,21 +73,29 @@ GYM = {
 }
 
 
+def source_score(name, source):
+    """Read the editor MIDI or decode a score supplied directly with the game."""
+    if name == ensemble_hooh.TITLE:
+        return ensemble_hooh.source()
+    if name in RIDES:
+        return ride_source(name, source)
+    if name in ensemble_yambera.ARRANGEMENTS or name in ensemble_east.ARRANGEMENTS:
+        return ensemble_yambera.source(name), []
+    return mido.MidiFile(source / (name + ".mid")), []
+
+
 class Chart:
     """Positions are in original quarter notes, including fractional pickups."""
     def __init__(self, name, parts, source):
         self.name = name
         self.parts = parts
         self.assembly = source/'Source'
-        if name in RIDES:
-            mid, self.original = ride_source(name, source)
-        else:
-            mid = mido.MidiFile(source / (name + ".mid"))
-            self.original = []
+        mid, self.original = source_score(name, source)
         self.ppq = mid.ticks_per_beat
         self.conductor = mid.tracks[0].copy()
         self.output = defaultdict(dict)
         self.wheels = defaultdict(dict)
+        self.pans = defaultdict(dict)
         marks = {}
         for track in mid.tracks:
             t = 0
@@ -134,8 +145,13 @@ class Chart:
         assert 0<=tick<=self.end
         self.wheels[ch][tick]=min(8191,round(semitones*8192/24))
 
+    def pan(self, ch, position, value):
+        tick = round(position*self.ppq)
+        assert ch in self.parts and 0 <= value <= 127 and 0 <= tick < self.end
+        self.pans[ch][tick] = value
+
     def save(self, out):
-        from ensemble_bends import solo_vibrato
+        from audio.ensemble_bends import solo_vibrato
         solo_vibrato(self)
         events = defaultdict(list)
         for (channel, key), row in self.output.items():
@@ -153,7 +169,14 @@ class Chart:
             track.append(mido.Message("program_change", channel=ch, program=program))
             for cc, value in [(7, volume), (10, pan), (91, 22)]:
                 track.append(mido.Message("control_change", channel=ch, control=cc, value=value))
-            stream = [(t,2 if on else 0,k,v) for t,on,k,v in events[ch]]
+            stream = [(t,3 if on else 0,k,v) for t,on,k,v in events[ch]]
+            # Move the pulse after the previous release and before the
+            # next attack. The initial CC10 comes from the part header.
+            for t, value in sorted(self.pans[ch].items()):
+                if value != pan:
+                    assert t > 0
+                    stream.append((t,2,10,value))
+                    pan = value
             if self.wheels[ch]:
                 # Registered parameter 0 is pitch wheel sensitivity.
                 for cc, value in ((101,0),(100,0),(6,24),(38,0)):
@@ -166,7 +189,9 @@ class Chart:
                 assert prev==0
             previous = 0
             for t, kind, key, v in sorted(stream):
-                if kind==1:
+                if kind==2:
+                    track.append(mido.Message("control_change",time=t-previous,channel=ch,control=key,value=v))
+                elif kind==1:
                     track.append(mido.Message("pitchwheel",time=t-previous,channel=ch,pitch=key))
                 else:
                     track.append(mido.Message("note_on" if kind else "note_off",time=t-previous,
@@ -608,7 +633,9 @@ ARRANGEMENTS = {"Valencia-Island": (VALENCIA, valencia), "Route-49": (DAY, day),
                 "Route-49-Night": (NIGHT, night), "Orange-Gym": (GYM, gym),
                 **BATTLE_SCORES, **STORY_SCORES, **KANTO, **CHAMPIONS, **ROCKET,
                 **RIVALS, **FINALS, **LEGEND, **FANFARES, **WEATHER, **VISITS, **COAST, **PRACTICE,
-                **CHALLENGES, **RIDES}
+                **CHALLENGES, **RIDES, **PINKAN,
+                ensemble_hooh.TITLE: (ensemble_hooh.PARTS, ensemble_hooh.arrange),
+                **ensemble_yambera.ARRANGEMENTS, **ensemble_east.ARRANGEMENTS}
 
 
 def prepare(out, source=library('music')):

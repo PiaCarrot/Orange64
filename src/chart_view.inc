@@ -1,6 +1,7 @@
 // Each district has a small precomposed sea chart. The projection accompanies
 // the pixels so that a player position and a landing on different sheets
 // are never compared as if they shared an origin.
+#include "menu_pages.h"
 enum { CHART_X=16, CHART_Y=41, CHART_W=160, CHART_H=144, CHART_ROWS=6 };
 typedef struct {
     uint32_t id;
@@ -16,11 +17,14 @@ static SeaSheet *chart;
 static void chart_page(surface_t *screen,int district) {
     assert((unsigned)district<DISTRICTS);
     if(!chart || chart->id!=0x49574331 || chart->district!=district) {
-        pi_addr_t base=dfs_rom_addr("chart.bin");
-        assert(base && dfs_rom_size("chart.bin")==(int)(sizeof(SeaSheet)*DISTRICTS));
+        static MenuPages bank;
         chart=CachedAddr(display_get_zbuf()->buffer);
-        data_cache_hit_invalidate(chart,sizeof(SeaSheet));
-        dma_read(chart,base+district*sizeof(SeaSheet),sizeof(SeaSheet));
+        if(!menu_page(&bank,"chart.bin",DISTRICTS,sizeof(*chart),district,chart,chart+1)) {
+            chart=NULL;
+            assertf(false,"Bad Sea Map sheet %d",district);
+            return;
+        }
+        data_cache_hit_writeback(chart,sizeof(*chart));
         assert(chart->id==0x49574331 && chart->district==district && chart->step &&
                chart->w==CHART_W && chart->h==CHART_H);
     }
@@ -139,7 +143,7 @@ static void chart_header(const Game *g) {
     chart_label(17,17,"SEA MAP",PAPER,2);
     fill(102,16,1,15,RGB(0x456076));
     chart_player(112,23);
-    ink_text(121,17,names[g->area],TAB,true,PAPER);
+    ink_text(121,17,names[g->area],TAB,text_width(names[g->area],true)<=96,PAPER);
     fill(218,16,1,15,RGB(0x456076));
     int t=island_seconds(&g->clock),phase=island_phase(t);
     time_icon(230,23,phase);
@@ -147,6 +151,20 @@ static void chart_header(const Game *g) {
     snprintf(line,sizeof(line),"%.3s %02d:%02d",weekday_names[g->clock.weekday],t/3600,t/60%60);
     chart_label(242,15,line,PAPER,1);
     chart_label(242,25,phase_names[phase],SUN,1);
+}
+
+static bool chart_locked(const Game *g,int area) {
+    return g->shore_lock && !field_visited(&g->visited,area);
+}
+
+static void chart_lock(int x,int y,uint16_t paper,uint16_t ink) {
+    // The shackle and keyhole must survive at 320 by 240, including
+    // on the yellow cursor row where the gray label alone loses contrast.
+    fill(x-1,y-4,3,1,ink);
+    fill(x-2,y-3,1,2,ink);
+    fill(x+2,y-3,1,2,ink);
+    fill(x-3,y-1,7,5,ink);
+    fill(x,y,1,2,paper);
 }
 
 static void chart_list(const Game *g,int district) {
@@ -169,7 +187,11 @@ static void chart_list(const Game *g,int district) {
             choice_cursor(180,y+8);
         }
         if(i==g->area)chart_disc(193,y+8,2,CORAL);
-        print_text(199,y+2,names[i],paper,true);
+        bool locked=chart_locked(g,i);
+        uint16_t pen=locked?(selected?RGB(0x514134):RGB(0x607184)):INK;
+        if(locked)chart_lock(193,y+8,paper,pen);
+        bool wide=text_width(names[i],true)<=98;
+        ink_text(199,y+2,names[i],paper,wide,pen);
     }
     round_rect(301,top,3,107,RGB(0xd9dfdf));
     fill(301,top+first*107/AREAS,3,CHART_ROWS*107/AREAS,LAGOON);
@@ -179,12 +201,13 @@ static void chart_list(const Game *g,int district) {
         fill(298-i,176-i,1,i*2+1,LAGOON);
     }
     snprintf(n,sizeof(n),"DISTRICT %d/%d",district+1,DISTRICTS);
-    chart_label(208,173,n,LAGOON,1);
+    chart_label(244-3*(int)strlen(n),173,n,LAGOON,1);
 }
 
 static void draw_map(const Game *g,surface_t *surface,bool travelling) {
     int district=shores[g->selection].district;
     chart_page(surface,district);
+    if(!chart)return;
     fb=CachedAddr(surface->buffer);
     chart_header(g);
     chart_compass(CHART_X+14,CHART_Y+14);
@@ -201,14 +224,17 @@ static void draw_map(const Game *g,surface_t *surface,bool travelling) {
     chart_label(64,192,"GOAL",INK,1);
     char line[32];
     snprintf(line,sizeof(line),"FINDS %02d/%02d",g->found,finds);
-    chart_label(96,192,line,LAGOON,1);
-    chart_label(172,192,"C-L TIME",INK,1);
-    chart_label(227,192,g->mute_music?"C-R MUSIC OFF":"C-R MUSIC ON",LAGOON,1);
+    chart_label(92,192,line,LAGOON,1);
+    chart_label(174,192,"C-L TIME",INK,1);
+    const char *music=g->mute_music?"C-R MUSIC OFF":g->mount.kind!=RIDE_BOARD?
+        "C-R MUSIC ON":g->area_on_board?"C-R AREA BGM":"C-R SKATE BGM";
+    chart_label(227,192,music,LAGOON,1);
     round_rect(12,204,296,23,TAB);
     if(travelling) {
         chart_label(127,212,"ARRIVING...",SUN,1);
     } else {
-        chart_key(25,"A","GO",RGB(0x2e69c1));
+        bool locked=chart_locked(g,g->selection);
+        chart_key(25,"A","GO",locked?RGB(0x617085):RGB(0x2e69c1));
         chart_key(65,"B","BACK",RGB(0x108966));
         chart_key(116,"L","SAVE",RGB(0x5c6881));
         chart_key(167,"Z","PC",RGB(0x685bac));

@@ -11,12 +11,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from cast import Model, channels, clamp, color, light
-from coach_distance import wardrobe_mesh
-from coach_body import net_and_case
+from characters.cast import Model, channels, clamp, color, light
+from characters.coach_distance import wardrobe_mesh
+from characters.coach_body import net_and_case
 from convert_explorer import face_uv, rgba5551
-from mesh_io import mesh_batches
-from monster_codec import lz4
+from formats.mesh_io import mesh_batches
+from formats.monster_codec import lz4
 from rival_models import Fit, LIGHT, OUT, order_faces, q555
 from trainers import gather, grey, reduce_piece
 from rig import weighted, weights

@@ -16,10 +16,12 @@ sys.path.insert(0, str(ROOT/'tools'))
 from library import library
 
 from cart_audio import ordered_events
-from ensemble_scores import ARRANGEMENTS, TRACKS, mido
-from ensemble_index import catalogue
-from ensemble_rides import PARTS, RIDES, ride_source
-from score_names import GBC_TRACKS
+from ensemble_scores import ARRANGEMENTS, TRACKS, mido, source_score
+from audio.ensemble_rides import PARTS, RIDES
+from audio.ensemble_yambera import ARRANGEMENTS as YAMBERA
+from audio.ensemble_east import ARRANGEMENTS as EAST
+from audio import ensemble_hooh
+from audio.score_names import GBC_TRACKS, BANK_TRACKS, PINKAN_TRACKS, INTRO_CUES
 
 
 def stream(midi):
@@ -30,6 +32,26 @@ def stream(midi):
         if (not event.is_meta or event.type in ('set_tempo', 'end_of_track')
                 or event.type == 'marker' and event.text in ('loopStart', 'loopEnd')):
             yield now, event.copy(time=0)
+
+
+def hooh_notes(notes, midi):
+    """Every attack must be present in the uploaded multi-port performance."""
+    source = {(a, *ensemble_hooh.output_key(name, k), v)
+              for a, d, name, k, v in notes if name != 'Glockenspiel'}
+    heard = {(a, m.channel, m.note, m.velocity) for a, m in stream(midi)
+             if m.type == 'note_on' and m.velocity}
+    assert heard <= source
+    pitched = {(a,k) for a,ch,k,v in heard if ch != 9}
+    strings = {(a,k) for a,ch,k,v in heard if ch == 1}
+    for a, d, name, k, v in notes:
+        if name.startswith('Shamisen'):
+            assert (a,k) in strings
+        if name in ('Koto', 'Oboe 1', 'Clarinet'):
+            assert (a,k) in pitched
+    raw = mido.MidiFile(ensemble_hooh.SOURCE)
+    assert abs(raw.length - midi.length) < 1e-6
+    assert [m.tempo for m in midi if m.type == 'set_tempo'] == [
+        m.tempo for m in raw if m.type == 'set_tempo']
 
 
 def falling_stars(original, arranged):
@@ -101,6 +123,26 @@ def original_attacks(title, original, current):
     assert len(moved) == expected.get(title, 0), (title, 'changed source pitches')
     for tick, key in moved:
         assert (tick, key-12) in enhanced or (tick, key+12) in enhanced, (title, tick, key)
+
+
+def yambera_notes(title, original, merged):
+    """Compare all four channels, including every rest and release tick."""
+    def events(song):
+        return [(tick, m.type, m.channel, m.note, m.velocity) for tick, m in stream(song)
+                if m.type in ('note_on', 'note_off')]
+
+    native = events(original)
+    assert native == events(merged), title
+    night = title == 'Yambera-Night'
+    counts = Counter(ch for _, kind, ch, _, _ in native if kind == 'note_on')
+    assert counts == {0: 204, 2: 104 if night else 280, 3: 140, 9: 60 if night else 100}
+    assert [(t, m.tempo) for t, m in stream(merged) if m.type == 'set_tempo'] == [
+        (0, 640409 if night else 596459)]
+    assert [(t, m.text) for t, m in stream(merged) if m.type == 'marker'] == [
+        (8*480, 'loopStart'), (104*480, 'loopEnd')]
+    wheels = {m.channel for _, m in stream(merged) if m.type == 'pitchwheel' and m.pitch}
+    assert wheels == ({0} if night else set())
+    return sum(counts.values())
 
 
 def ride_attacks(title, notes, arranged):
@@ -178,7 +220,7 @@ def sf64(path):
     data = path.read_bytes()
     magic, version, options, patches, zones, samples, meta, size, start = unpack_from('>4sBB3H3I', data)
     assert (magic, version, options, start) == (b'SF64', 4, 0, 24)
-    assert patches == 23 and patches < samples <= zones
+    assert patches == 27 and patches < samples <= zones
     assert meta + size == len(data) <= 1024*1024
     assert data[meta:meta+4] == b'DCA5'
     packed, ptr = leb128(data, meta+5)
@@ -203,10 +245,12 @@ def sf64(path):
 
 
 def verify(source, out, filesystem=None):
+    from ensemble_index import catalogue
     rests=0
     rows, vectors = catalogue(out)
-    assert len(rows) == len(TRACKS) == 69 and set(ARRANGEMENTS) == set(TRACKS)
-    assert TRACKS == GBC_TRACKS + ('Soaring', 'Dive')
+    assert len(rows) == len(TRACKS) == 91 and set(ARRANGEMENTS) == set(TRACKS)
+    assert TRACKS == BANK_TRACKS + ('Soaring', 'Dive') + PINKAN_TRACKS + ('Ho-Oh',) + tuple(YAMBERA) + tuple(EAST)
+    assert GBC_TRACKS == BANK_TRACKS + PINKAN_TRACKS
     assert TRACKS[41] == 'Falling-Stars'
     assert (out/'score_details.json').read_text() == json.dumps(rows, indent=2)+'\n'
     assert (out/'score_expectations.inc').read_text() == vectors
@@ -215,14 +259,11 @@ def verify(source, out, filesystem=None):
     size = sf64(audio)
     if filesystem:
         assert audio.read_bytes() == (filesystem/audio.name).read_bytes()
-    ride_size = midi_size = before = after = 0
+    east_size = yambera_size = hooh_size = pinkan_size = ride_size = midi_size = before = after = 0
     for row in rows:
         title = row['name']
         file = title+'.mid'
-        if title in RIDES:
-            original, notes = ride_source(title, source)
-        else:
-            original = mido.MidiFile(source/file)
+        original, notes = source_score(title, source)
         current = mido.MidiFile(out/file)
         merged = mido.MidiFile(cart/file)
         assert original.type == current.type == 1 and merged.type == 0
@@ -230,7 +271,47 @@ def verify(source, out, filesystem=None):
         assert original.tracks[0] == current.tracks[0], title
         assert list(stream(current)) == list(stream(merged)), title
         assert abs(original.length-merged.length) < 1e-6
-        if title in RIDES:
+        if title in EAST:
+            # Compare every gate in the uploaded GBC source. Two noise
+            # voices use the compact kit's metallic and shaker keys.
+            def performance(midi, native):
+                for tick, ev in stream(midi):
+                    if ev.type not in ('note_on', 'note_off'):
+                        continue
+                    key = ev.note
+                    if native and ev.channel == 9 and title == 'Fukuhara-Cave':
+                        key = {46: 78, 81: 82}.get(key, key)
+                    yield tick, ev.type, ev.channel, key, ev.velocity
+            expected = list(performance(original, True))
+            heard = list(performance(merged, False))
+            attacks = len(expected) // 2
+            if title in INTRO_CUES:
+                doubles = {1: 2, 4: 0, 5: 2}
+                base = [(tick, kind, 2 if ch == 6 and title == 'Orange-Opening' else ch, k, v)
+                        for tick, kind, ch, k, v in heard if ch not in doubles]
+                by_part = lambda event: (event[0], event[2])
+                assert sorted(expected, key=by_part) == sorted(base, key=by_part), title
+                source_gates = {(t, kind, ch, k) for t, kind, ch, k, v in expected}
+                for t, kind, ch, k, v in heard:
+                    if ch in doubles:
+                        assert (t, kind, doubles[ch], k) in source_gates, (title, t, ch, k)
+                assert len(heard) > len(expected)
+            else:
+                assert expected == heard, title
+            # The flute and Rocket guitar take turns on one melody.
+            simultaneous = len(EAST[title][0]) - int(title == 'Orange-Opening')
+            assert len(heard) == 2*row['notes'] and row['held'] == simultaneous
+            east_size += (cart/file).stat().st_size
+        elif title in YAMBERA:
+            attacks = yambera_notes(title, original, merged)
+            assert attacks == row['notes'] and row['held'] == 4
+            yambera_size += (cart/file).stat().st_size
+        elif title == ensemble_hooh.TITLE:
+            hooh_notes(notes, merged)
+            attacks = len(notes)
+            hooh_size = (cart/file).stat().st_size
+            assert 0 < row['notes'] <= attacks and hooh_size < 48*1024
+        elif title in RIDES:
             ride_attacks(title, notes, merged)
             attacks = len(notes)
             ride_size += (cart/file).stat().st_size
@@ -240,6 +321,8 @@ def verify(source, out, filesystem=None):
                 falling_stars(mido.MidiFile(source/'Source'/file), merged)
             if title in GBC_TRACKS[42:]:
                 rests+=regional_rests(source/'Source'/file, merged)
+            if title in PINKAN_TRACKS:
+                pinkan_size += (cart/file).stat().st_size
             attacks = sum(1 for tr in original.tracks for m in tr if m.type == 'note_on' and m.velocity)
             assert row['notes'] > attacks, title
         assert row['ensemble'], title
@@ -249,8 +332,13 @@ def verify(source, out, filesystem=None):
         if filesystem:
             assert (cart/file).read_bytes() == (filesystem/file).read_bytes(), title
         midi_size += (cart/file).stat().st_size
-    assert rests == 81
-    assert midi_size - ride_size + size <= 1650000
+    assert rests == 116
+    # The Mikan woodwinds and strings have six VADPCM samples. Reserve
+    # 56 KiB for them, keeping the original bank and scores on budget.
+    assert midi_size - ride_size - pinkan_size - hooh_size - yambera_size - east_size + size <= 1650000 + 56*1024
+    assert 0 < east_size <= 72*1024
+    assert yambera_size <= 16*1024
+    assert pinkan_size <= 96*1024
     assert ride_size <= 26*1024
     print(f'{len(rows)} event streams and conductors matched. '
           f'{len(ARRANGEMENTS)} arrangements, {before:,} → {after:,} attacks.')

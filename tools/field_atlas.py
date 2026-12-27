@@ -5,12 +5,42 @@ including transparent RGB, must survive the build's inverse lookup.
 """
 from pathlib import Path
 from struct import Struct, pack, unpack
+from world import navel_fir
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUPS = (("island", 16), ("border", 5), ("ivy", 4), ("hangar", 4), ("hero", 9), ("bamboo", 2))
 PAGE = 64 * 32
 ENTRY = Struct(">HHHBB")
-COUNT = sum(n for _, n in GROUPS)
+COUNT = sum(n for _, n in GROUPS) + 6
+
+
+def fruit_crown(raw, groups):
+    """Pinkan variant. Preserve the color key and the edge of each crown."""
+    ink = list(unpack(">2048H", raw))
+
+    def paint(u, v, rgb):
+        if 0 <= u < 64 and 0 <= v < 32 and ink[v*64+u] & 1:
+            ink[v*64+u] = ((rgb >> 8) & 0xf800) | ((rgb >> 5) & 0x7c0) | ((rgb >> 2) & 62) | 1
+
+    colors = {'g': 0x94df37, 'l': 0xd3f267, 's': 0x375d38,
+              'h': 0xffecd9, 'p': 0xff99cc, 'r': 0xff428f,
+              'b': 0xc01866, 'a': 0xff69ad}
+    # Half a crown is just 46 texels wide. A single glint and a dark
+    # underside survive filtering much better than an outline this small.
+    shapes = (
+        ("..lg.", ".ps..", "hrb..", "arb..", ".s..."),
+        ("...gll", ".gs...", ".ppr..", "hparb.", "parrb.", ".rbb..", "..ss.."),
+        ("...gll..", ".ls..gl.", ".phr.ps.", "paabrhrb", "arrsarrb",
+         ".bb..bb.", "...ss..."),
+        (".glg....", "..s..lg.", ".pra.s..", ".arb.hpr", "..ps.arr",
+         ".harb.bs", ".prrb...", "..bb...."),
+    )
+    for x, y, shape in groups:
+        for j, row in enumerate(shapes[shape]):
+            for i, mark in enumerate(row):
+                if mark in colors:
+                    paint(x+i, y+j, colors[mark])
+    return pack(">2048H", *ink)
 
 
 def encode_page(raw):
@@ -50,6 +80,20 @@ def pack_atlas(art=ROOT / "art"):
         raw = (art / (name + ".rgba16")).read_bytes()
         assert len(raw) == count * PAGE * 2, name
         pages.extend(raw[i:i + PAGE * 2] for i in range(0, len(raw), PAGE * 2))
+    # Reuse the existing bark, broadleaf and silhouette UVs. Keeping berry
+    # clusters on the far page avoids a flash of green at the LOD change.
+    pages.append(fruit_crown(pages[18], [
+        (6, 7, 2), (19, 2, 0), (34, 6, 1), (16, 13, 1), (25, 16, 3),
+        (3, 20, 0), (35, 21, 2), (10, 23, 2), (22, 25, 0)]))
+    pages.append(fruit_crown(pages[19], [
+        (8, 7, 0), (18, 9, 0), (40, 8, 0), (48, 2, 0),
+        (45, 12, 0), (52, 9, 1), (54, 4, 0)]))
+    pages.append(fruit_crown(pages[28], [
+        (8, 6, 1), (19, 10, 2), (41, 23, 0), (51, 17, 3)]))
+    pages.append(fruit_crown(pages[18], [
+        (22, 5, 0), (34, 12, 2), (5, 18, 1), (19, 22, 0)]))
+    pages.extend((navel_fir.fir(),navel_fir.frost()))
+    assert len(pages)==COUNT
     out = bytearray((COUNT * ENTRY.size + 15) & ~15)
     for page, raw in enumerate(pages):
         bits, lut, pixels = encode_page(raw)

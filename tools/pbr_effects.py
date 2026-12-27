@@ -373,7 +373,7 @@ def orientation(meta, code):
 
 
 def read_move(source, n, name, sink):
-    from pbr_effects_textures import particles
+    from formats.pbr_effects_textures import particles
     disk = source.read(f'wzx_waza_{n:03}.fsys')
     data = list(members(disk))
     script, = [Script(b) for code, kind, b in data if kind == 18]
@@ -390,7 +390,7 @@ def read_move(source, n, name, sink):
 
 
 def read_support(source, sink):
-    from pbr_effects_textures import particles
+    from formats.pbr_effects_textures import particles
     for name in ('wzx_extend.fsys','fight_common.fsys'):
         for i, (code, kind, body) in enumerate(members(source.read(name))):
             if kind == 10:
@@ -435,7 +435,7 @@ def save(path, body, check):
 
 
 def create(source, decomp, out, check):
-    from pbr_effects_textures import Library, pack_bank, verify_bank
+    from formats.pbr_effects_textures import Library, pack_bank, verify_bank
     tables, confirmed = names(decomp)
     sink = Library()
     moves = []

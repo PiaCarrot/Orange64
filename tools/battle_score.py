@@ -6,7 +6,7 @@ The selection rule is PlayBattleMusic in engine/battle/start_battle.asm.
 """
 from collections import defaultdict
 
-from island_music import BASE, OUT, NOTES, PPQ, REFRESH, TICKS, Score, number
+from island_music import OUT, NOTES, PPQ, REFRESH, TICKS, Score, number
 from arrange import PARTS, SOURCE_PARTS, MidiFile, MidiTrack, MetaMessage, Message, header
 
 SOURCE = OUT / "Source"
@@ -202,7 +202,7 @@ def save(title, score, start, period, notes, arrange, meter=(4, 4)):
         path = (SOURCE if original else OUT) / (title.replace(" ", "-") + ".mid")
         mid.save(path)
         assert MidiFile(path).tracks == mid.tracks
-        print(path.relative_to(BASE), len(mid.tracks) - 1, "parts,",
+        print(path, len(mid.tracks) - 1, "parts,",
               sum(map(len, notes.values())), "notes,", score.us_per_quarter, "us/qn,",
               start / TICKS, "+", period / TICKS, "beats,", round(mid.length, 3), "seconds")
 

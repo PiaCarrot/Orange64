@@ -1,6 +1,21 @@
 #pragma once
 #include "world.h"
 
+// The two trails share a four-unit opening. Each map also draws a short
+// continuation of its neighbour, so the lens can see through the join.
+enum {
+    CANE_NORTH_X=162, CANE_NORTH_Z=8,
+    CANE_SOUTH_X=114, CANE_SOUTH_Z=136,
+    CANE_SHIFT_X=CANE_SOUTH_X-CANE_NORTH_X,
+    CANE_SHIFT_Z=CANE_SOUTH_Z-CANE_NORTH_Z,
+};
+static inline bool thicket_bend(int x,int z) {
+    return field_district==DIST_THICKET && (unsigned)(x-100)<28 && (unsigned)(z-128)<16;
+}
+static inline bool bamboo_link(unsigned area) {
+    return area==MIKAN || area==THICKET;
+}
+
 // The northern bamboo walk uses special floor blocks. Mikan Thicket
 // itself is a separate map and should retain free camera movement.
 static inline bool bamboo_walk(int x,int z) {

@@ -8,6 +8,25 @@ static uint16_t wet_inks[256] __attribute__((aligned(16)));
 static Color weather_tint;
 static int weather_lift;
 
+// Use one palette pass even when a storm or starfall overlays the moon.
+// Preserve any lightning lift from weather_light().
+static WX_COMPACT void moon_light(bool cave) {
+    if(!sky_weather)weather_lift=0;
+    weather_tint=cave?0xffae73:0xff9db8;
+    if(cave)return;
+    full_daylight=false;
+    light.horizon=color_mix(light.horizon,0xb13950,176);
+    light.fog=color_mix(light.fog,0x8f3156,153);
+    light.sky=color_mix(light.sky,0x581936,181);
+    light.zenith=color_mix(light.zenith,0x290f32,183);
+    light.cloud=color_mix(light.cloud,0xaf4968,174);
+    light.moon=0xff7958;
+    light.ambient=color_mix(light.ambient,0x4c0e27,165);
+    light.actor=color_mix(light.actor,0xffb6ad,117);
+    light.water=color_mix(light.water,0x963480,168);
+    light.reflection=color_mix(light.reflection,0x491747,186);
+}
+
 static WX_COMPACT uint16_t *weather_ground(void) {
     uint16_t *src=light_palette();
     if(weather_tint==0xffffff && !weather_lift)return src;

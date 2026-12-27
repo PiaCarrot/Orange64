@@ -1,28 +1,35 @@
-// engine/events/rock_climb.asm. The Route 51 block is missing its
-// COLL_ROCK_CLIMB marker in the Valencia tileset. Keep this face specific
-// to the Hiker's wall, and leave the surrounding cliffs impassable.
-enum { CLIMB_X=157, CLIMB_Z=51 };
+static const ClimbFace *climb_face(const Game *g) {
+    const ClimbFace *face=climb_at(g);
+    return face && g->area==face->area?face:NULL;
+}
 
 static bool facing_climb(const Game *g) {
-    if(g->area!=ROUTE51 || field_district!=DIST_TANGELO || g->gathering || g->hop)return false;
+    const ClimbFace *f=climb_face(g);
+    if(!f || g->gathering || g->hop)return false;
     int x=FIELD_UNIT((int)g->x/SPAN),z=FIELD_UNIT((int)g->z/SPAN);
     float dx=sinf(g->dir),dz=cosf(g->dir);
     if(fabsf(dz)>=fabsf(dx))z+=dz>0?SPAN:-SPAN;
     else x+=dx>0?SPAN:-SPAN;
-    if(x!=CLIMB_X || z!=CLIMB_Z || tile(x,z)!='#')return false;
+    int reach=f->area==FUKUHARA?SPAN:0;
+    if(x!=f->x || z<f->z-reach || z>f->z+reach || tile(x,z)!='#')return false;
     // A resident on the facing tile gets the interaction before terrain.
     int i=g->nearby;
     return i<0 || i>=spot_count || (spots[i].x/SPAN!=x/SPAN || spots[i].z/SPAN!=z/SPAN);
 }
 
+static int climb_exit(const ClimbFace *f,float z) {
+    int reach=f->area==FUKUHARA?2*SPAN:SPAN;
+    return f->z+(z<f->z?reach:-reach);
+}
 static const PartyMon *climb_user(const Adventure *a,const Game *g) {
-    if(g->sailing || FIELD_UNIT((int)g->x/SPAN)!=CLIMB_X)return NULL;
-    int landing=CLIMB_Z+(g->z<CLIMB_Z?SPAN:-SPAN);
-    char t=tile(CLIMB_X,landing);
+    const ClimbFace *f=climb_face(g);
+    if(!f || g->sailing || FIELD_UNIT((int)g->x/SPAN)!=f->x)return NULL;
+    int landing=climb_exit(f,g->z);
+    char t=tile(f->x,landing);
     if(solid(t) || t=='~')return NULL;
     // CheckPartyMoveIndex requires HM09 even if the move is known. It
     // permits a compatible non-egg with the disc, with no badge test.
-    return party_peek(&a->party,bag_field_user(&a->bag,&a->party,BD_ROCK_CLIMB));
+    return party_peek(&a->party,field_slot(a,BD_ROCK_CLIMB));
 }
 
 static void climb_prompt(Adventure *a,Game *g) {
@@ -48,7 +55,10 @@ static void climb_answer(Adventure *a,Game *g,int action,bool yes) {
         return;
     }
     s->jump_from_x=g->x;s->jump_from_z=g->z;
-    s->jump_x=CLIMB_X;s->jump_z=CLIMB_Z+(g->z<CLIMB_Z?SPAN:-SPAN);
+    const ClimbFace *f=climb_face(g);
+    s->jump_x=f->x;s->jump_z=climb_exit(f,g->z);
+    g->assist=(FieldAssist){.user=field_partner(p),.kind=ASSIST_CLIMB,.area=g->area,
+        .start=g->time,.contact=g->time+ASSIST_ASCENT,.z0=g->z,.yaw=g->yaw};
     g->climb=1;
     g->sfx=SFX_STRENGTH;
     g->nearby=-1;
@@ -61,8 +71,9 @@ static void climb_step(const Story *s,Game *g,float dt) {
     // wall on descent, reverse the gait, then turn back on the landing.
     bool down=s->jump_z>s->jump_from_z;
     g->time+=dt;
-    g->climb=fmaxf(0,g->climb-dt/1.42f);
-    float t=1-g->climb;
+    g->climb=fmaxf(0,g->climb-dt/ASSIST_ASCENT);
+    // The leading partner gains purchase before Orange follows.
+    float t=fminf(1,fmaxf(0,(1-g->climb-.16f)/.79f));
     float u=t*t*(3-2*t);
     g->x=s->jump_from_x+(s->jump_x-s->jump_from_x)*u;
     g->z=s->jump_from_z+(s->jump_z-s->jump_from_z)*u;

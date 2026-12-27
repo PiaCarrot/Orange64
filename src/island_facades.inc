@@ -354,58 +354,60 @@ static void palm_lodge(float e,float peak) {
 // terminates at the outer stony lip rather than floating across the hole.
 static void cave_mouth(float peak) {
     side=ALL;
-    float x=site->entry;
-    const float width[]={-1.192f,-1.31f,-1.016f,-.514f,.346f,1.074f,1.342f,1.314f};
-    const float high[]={-.204f,1.536f,2.322f,2.749f,2.861f,2.341f,1.594f,-.204f};
-    const float left[]={.031f,.072f,.411f,2.071f,4.226f,6.388f,6.827f,6.988f};
-    const float lip[]={-.208f,2.247f,3.269f,3.874f,3.76f,3.586f,2.081f,-.214f};
-    const float rear[]={-.214f,1.38f,3.046f,3.694f,3.812f,2.897f,1.745f,-.212f};
-    V mouth[8],inner[8],brow[8],edge[8],ridge[8],back[8];
+    int first=total;
+    const float center=site->entry+.21f;
+    // A cut into the hillside. The sill and the foot of each jamb extend
+    // under the terrain. All the courses share vertices at the reveal.
+    const V throat[]={
+        {-1.36f,-.225f,-.18f},{-1.27f,1.26f,-.33f},{-1.03f,2.05f,-.22f},
+        {-.62f,2.45f,-.15f},{.32f,2.72f,-.27f},{.95f,2.29f,-.11f},
+        {1.28f,1.56f,-.24f},{1.39f,-.225f,-.3f}
+    };
+    const V outer[]={
+        {-3.94f,-.225f,.54f},{-3.34f,1.57f,.18f},{-2.48f,2.93f,-.15f},
+        {-1.68f,3.33f,-.72f},{.68f,3.94f,-1.1f},{2.83f,3.11f,-.65f},
+        {3.09f,1.97f,.04f},{4.06f,-.225f,.41f}
+    };
+    V inner[8],mouth[8],brow[8],edge[8],ridge[8],back[8];
     for(int i=0;i<8;i++) {
-        mouth[i]=P(x+width[i],high[i],-.184f-.21f*(i%3));
-        inner[i]=P(x+.79f*width[i],high[i]*.82f,-1.643f);
-        edge[i]=P(left[i],lip[i],-.68f+.049f*i-.392f*(i&1));
-        float t=.36f+.111f*(i%3);
-        brow[i]=P((x+width[i])*(1-t)+left[i]*t,high[i]*(1-t)+lip[i]*t,
-                  .176f+.149f*(i%3)+.081f*(i&1));
-        ridge[i]=P(left[i]*.844f+.587f,(i==0||i==7)?-.219f:lip[i]+peak-4,-2.573f+.084f*i);
-        back[i]=P(left[i]*.981f+.064f,rear[i],-3.99f+.24f*(i&1));
+        V t=throat[i],e=outer[i];
+        bool foot=i==0 || i==7;
+        mouth[i]=P(center+t.x,t.y,t.z);
+        inner[i]=P(center+.79f*t.x,t.y*.82f,-1.643f);
+        brow[i]=P(center+.7f*t.x+.3f*e.x,t.y*.63f+e.y*.37f,
+                  foot?.95f:.395f+.118f*(i%3));
+        edge[i]=P(center+e.x,e.y,e.z);
+        ridge[i]=P(center+e.x*1.076f,foot?-.225f:e.y*(peak/3.98f),-2.76f-.21f*(i%3));
+        back[i]=P(center+e.x*.95f,foot?-.225f:e.y*.86f,-4.98f+.17f*(i%3));
     }
-    const V dim=P(x,1,-1.737f);
-    const UV canopy=UVS(0,0,46,31);
+    const V dim=P(center,1,-1.737f);
     for(int i=0;i<7;i++) {
         V a=mouth[i],b=mouth[i+1],c=edge[i+1],d=edge[i];
         V v=brow[i],w=brow[i+1];
+        V r=ridge[i],s=ridge[i+1],l=back[i],t=back[i+1];
         UV rock=UVS((i&1)*4,0,28,32);
-        quad(CAVE_ROCK,rock,c,d,v,w,i&1?0x8d886b:0x7e705b,i&1?0xab965e:0xc1ad79);
-        quad(CAVE_ROCK,rock,w,v,a,b,i&1?0xae966e:0x8e7765,0x514153);
-        quad(CAVE_ROCK,rock,a,b,inner[i+1],inner[i],0x56434e,0x121222);
-        color(inner[i],inner[i+1],dim,dim,0x1d1822,0x06091b);
-        V r=ridge[i],s=ridge[i+1];
-        quad(HEDGE,canopy,r,s,c,d,0xb2dd53,0x458a3b);
-        V l=back[i],t=back[i+1];
-        quad(HEDGE,canopy,l,t,s,r,0x428231,0x8fb93d);
-        V kl=P(l.x,l.y*.549f,l.z-.247f),kt=P(t.x,t.y*.549f,t.z-.247f);
-        quad(HEDGE,canopy,l,t,kt,kl,i&1?0x7ba93a:0x70a13c,0x335e28);
-        quad(CAVE_ROCK,rock,kl,kt,P(t.x,-.223f,t.z),P(l.x,-.223f,l.z),
-             i&1?0x927953:0x6e6154,0x463e36);
+        Ink light=i<3?0xefe4e3:0xe5d7d9;
+        Ink shade=i<4?0xe5dfe4:0xd8d3db;
+        quad(CAVE_ROCK,rock,t,l,r,s,shade,light);
+        quad(CAVE_ROCK,rock,s,r,d,c,light,i&1?shade:0xe1d6dd);
+        quad(CAVE_ROCK,rock,c,d,v,w,i&1?shade:0xe1d6dd,i<4?0xe8ded4:0xddccd2);
+        quad(CAVE_ROCK,rock,w,v,a,b,i<4?0xe8ded4:0xddccd2,0x776880);
+        quad(CAVE_ROCK,rock,a,b,inner[i+1],inner[i],0x776880,0x221d39);
+        color(inner[i],inner[i+1],dim,dim,0x181526,0x06091b);
+        quad(CAVE_ROCK,rock,l,t,P(t.x,-.225f,t.z),P(l.x,-.225f,l.z),shade,0x684e46);
     }
-    // Seal the back of the passage below the vanishing point. The level
-    // field may be visible through the arch if the floor extends below it.
     color(inner[7],inner[0],dim,dim,0x171226,0x06091b);
-    color(P(x-1.26f,.034f,.078f),P(x+1.334f,.034f,.078f),
-          P(x+.98f,.054f,-1.647f),P(x-.98f,.054f,-1.647f),0xb49961,0x161127);
-    // Trailing leaves along the rocky ledge over the entrance.
-    for(int i=1;i<=6;i++) {
-        V v=brow[i],b=edge[i];
-        float d=.442f+.108f*(i%3),h=.423f+.205f*(i&1);
-        V f=P(v.x-d*.845f,v.y+.075f,v.z+.084f),g=P(v.x+d,v.y+.075f,v.z+.084f);
-        V a=P(b.x-.394f,b.y+.07f,b.z),c=P(b.x+.392f,b.y+.07f,b.z);
-        quad(HEDGE,canopy,a,c,g,f,0xabdf5e,0x4c902e);
-        V tip=P(v.x+.09f,v.y-h,v.z+.108f);
-        quad(HEDGE,canopy,f,g,tip,tip,0x6fb638,0x295724);
-        tip.x-=d*.811f;tip.y+=.164f;
-        color(f,P(v.x+.013f,v.y+.075f,v.z+.1f),tip,tip,0x8ab736,0x256128);
+    color(P(center-1.47f,.034f,.078f),P(center+1.52f,.034f,.078f),
+          P(center+1.2f,.054f,-1.667f),P(center-1.16f,.054f,-1.667f),0xb49961,0x161127);
+    // Use the same plane and scale as rock_face in shore_surface.py.
+    // A shared projection keeps each bed continuous across the arch.
+    for(int i=first;i<total;i++)if(parts[i].mat==CAVE_ROCK) {
+        for(int j=0;j<4;j++) {
+            Corner *v=&parts[i].vertex[j];
+            V a=v->point;
+            v->u=6.5f+5.4f*a.x-2.4f*a.z;
+            v->v=25-7.35f*(.72f*a.y+.076f*a.z-.039f*a.x);
+        }
     }
 }
 

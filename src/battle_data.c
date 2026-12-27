@@ -41,6 +41,15 @@ uint16_t bd_dex_species(unsigned index) {
     return index && index <= COUNT(dex_order) ? dex_order[index-1] : 0;
 }
 
+uint16_t bd_dex_alphabetical(unsigned index) {
+    return index && index <= COUNT(dex_alpha) ? dex_alpha[index-1] : 0;
+}
+
+uint16_t bd_next_form(uint16_t species) {
+    if (species > BD_NUM_POKEMON || !dex_next[species]) return 0;
+    return BD_FORM_POKEMON - 1 + dex_next[species];
+}
+
 const char *bd_ability_name(uint16_t id) {
     return id < COUNT(ability_names) ? ability_names[id] : ability_names[0];
 }
@@ -60,14 +69,26 @@ int bd_matchup(uint8_t attack, uint8_t defense) {
     return 10;
 }
 
-bool bd_resistance_first(uint8_t attack, uint8_t first, uint8_t second, bool freeze_dry) {
-    if (first==second || attack>=COUNT(match_offset)-1) return false;
+void bd_matchup_steps(uint8_t attack,uint8_t first,uint8_t second,bool freeze_dry,uint8_t steps[2]) {
+    steps[0]=steps[1]=10;
+    if (attack>=COUNT(match_offset)-1) return;
+    unsigned n=0;
     for (unsigned i=match_offset[attack]; i<match_offset[attack+1]; i++) {
         if (matchup[i].defense!=first && matchup[i].defense!=second) continue;
-        if (freeze_dry && matchup[i].defense==BD_WATER) return false;
-        return matchup[i].value==5;
+        steps[n++]=freeze_dry && matchup[i].defense==BD_WATER?20:matchup[i].value;
+        if (n==2 || first==second) break;
     }
-    return false;
+    // Preserve the regular mode's Freeze-Dry override under Normalize.
+    // Normal has no Water row. Inverse Mode requests only Ice vs Water.
+    if (freeze_dry && attack==BD_NORMAL && n<2 && (first==BD_WATER || second==BD_WATER))
+        steps[n]=20;
+}
+
+bool bd_resistance_first(uint8_t attack, uint8_t first, uint8_t second, bool freeze_dry) {
+    if (first==second) return false;
+    uint8_t steps[2];
+    bd_matchup_steps(attack,first,second,freeze_dry,steps);
+    return steps[0]==5;
 }
 
 uint32_t bd_xp(uint16_t species, int level) {
@@ -216,16 +237,30 @@ uint16_t bd_mega(uint16_t species, uint16_t item) {
     return BD_NO_SPECIES;
 }
 
-// Keep the six Altering Cave swarms out of the field area's ID space.
-enum { CAVE_FIRST=0x100, CAVE_COUNT=BD_CRUNCHYBLOCK-BD_GRASSY_BLOCK+1 };
-_Static_assert(CAVE_COUNT == 6 && COUNT(grass_periods) == AREAS+CAVE_COUNT, "Block order");
+// Virtual tables do not consume a visit bit or a Fly destination.
+enum {
+    CAVE_FIRST=0x100, CAVE_COUNT=BD_CRUNCHYBLOCK-BD_GRASSY_BLOCK+1,
+    DIVE_FIRST=CAVE_FIRST+2*CAVE_COUNT, DIVE_END=DIVE_FIRST+COUNT(dive_maps)
+};
+_Static_assert(CAVE_COUNT == 6 && COUNT(grass_periods) == AREAS+DIVE_END-CAVE_FIRST, "Encounter table order");
 int bd_cave_table(uint16_t block) {
     if (block < BD_GRASSY_BLOCK || block > BD_CRUNCHYBLOCK) return ALTERING_CAVE;
     return CAVE_FIRST + block-BD_GRASSY_BLOCK;
 }
 
+int bd_pinkan_table(uint16_t block) {
+    if (block < BD_GRASSY_BLOCK || block > BD_CRUNCHYBLOCK) return PINKAN;
+    return CAVE_FIRST+CAVE_COUNT+block-BD_GRASSY_BLOCK;
+}
+int bd_dive_table(int area) {
+    for (unsigned i=0;i<COUNT(dive_maps);i++)
+        if (dive_maps[i]==area) return DIVE_FIRST+i;
+    return -1;
+}
+int bd_reef_table(void) {return bd_dive_table(ROUTE55);}
+
 static const WildPeriod *wild_period(int area, int period, bool water) {
-    if (!water && area >= CAVE_FIRST && area < CAVE_FIRST+CAVE_COUNT) area = AREAS+area-CAVE_FIRST;
+    if (!water && area >= CAVE_FIRST && area < DIVE_END) area = AREAS+area-CAVE_FIRST;
     else if ((unsigned)area >= AREAS) return NULL;
     if (period == IW_EVE) period = IW_NITE; // GetTimeOfDayNotEve
     if (period != IW_MORN && period != IW_DAY && period != IW_NITE) return NULL;
@@ -241,6 +276,13 @@ unsigned bd_rate(int area, int period) {
 unsigned bd_water_rate(int area, int period) {
     const WildPeriod *p = wild_period(area, period, true);
     return p ? p->percent : 0;
+}
+
+const BdEncounter *bd_wild_slots(int area,int period,bool water,unsigned *count) {
+    const WildPeriod *p=wild_period(area,period,water);
+    unsigned n=water?COUNT(water_weights[0]):COUNT(grass_weights[0]);
+    if(count)*count=p?n:0;
+    return p?(water?water_slots:grass_slots)+p->group*n:NULL;
 }
 
 static bool eligible(const BdEncounter *slot, int type) {

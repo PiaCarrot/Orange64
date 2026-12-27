@@ -1,5 +1,5 @@
 """Export editable, self-contained glTF 2.0 skins from the actual N64 data."""
-from mesh_io import mesh_batches
+from formats.mesh_io import mesh_batches
 from pathlib import Path
 from library import library
 import struct

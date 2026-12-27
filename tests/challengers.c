@@ -12,19 +12,66 @@ static Battle *const battle=&a.duel.battle;
 static unsigned duels,steps,presented;
 static int xdir[]={0,0,-1,1},ydir[]={1,-1,0,0};
 
+// Exercise every future slot even when the shipping roster ends at 68.
+// In particular, no active script code may read a reserved ordinary bit.
+static void extended_flags(void) {
+    _Static_assert(CH_LEGACY_ORDINARY==68 && CH_ORDINARY_CAPACITY==516,"Trainer save layout");
+    _Static_assert(sizeof(challenger_id(0,0))>=2 && sizeof(challenger_watching(NULL,0,NULL))>=2 &&
+                   sizeof(challenger_sight(0,0,0,0,0,0,NULL))>=2,"Wide field trainer lookup");
+    _Static_assert((int)NORTH_AGENT>CH_DANNY,"North story codes must be disjoint");
+    a.challenger=a.duel.challenger=a.story.offer=CH_ORDINARY_CAPACITY;
+    assert(a.challenger==516 && a.duel.challenger==516 && a.story.offer==516);
+    a.challenger=a.duel.challenger=a.story.offer=0;
+    Islands all={0};
+    assert(!challenger_extra_mark(NULL,69) && !challenger_extra_won(NULL,69));
+    const unsigned invalid[]={0,1,36,37,68,517,UINT16_MAX,~0u};
+    for(unsigned i=0;i<sizeof(invalid)/sizeof(*invalid);i++) {
+        assert(!challenger_extra_mark(&all,invalid[i]));
+        assert(!challenger_extra_won(&all,invalid[i]));
+    }
+    for(unsigned slot=69;slot<=516;slot++) {
+        Islands one={.wins=1,.wins_east=UINT32_C(1)<<31};
+        assert(!challenger_extra_won(&all,slot));
+        assert(challenger_extra_mark(&one,slot) && challenger_extra_mark(&one,slot));
+        assert(one.wins==1 && one.wins_east==(UINT32_C(1)<<31));
+        unsigned bit=slot-69;
+        for(unsigned i=0;i<sizeof(one.wins_extra);i++)
+            assert(one.wins_extra[i]==(i==bit/8?1u<<(bit%8):0));
+        for(unsigned i=69;i<=516;i++)assert(challenger_extra_won(&one,i)==(i==slot));
+        assert(challenger_extra_mark(&all,slot));
+    }
+    for(unsigned i=0;i<sizeof(all.wins_extra);i++)assert(all.wins_extra[i]==UINT8_MAX);
+    assert(!all.wins && !all.wins_east);
+    for(unsigned i=69;i<=516;i++)assert(challenger_defeated(&all,i)==(i<=CH_ORDINARY));
+    for(unsigned i=CH_GRUNT;i<=CH_DANNY;i++)assert(!challenger_defeated(&all,i));
+    assert(!challenger_defeated(&all,NORTH_AGENT) && !challenger_defeated(&all,NORTH_ZORUA));
+    assert(!challenger_defeated(&all,0) && !challenger_defeated(NULL,1));
+}
+
 static void trainers(void) {
-    uint32_t bits=0;
+    Islands bits={0},all={.wins=UINT64_MAX,.wins_east=UINT32_MAX};
+    memset(all.wins_extra,0xff,sizeof(all.wins_extra));
     for(unsigned code=1;code<=CH_ORDINARY;code++) {
         int area=challenger_area(code);
         const EncounterTrainer *r=challenger_row(code);
         assert(r && challenger_id(area,r->object)==code);
         assert(challenger_object(code)==r->object);
-        assert(!challenger_defeated(bits,code));
-        bits|=1u<<(code-1);
-        assert(challenger_defeated(bits,code));
+        Islands isolate=all;
+        assert(!challenger_defeated(&bits,code));
+        if(code<=CH_OLD_ORDINARY) {
+            bits.wins|=UINT64_C(1)<<(code-1);
+            isolate.wins^=UINT64_C(1)<<(code-1);
+        } else if(code<=CH_LEGACY_ORDINARY) {
+            bits.wins_east|=1u<<(code-CH_OLD_ORDINARY-1);
+            isolate.wins_east^=1u<<(code-CH_OLD_ORDINARY-1);
+        } else {
+            unsigned bit=code-CH_LEGACY_ORDINARY-1;
+            assert(challenger_extra_mark(&bits,code));
+            isolate.wins_extra[bit/8]^=1u<<(bit%8);
+        }
+        assert(challenger_defeated(&bits,code));
         assert(!challenger_can_lose(code));
         assert(!challenger_visible(code,-1,false) && !challenger_visible(code,4,true));
-        uint32_t isolate=~(1u<<(code-1));
         for(int female=0;female<=1;female++)for(int k=0;k<4;k++) {
             bool visible=(r->periods&(1<<k)) && (area!=ENCOUNTER_MIKAN_GYM ||
                          (r->object<8)==female);
@@ -34,26 +81,30 @@ static void trainers(void) {
                 unsigned facing=challenger_facing(code,time);
                 assert(facing<4 && (r->spin || facing==r->facing));
                 int x=r->x,y=r->y;
-                assert(!challenger_sight(area,x,y,k,female,time,isolate));
-                assert(!challenger_sight(area,x+1,y+1,k,female,time,isolate));
+                assert(!challenger_sight(area,x,y,k,female,time,&isolate));
+                assert(!challenger_sight(area,x+1,y+1,k,female,time,&isolate));
                 for(int dir=0;dir<4;dir++)for(int n=1;n<=r->sight+1;n++) {
                     int u=x+n*xdir[dir],v=y+n*ydir[dir];
                     bool seen=visible && n<=r->sight && u>=0 && v>=0;
                     bool walk=seen && dir==(int)facing;
-                    assert(challenger_sight(area,u,v,k,female,time,isolate)==(walk?code:0));
-                    assert(!challenger_sight(area,u,v,k,female,time,~0u));
+                    assert(challenger_sight(area,u,v,k,female,time,&isolate)==(walk?code:0));
+                    assert(!challenger_sight(area,u,v,k,female,time,&all));
                 }
             }
         }
     }
-    assert(bits==0x1ffffffu);
+    assert(bits.wins==(UINT64_C(1)<<CH_OLD_ORDINARY)-1);
+    assert(bits.wins_east==UINT32_MAX);
     assert(!challenger_id(-1,1) && !challenger_id(ENCOUNTER_MIKAN_GYM,0));
-    assert(!challenger_row(0) && !challenger_row(255) && !challenger_defeated(~0u,~0u));
+    assert(!challenger_row(0) && !challenger_row(CH_ORDINARY+1) && !challenger_defeated(&all,~0u));
     assert(!challenger_sight(VALENCIA,20,11,IW_NITE,true,0,0));
     // Clockwise Chad's actual map-object default is RIGHT.
     int chad=challenger_id(ROUTE52,7);
     assert(challenger_facing(chad,0)==3 && challenger_facing(chad,.54f)==0);
     assert(challenger_facing(chad,1.07f)==2 && challenger_facing(chad,1.61f)==1);
+    int barry=challenger_id(ROUTE56_WEST,1);
+    assert(challenger_facing(barry,0)==2 && challenger_facing(barry,.54f)==0);
+    assert(challenger_facing(barry,1.07f)==3 && challenger_facing(barry,1.61f)==1);
     int random=challenger_id(ROUTE52,5);
     int last=-1,since=0;
     for(int f=0;f<6000;f++) {
@@ -68,6 +119,10 @@ static void trainers(void) {
     assert(challenger_id(JUNGLE,6)==CH_CROSS && challenger_id(ENCOUNTER_MIKAN_GYM,4)==CH_CISSY);
     assert(challenger_can_lose(CH_TRACEY) && challenger_can_lose(CH_CROSS));
     assert(!challenger_can_lose(CH_GRUNT) && !challenger_can_lose(CH_CISSY));
+    assert(challenger_id(FUKUHARA_1F,1)==CH_FUKUHARA_TRACEY);
+    assert(challenger_id(NAVEL_2F,1)==CH_NAVEL_CROSS && challenger_id(NAVEL_GYM,1)==CH_DANNY);
+    assert(!challenger_can_lose(CH_FUKUHARA_TRACEY) && !challenger_can_lose(CH_NAVEL_CROSS));
+    assert(challenger_id(OVALE,3)==50 && challenger_id(NAVEL_GYM,6)==68);
 }
 
 // Physical sight is measured from the rendered trainer. The runner can
@@ -90,7 +145,7 @@ static void field_sight(void) {
     g.hidden=UINT64_C(1)<<i;
     assert(!challenger_watching(&g,true,0));
     g.hidden=0;
-    assert(!challenger_watching(&g,true,1u<<(code-1)));
+    assert(!challenger_watching(&g,true,&(Islands){.wins=UINT64_C(1)<<(code-1)}));
     uint8_t *between=&tiles[(int)z][(int)x+2],saved=*between;
     const char blockers[]="HK#cb";
     for(unsigned n=0;n<sizeof(blockers)-1;n++) {
@@ -114,13 +169,12 @@ static void field_sight(void) {
     assert(!g.trainer_time && challenger_facing(challenger_id(ROUTE52,7),g.trainer_time)==3);
 }
 
-static void reset(unsigned code,bool challenge,bool mega) {
+static void reset(unsigned code,bool challenge,bool charm) {
     start_game(&g);
     adventure_init(&a,&g,code+10);
     // The battle pose must never select opponents or change their IVs.
     g.challenge=!challenge;
     if(challenge)a.islands.flags|=IS_CHALLENGE_MODE;
-    a.mega=mega;
     int area=challenger_area(code);
     bool indoor=area==ENCOUNTER_MIKAN_GYM;
     g.area=indoor?MIKAN:area;
@@ -130,7 +184,7 @@ static void reset(unsigned code,bool challenge,bool mega) {
     a.mode=indoor?PLAY_ROOM:PLAY_FIELD;
     a.female=code<23 || code>25;
     a.exp_share=true;
-    assert(bag_add(&a.bag,BAG_MEGA_CHARM,1));
+    if(charm)assert(bag_add(&a.bag,BAG_MEGA_CHARM,1));
     assert(bag_add(&a.bag,BAG_EXP_SHARE,1));
 }
 static void add(bool strong,bool alive) {
@@ -150,10 +204,24 @@ static void add(bool strong,bool alive) {
     assert(party_add(&a.party,&mon));
 }
 
+static bool last_mon(unsigned code) {
+    return code==CH_CISSY || code==CH_PRIMA || code==CH_FUKUHARA_TRACEY || code==CH_DANNY;
+}
 static void last_message(void) {
     Duel *d=&a.duel;
     Story *s=&a.story;
     unsigned serial=d->serial,rng=battle->rng;
+    if(a.challenger!=CH_CISSY) {
+        const char *name=a.challenger==CH_PRIMA?"Prima":a.challenger==CH_FUKUHARA_TRACEY?"Tracey":"Danny";
+        assert(d->last_mon==s && !strcmp(s->speaker,name) && *s->page[0]);
+        for(int i=0;i<10;i++)duel_update(d,(MenuInput){0},1.f/30.f);
+        assert(d->ordering && d->serial==serial && battle->rng==rng);
+        // story_page debounces the confirm button for .235s on each page.
+        for(int i=0;i<96 && d->ordering;i++)duel_update(d,(MenuInput){.ok=true},1.f/30.f);
+        assert(!d->last_mon && !d->ordering && d->incoming && d->visible[1]);
+        if(a.challenger==CH_DANNY)assert(d->song==MUSIC_DRAKE_BATTLE && battle->mon[1].species==BD_NIDOQUEEN);
+        return;
+    }
     assert(a.challenger==CH_CISSY && d->last_mon==s && !strcmp(s->speaker,"Cissy"));
     assert(!strcmp(s->page[0],"You're making waves..."));
     assert(!strcmp(s->page[1],"It's getting hot in here!"));
@@ -187,15 +255,16 @@ static void simulate(bool victory,bool show) {
                 last_message();
                 spoke=true;
             }
-            if(a.duel.song==MUSIC_DRAKE_BATTLE)assert(spoke);
+            if(a.challenger==CH_CISSY && a.duel.song==MUSIC_DRAKE_BATTLE)assert(spoke);
             if(battle->phase==BATTLE_CHOICE) {
                 assert(!battle_can_choose(battle,BATTLE_RUN,0));
                 assert(!battle_can_choose(battle,BATTLE_BALL,0));
             }
-            duel_update(&a.duel,(MenuInput){.ok=true},1.f/30.f);
+            bool stay=battle->phase==BATTLE_SHIFT_OFFER;
+            duel_update(&a.duel,(MenuInput){.ok=!stay,.back=stay},1.f/30.f);
             presented++;
         }
-        assert(spoke==(a.challenger==CH_CISSY && victory));
+        assert(spoke==(last_mon(a.challenger) && victory));
         assert(battle->phase==BATTLE_DONE && battle->result==(victory?BATTLE_WON:BATTLE_LOST));
         if(victory)assert(a.duel.song==duel_trainer_music(a.duel.trainer,true));
         duels++;
@@ -209,32 +278,35 @@ static void simulate(bool victory,bool show) {
             assert(!battle_can_choose(battle,BATTLE_RUN,0));
             assert(!battle_can_choose(battle,BATTLE_BALL,0));
             assert(battle_choose(battle,BATTLE_MOVE,0));
-        } else if(battle->phase==BATTLE_LEARN_REQUIRED)
+        } else if(battle->phase==BATTLE_SHIFT_OFFER)
+            assert(battle_choose(battle,BATTLE_SWITCH,-1));
+        else if(battle->phase==BATTLE_LEARN_REQUIRED)
             assert(battle_choose(battle,BATTLE_LEARN,-1));
         else assert(!"unexpected player action");
     }
     assert(battle->result==(victory?BATTLE_WON:BATTLE_LOST));
     duels++;
 }
-static void challenge(unsigned code,bool cm,bool mega,bool victory) {
-    reset(code,cm,mega);
+static void challenge(unsigned code,bool cm,bool charm,bool victory) {
+    reset(code,cm,charm);
     add(false,false);add(victory,true);
-    unsigned id=code>25?encounter_story(code-CH_GRUNT,cm):challenger_row(code)->index;
+    unsigned id=code>CH_ORDINARY?encounter_story(code-CH_GRUNT,cm):challenger_row(code)->index;
     const Trainer *tr=trainer_at(id);
     assert(tr);
-    bool indoor=challenger_area(code)==ENCOUNTER_MIKAN_GYM;
+    bool indoor=challenger_area(code)==ENCOUNTER_MIKAN_GYM || challenger_area(code)==NAVEL_GYM;
     assert(challenger_begin(&a,&g,code));
-    assert(!!a.duel.last_mon==(code==CH_CISSY));
+    assert(!!a.duel.last_mon==last_mon(code));
     assert(a.mode==PLAY_BATTLE && a.challenger==code && a.duel.trainer==tr);
     assert(!a.duel.practice && battle->trainer && battle->active==1);
     assert(battle->party==&a.party && battle->bag==&a.bag && battle->enemy==&a.practice.opponent);
     assert(battle->trainer_id==a.trainer && battle->trainer_id_known && battle->exp_share);
     assert(battle->location==encounter_landmark(challenger_area(code)));
-    assert(battle->mega_key[0]==mega && battle->mega_key[1]==(tr->mega && mega));
+    assert(battle->mega_key[0]==charm && battle->mega_key[1]==tr->mega);
     assert(battle->weather==(indoor?BW_CLEAR:BW_RAIN));
     assert(battle->terrain==(indoor?BT_NONE:BT_ELECTRIC));
-    assert(battle_environment(battle)==(indoor?BENV_HOT_WATER:BENV_ELECTRIC));
-    assert((battle->environment==BENV_HOT_WATER)==indoor);
+    assert(battle_environment(battle)==(challenger_area(code)==NAVEL_GYM?BENV_PLAIN:
+                                        indoor?BENV_HOT_WATER:BENV_ELECTRIC));
+    assert((battle->environment==BENV_HOT_WATER)==(challenger_area(code)==ENCOUNTER_MIKAN_GYM));
     assert(battle->enemy->count==tr->count && g.cue==(int)duel_trainer_music(tr,false));
     assert(a.growth.old_count==2 && a.growth.level[1]==(victory?100:1));
     assert(a.party.slot[0].bytes[PM_HAPPINESS]==70);
@@ -245,16 +317,16 @@ static void challenge(unsigned code,bool cm,bool mega,bool victory) {
         party_read(&battle->enemy->slot[i],&foe);
         for(int j=0;j<6;j++)assert(foe.iv[j]==31);
     }
-    uint32_t *wins=&a.islands.wins;
+    uint64_t *wins=&a.islands.wins;
     uint32_t base=a.rewards.money;
     a.rewards.saving=REWARD_SAVE_HALF;
     assert(!challenger_finish(&a,&g,code,wins,1).wallet && a.challenger==code);
-    simulate(victory,(!cm && !mega) || code==CH_CISSY);
+    simulate(victory,(!cm && !charm) || last_mon(code));
     if(victory) {
         // The Lv100 lead cannot gain level friendship here. The Gym bonus
         // belongs to InitEnemyTrainer's single pass over living party slots.
         assert(a.party.slot[0].bytes[PM_HAPPINESS]==70);
-        assert(a.party.slot[1].bytes[PM_HAPPINESS]==(code==CH_CISSY?73:70));
+        assert(a.party.slot[1].bytes[PM_HAPPINESS]==(code==CH_CISSY || code==CH_BROCK || code==CH_DANNY?73:70));
     }
     assert(!challenger_finish(&a,&g,0,wins,1).wallet && a.challenger==code);
     RewardPayout pay=challenger_finish(&a,&g,code,wins,1);
@@ -263,11 +335,15 @@ static void challenge(unsigned code,bool cm,bool mega,bool victory) {
         unsigned expected=trainer_base_reward(id)*4;
         assert(pay.trainer==expected && pay.mom==expected/2);
         assert(a.rewards.money==base+pay.wallet && a.rewards.mom==pay.mom);
-        assert(*wins==(code==CH_CISSY?0x3fu<<19:code<=25?1u<<(code-1):0));
+        assert(*wins==(code==CH_CISSY?0x3fu<<19:code<=CH_OLD_ORDINARY?UINT64_C(1)<<(code-1):0));
+        assert(a.islands.wins_east==(code==CH_DANNY?0x1fu<<27:code>CH_OLD_ORDINARY &&
+                                     code<=CH_LEGACY_ORDINARY?1u<<(code-CH_OLD_ORDINARY-1):0));
     } else {
-        assert(!pay.trainer && !pay.mom && !pay.wallet && !*wins);
+        assert(!pay.trainer && !pay.mom && !pay.wallet && !*wins && !a.islands.wins_east);
         assert(a.rewards.money==base-(challenger_can_lose(code)?0:16));
     }
+    for(unsigned slot=CH_LEGACY_ORDINARY+1;slot<=CH_ORDINARY_CAPACITY;slot++)
+        assert(challenger_extra_won(&a.islands,slot)==(victory && slot==code && code<=CH_ORDINARY));
     Rewards saved=a.rewards;
     challenger_finish(&a,&g,code,wins,1);
     assert(!memcmp(&saved,&a.rewards,sizeof(saved)));
@@ -316,6 +392,9 @@ static void trainer_surfaces(void) {
         {14,11,14,BENV_PLAIN,BD_TRI_ATTACK},
         {18,17,18,BENV_TALL_GRASS,BD_STUN_SPORE},
         {16,16,28,BENV_WATER,BD_SURF},
+        {60,2,8,BENV_SNOW,BD_ICE_BEAM},
+        {61,2,8,BENV_SNOW,BD_ICE_BEAM},
+        {62,2,10,BENV_SNOW,BD_ICE_BEAM},
     };
     for(unsigned i=0;i<sizeof(rows)/sizeof(*rows);i++) {
         int code=rows[i].code,area=challenger_area(code);
@@ -406,8 +485,8 @@ static bool gym_attempt(int starter,bool cm,uint32_t seed) {
     }
     assert(bag_add(&a.bag,BAG_POTION,4) && bag_add(&a.bag,BAG_BURN_HEAL,2));
     assert(bag_add(&a.bag,BAG_X_SP_DEF,4) && bag_add(&a.bag,BAG_X_ATTACK,2));
+    a.menu.level_limits=true;
     assert(bag_add(&a.bag,BAG_X_SP_ATK,2) && challenger_begin(&a,&g,CH_CISSY));
-    battle->level_cap=bag_level_cap(true,0);
     assert(battle->level_cap==16);
     assert(!battle->doubles && battle->enemy->count==3+cm);
     assert(battle->trainer_items[0]==BAG_SUPER_POTION && battle->trainer_items[1]==BAG_POTION);
@@ -428,6 +507,10 @@ static bool gym_attempt(int starter,bool cm,uint32_t seed) {
             }
             assert(battle_advance(battle));
         } else if(battle->phase==BATTLE_CHOICE)gym_command();
+        else if(battle->phase==BATTLE_SHIFT_OFFER) {
+            assert(battle->shift_style && battle->index[1]==sent);
+            assert(battle_choose(battle,BATTLE_SWITCH,-1));
+        }
         else if(battle->phase==BATTLE_SWITCH_REQUIRED) {
             int slot=0;
             while(slot<6 && !battle_can_choose(battle,BATTLE_SWITCH,slot))slot++;
@@ -453,6 +536,7 @@ static void starter_routes(void) {
 }
 
 int main(void) {
+    extended_flags();
     trainers();
     field_sight();
     trainer_surfaces();
@@ -467,16 +551,17 @@ int main(void) {
     reset(1,false,false);
     assert(!challenger_begin(&a,&g,1));
     add(true,true);
-    assert(!challenger_begin(&a,&g,0) && !challenger_begin(&a,&g,CH_CISSY+1));
+    assert(!challenger_begin(&a,&g,0) && !challenger_begin(&a,&g,CH_DANNY+1));
     a.islands.wins=1;
     assert(!challenger_begin(&a,&g,1));
     a.practice.active=true;
     assert(!challenger_begin(&a,&g,2));
     adventure_free(&a);
-    for(unsigned i=1;i<=CH_CISSY;i++) {
+    for(unsigned i=1;i<=CH_DANNY;i++) {
         for(int mode=0;mode<4;mode++)challenge(i,mode&1,mode&2,true);
         if(i==1 || i>=CH_GRUNT)challenge(i,true,true,false);
     }
-    printf("Verified 25 trainers and 4 story challenges, sight, spin, friendship and payouts (%u duels, %u events, %u UI frames)\n",duels,steps,presented);
+    printf("Verified %d trainers, %d flag slots and %d story challenges, sight, spin, friendship and payouts (%u duels, %u events, %u UI frames)\n",
+           CH_ORDINARY,CH_ORDINARY_CAPACITY,ENCOUNTER_STORIES,duels,steps,presented);
     return 0;
 }

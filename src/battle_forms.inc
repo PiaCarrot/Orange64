@@ -91,7 +91,7 @@ static void note_redirector(Battle *b,int s) {
 static void illusion(Battle *b,int s) {
     BattleEffects *e=b->effect+s;
     e->illusion=0;
-    if (ability(b,s)!=BD_ILLUSION) return;
+    if (guest_lane(b,s) || ability(b,s)!=BD_ILLUSION) return;
     const Party *p=side_party(b,s);
     for (int i=party_count(p)-1;i>=0;i--) if (valid_member(party_peek(p,i))) {
         if (i!=b->index[s]) {
@@ -131,14 +131,18 @@ static bool transform(Battle *b,int s,int d) {
     }
     return note(b,s,"transformed!");
 }
+static bool has_hazards(const BattleTeam *t) {
+    return t->spikes || t->toxic_spikes || t->stealth_rock;
+}
 static void clear_hazards(BattleTeam *t) {
     t->spikes=t->toxic_spikes=0;
     t->stealth_rock=false;
 }
 static bool place_hazard(Battle *b,int t,int id) {
     BattleTeam *side=b->team+t;
-    if (id==BD_SPIKES && side->spikes<3) {
-        side->spikes++;
+    // PlaceEntryHazard has a single SCREENS_SPIKES bit.
+    if (id==BD_SPIKES && !side->spikes) {
+        side->spikes=1;
         return field_note(b,"Spikes were scattered!");
     }
     if (id==BD_TOXIC_SPIKES && side->toxic_spikes<2) {
@@ -154,23 +158,25 @@ static bool place_hazard(Battle *b,int t,int id) {
 static void hazards(Battle *b,int s) {
     BattleTeam *t=b->team+team(s);
     BattleMon *m=b->mon+s;
-    if (has_item(b,s,BAG_HEAVY_DUTY_BOOTS)) return;
-    if (t->stealth_rock) {
+    bool boots=has_item(b,s,BAG_HEAVY_DUTY_BOOTS);
+    if (t->stealth_rock && !boots) {
         int factor=type_factor(b,foe(b,s),s,bd_move(BD_STEALTH_ROCK),BD_ROCK);
         int n=factor==2?m->max_hp/32:m->max_hp*factor/80;
         residual_damage(b,s,n,"was hurt by pointed stones!");
     }
     if (!alive(b,s) || !grounded(b,s)) return;
-    if (t->spikes) {
-        static const int divisor[]={1,8,6,4};
-        residual_damage(b,s,m->max_hp/divisor[t->spikes],"was hurt by Spikes!");
-    }
+    if (t->spikes && !boots) residual_damage(b,s,m->max_hp/8,"was hurt by Spikes!");
     if (!m->hp || !t->toxic_spikes) return;
+    // ApplyToxicSpikes absorbs both layers before checking Heavy-Duty
+    // Boots, and resolves a status-curing item before entrance abilities.
     if (typed(b,s,BD_POISON)) {
         t->toxic_spikes=0;
         note(b,s,"absorbed the poison spikes!");
-    } else if (!typed(b,s,BD_STEEL))
-        inflict(b,s,s,t->toxic_spikes>1?BS_POISON|BS_TOXIC:BS_POISON,false);
+    } else if (!boots && !typed(b,s,BD_STEEL) &&
+               inflict(b,s,s,t->toxic_spikes>1?BS_POISON|BS_TOXIC:BS_POISON,false)) {
+        int h=held(b,s);
+        if (h==BAG_HELD_HEAL_POISON || h==BAG_HELD_HEAL_STATUS) eat(b,s);
+    }
 }
 static bool prevents_intimidate(int ab) {
     return ab==BD_SCRAPPY || ab==BD_WHITE_SMOKE || ab==BD_HYPER_CUTTER || ab==BD_CLEAR_BODY ||
@@ -238,10 +244,16 @@ static void entrance_ability(Battle *b,int s) {
     case BD_UNNERVE: ability_note(b,s,"makes the foe too nervous to eat!"); break;
     case BD_NEUTRALIZING_GAS: ability_note(b,s,"filled the area!"); break;
     case BD_DOWNLOAD: {
+        // DownloadAbilityEntry and DoublesDownloadStat read the stored
+        // stats before the temporary weather, screen and held bonuses.
         int total=0;
-        for (int i=1-t;i<POS;i+=2) if (alive(b,i))
-            total+=stat(b,i,DEF,false)-stat(b,i,SPD,false);
-        boost(b,s,total<0?ATK:SPA,1);
+        for (int i=1-t;i<POS;i+=2) if (alive(b,i)) {
+            const BattleMon *opp=b->mon+i;
+            const BattleEffects *e=b->effect+i;
+            int def=staged_stat(e->power_trick?opp->atk:opp->def,e->stage[DEF]);
+            total+=stored_defense(def,opp,ability(b,i))-staged_stat(opp->spd,e->stage[SPD]);
+        }
+        if (b->doubles || alive(b,s^1)) boost(b,s,total<0?ATK:SPA,1);
         break;
     }
     case BD_IMPOSTER:
@@ -250,14 +262,16 @@ static void entrance_ability(Battle *b,int s) {
         if (!b->effect[s^1].substitute) transform(b,s,s^1);
         break;
     case BD_INTIMIDATE:
-        ability_note(b,s,"cuts the foe's Attack!");
+        ability_note(b,s,"is intimidating its foes!");
         for (int i=1-t;i<POS;i+=2) if (alive(b,i)) {
             int target=ability(b,i);
             bool orb=has_item(b,i,BAG_ADRENALINE_ORB) && b->effect[i].stage[SPE]<6 &&
                 b->effect[i].stage[ATK]!=(target==BD_CONTRARY?6:-6);
-            if (prevents_intimidate(target)) ability_note(b,i,"blocked Intimidate!");
-            else if (!has_item(b,i,BAG_CLEAR_AMULET)) {
-                change(b,s,i,ATK,-1,false);
+            if (target!=BD_CONTRARY && has_item(b,i,BAG_CLEAR_AMULET))
+                item_note(b,i,BAG_CLEAR_AMULET,"blocked Intimidate!");
+            else if (prevents_intimidate(target)) ability_note(b,i,"blocked Intimidate!");
+            else {
+                if (!b->effect[i].substitute) change(b,s,i,ATK,-1,false);
                 if (target==BD_RATTLED) boost(b,i,SPE,1);
             }
             if (orb) consume_boost(b,i,SPE,1);
@@ -266,8 +280,8 @@ static void entrance_ability(Battle *b,int s) {
     case BD_SUPERSWEET_SYRUP:
         if (!(b->team[t].syrup_used&bit(b->index[s]))) {
             b->team[t].syrup_used|=bit(b->index[s]);
-            for (int i=1-t;i<POS;i+=2) if (alive(b,i) && !b->effect[i].substitute)
-                change(b,s,i,EVA,-1,false);
+            int i=foe(b,s);
+            if (alive(b,i) && !b->effect[i].substitute) change(b,s,i,EVA,-1,false);
         }
         break;
     case BD_ILLUSION: illusion(b,s); break;
@@ -292,7 +306,10 @@ static void entrance_ability(Battle *b,int s) {
         const BdMove *best=NULL;
         int peak=0,ties=0;
         bool danger=false;
-        for (int i=1-t;i<POS;i+=2) if (alive(b,i)) for (int j=0;j<FOUR;j++) {
+        // DoublesLoadFoeFor loads the opposite lane for awareness checks.
+        int i=foe(b,s);
+        if (!alive(b,i)) break;
+        for (int j=0;j<FOUR;j++) {
             const BdMove *move=bd_move(b->mon[i].move[j]);
             if (!move || move->category==BD_STATUS) continue;
             if (ab==BD_FOREWARN) {
@@ -303,9 +320,7 @@ static void entrance_ability(Battle *b,int s) {
                 int type=move->id==BD_HIDDEN_POWER?hidden_type(b->mon+i):move->type;
                 // AwarenessTypeMatchup reads the raw chart, without held
                 // items, ability exceptions or move-specific modifiers.
-                const uint8_t *def=b->effect[s].type;
-                int factor=bd_matchup(type,def[0]);
-                if (def[0]!=def[1]) factor=factor*bd_matchup(type,def[1])/10;
+                int factor=chart_matchup(b,b->effect[s].type,type);
                 if (move->effect==BD_EFFECT_OHKO || factor>10) danger=true;
             }
         }
@@ -316,6 +331,9 @@ static void entrance_ability(Battle *b,int s) {
     }
     update_forms(b);
     seed_item(b,s);
+    // Check_Entrance_Ability resolves the herbs before the next entrant.
+    apply_mirror_herbs(b);
+    for (int i=0;i<POS;i++) if (b->mon[i].item==BAG_WHITE_HERB) eat(b,i);
 }
 // Track effective suppression independently for each position. Even a
 // stored doubles partner regains its entry ability after the final source
@@ -452,11 +470,12 @@ static void send_out(Battle *b,int s,int slot) {
     if (s==RIGHT) b->right_entry_hp=b->mon[foe(b,s)].hp;
     if (!team(s)) {
         if (held(b,s)==BAG_HELD_AMULET_COIN) b->amulet_coin=true;
+        if (guest_lane(b,s)) return;
         b->participants|=bit(slot);
         for (int i=1;i<POS;i+=2) if (alive(b,i)) b->reward_mask[i]|=bit(slot);
     } else {
         b->reward_mask[s]=0;
-        for (int i=0;i<POS;i+=2) if (alive(b,i)) b->reward_mask[s]|=bit(b->index[i]);
+        for (int i=0;i<POS;i+=2) if (alive(b,i) && !guest_lane(b,i)) b->reward_mask[s]|=bit(b->index[i]);
     }
     if (m->species==BD_MIMIKYU && b->disguise_broken[team(s)][slot])
         set_form(b,s,BD_MIMIKYU_BUSTED);
@@ -465,8 +484,9 @@ static void send_out(Battle *b,int s,int slot) {
         set_form(b,s,BD_AEGISLASH_SHIELD);
     illusion(b,s);
 }
-static void replace(Battle *b,int s,int slot,bool baton) {
+static void load_replacement(Battle *b,int s,int slot,bool baton) {
     BattleEffects before=b->effect[s];
+    if (s==PLAYER) b->switched=true;
     leave_position(b,s);
     send_out(b,s,slot);
     if (baton) {
@@ -498,5 +518,8 @@ static void replace(Battle *b,int s,int slot,bool baton) {
     b->move=0;
     b->item=0;
     b->entered|=bit(s);
+}
+static void replace(Battle *b,int s,int slot,bool baton) {
+    load_replacement(b,s,slot,baton);
     emit(b,BE_SEND,s,0,0);
 }

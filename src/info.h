@@ -11,9 +11,9 @@ typedef struct {
 } InfoDex;
 
 // Use permanent IslandWalker IDs, including distinct species/form IDs.
-// Each function owns a one-row cache. Its pointer remains valid until
-// the next call to that function for another ID. Invalid IDs or failed
-// reads return NULL. Ability 0 has its original "No special ability." text.
+// Moves retain the two most recent IDs for comparison. The other functions
+// cache one each. Invalid IDs and failed reads return NULL. Ability 0 has
+// its original "No special ability." text.
 const char *info_move(uint16_t move);
 const char *info_ability(uint16_t ability);
 const InfoDex *info_dex(uint16_t species);

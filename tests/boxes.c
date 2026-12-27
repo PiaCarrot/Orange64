@@ -22,6 +22,75 @@ static PartyMon generate(uint16_t id) {
     return m;
 }
 
+static void research(void) {
+    Boxes pc;
+    Party party,before;
+    Bag bag,full;
+    IvyOffer preview;
+    boxes_init(&pc);
+    party_init(&party);
+    bag_init(&bag);
+    PartyMon lead=generate(BD_CHARMANDER),meltan=generate(BD_MELTAN),other=generate(BD_PIDGEY);
+    assert(party_add(&party,&lead));
+    assert(boxes_research(&pc,&party,BOX_PARTY,0,&preview)==BOX_LAST_HEALTHY);
+    assert(party_add(&party,&meltan) && party_add(&party,&other));
+    assert(boxes_research(&pc,&party,BOX_PARTY,1,&preview)==BOX_OK);
+    assert(preview.reward==BAG_EXP_CANDY_XL);
+    assert(party_swap(&party,1,2));
+    before=party;
+    assert(boxes_send(&pc,&party,&bag,&preview)!=BOX_OK);
+    assert(!memcmp(&before,&party,sizeof(party)) && !bag_quantity(&bag,BAG_EXP_CANDY_XL));
+    assert(party_swap(&party,1,2));
+    assert(boxes_send(&pc,&party,&bag,&preview)==BOX_OK);
+    assert(bag_quantity(&bag,BAG_EXP_CANDY_XL)==1 && party.count==2);
+    assert(party_species(party_at(&party,1))==BD_PIDGEY && party.species[2]==255);
+    assert(boxes_send(&pc,&party,&bag,&preview)!=BOX_OK && bag_quantity(&bag,BAG_EXP_CANDY_XL)==1);
+    assert(boxes_store(&pc,&meltan));
+    assert(boxes_research(&pc,&party,0,0,&preview)==BOX_OK);
+    while(bag_add(&bag,BAG_EXP_CANDY_XL,99)) {}
+    while(bag_add(&bag,BAG_EXP_CANDY_XL,1)) {}
+    full=bag;
+    assert(boxes_send(&pc,&party,&bag,&preview)==BOX_REWARD_FULL);
+    assert(!memcmp(&bag,&full,sizeof(bag)) && boxes_species(&pc,0,0)==BD_MELTAN);
+    assert(bag_remove(&bag,BAG_EXP_CANDY_XL,1));
+    assert(boxes_send(&pc,&party,&bag,&preview)==BOX_OK);
+    assert(!memcmp(&bag,&full,sizeof(bag)) && !boxes_count(&pc,0));
+    assert(boxes_send(&pc,&party,&bag,&preview)==BOX_EMPTY);
+    // Every source HM is protected, including a move in the fourth slot.
+    uint16_t hm[]={BD_CUT,BD_FLY,BD_SURF,BD_STRENGTH,BD_WHIRLPOOL,BD_ROCK_SMASH,BD_WATERFALL,BD_DIVE,BD_ROCK_CLIMB};
+    BattleMon b;
+    party_read(&other,&b);
+    for(unsigned i=0;i<sizeof(hm)/sizeof(hm[0]);i++) {
+        b.move[3]=hm[i];
+        party_write(&party.slot[1],&b);
+        assert(boxes_research(&pc,&party,BOX_PARTY,1,&preview)==BOX_HM);
+    }
+    party.slot[1]=other;
+    party_set_item(&party.slot[1],BAG_GARDEVOIRITE);
+    assert(boxes_research(&pc,&party,BOX_PARTY,1,&preview)==BOX_HAS_ITEM);
+    party_set_item(&party.slot[1],BAG_FLOWER_MAIL);
+    assert(boxes_research(&pc,&party,BOX_PARTY,1,&preview)==BOX_MAIL);
+    party_set_item(&party.slot[1],0);
+    party.slot[1].bytes[PM_FORM]|=PARTY_EGG;
+    assert(boxes_research(&pc,&party,BOX_PARTY,1,&preview)==BOX_EGG);
+    assert(boxes_research(&pc,&party,BOX_PARTY,0,&preview)==BOX_LAST_HEALTHY);
+    // Check all species and high item indices with a fresh pocket.
+    for(int id=1;id<=BD_NUM_POKEMON;id++) {
+        PartyMon m=generate(id);
+        party_read(&m,&b);
+        b.move[0]=BD_TACKLE;
+        b.move[1]=b.move[2]=b.move[3]=0;
+        party_write(&m,&b);
+        bag_init(&bag);
+        assert(boxes_store(&pc,&m) && boxes_research(&pc,&party,0,0,&preview)==BOX_OK);
+        int expect=id==BD_MELTAN?BAG_EXP_CANDY_XL:bd_species(id)->drop;
+        assert(preview.reward==expect);
+        assert(boxes_send(&pc,&party,&bag,&preview)==BOX_OK);
+        assert(!boxes_count(&pc,0) && (!expect || bag_quantity(&bag,expect)==1));
+    }
+    boxes_free(&pc);
+}
+
 static void records(void) {
     // Independent savemon fixture: Lv5 partner Pikachu, Drash Berry,
     // move IDs 569, 1, 0, 556. Checksum 0x84a1 occupies bits 35..50.
@@ -189,6 +258,7 @@ static void oom(void) {
 #endif
 
 int main(void) {
+    research();
     records();
     transfers();
     capacity();

@@ -1,39 +1,90 @@
 ISLANDWALKER 64
-Valencia Island through Mikan Island  |  Coral-Eye Badge playtest
+Valencia through Moro Island  |  Two badges and the Yambera preview
 
 Extract IslandWalker64.z64 and open it as an NTSC Nintendo 64 game.
 Use an emulator with low-level RSP and RDP support. Our checks use
 ParaLLEl N64 with the ParaLLEl RSP and single-threaded Angrylion.
+The title games and coastal crossings also ran in ares 148 at SD quality.
 This 64 MiB image targets 30 fps at 320 x 240. Physical console testing
 is still pending. This game uses 128 KiB of cartridge FlashRAM.
-Use 8 MiB (Expansion Pak) for longer views and extra building detail.
-The 4 MiB setting uses a shorter view and simpler scenery in flight.
+An Expansion Pak is required. Set the emulator to 8 MiB of RAM.
+With 4 MiB the cartridge stops at the Expansion Pak instructions.
+
+For Rosalie's Mupen GUI, use the separate IslandWalker64-RMG.z64
+and follow RMG.txt. The control and save instructions below also
+apply to that build.
+
+BEFORE THE TITLE
+  Press B to skip to the title. A or Start continues your save or
+  begins a new game if the cartridge has no save.
 
 AT THE TITLE
-  A or Start        Continue, or begin the story on a new cartridge
+  A or Start        Confirm. Press again to skip Dragonite's flyby.
   D-pad or stick    Select Continue or New Game when a save exists
-  Z                 Field test with a team and supplies
+  L                 Island Games. Left / right to browse. A to play.
+  Z                 Field Test with a team and supplies
   R                 Battle Practice
+  C-up              Yambera Town preview
+
+YAMBERA TOWN
+  Press A to skip the flyover. Hold B to run. Head south under the
+  first arch to meet Ralph and Emily. Each Nidoran reacts to the side
+  you approach from. Use A to talk, search, open a door or use stairs.
+  Visit the two houses after the reunion to see everyone back home.
+
+  South of the church, stand at the trunk of the Dyna Tree and face
+  north. Press A to shake it and advance the message. Five shakes in
+  one visit bring the three Galarian birds to the garden once. They
+  fly or dash away. The tree lights the garden after dark.
+  Listen for the night theme between 8 p.m. and 4 a.m.
+
+  Face a sapling or the edge of the pond and press A to borrow
+  Scyther or partner Lapras. Press A at a bank to land. The yellow
+  TM on the island resets when you leave the preview.
+  North of the church, press A at the handholds to climb with
+  Machoke. Follow the ledge east to the cave, then south to the
+  tip. Face south and press A to search the rock. Press A again
+  after the messages for a panorama of the valley.
+  Press A at the same handholds to come down.
+  Other buildings and caves have exteriors only. Quest progress and
+  items stay in this visit. No birds are added to your story save.
+  Z                 Open or close the overlooks while outside
+  A or R / L        Next / previous view
+  Start             Return to the title from anywhere in Yambera
 
 SAVING
-  Outside           Start, then L
-  Indoors           Z for the PC, then L
+  Start             Choose Save or press L
+  Indoors           Z for the PC, then L also works
   Choose Save with A. Wait for the message and the save sound before
   closing the emulator normally. Keep your emulator's save file with
   this ROM. In ares, close the game normally before replacing the
   ROM and keep the .flash file and its .rtc clock file together.
   After an update, reopen the ROM and choose Continue. An emulator
   state from a previous version can restore old program code.
-  This build reads versions 1 and 2. New island progress and Challenge
-  Mode use version 2. Keep a copy of your file before returning to
-  an older build. Save data lives on a separate chip.
+  This build reads versions 1 through 8. Registration, the Berry
+  Log and exact form sightings can use version 5. The new options
+  can add two bytes in version 6. Buying clothes adds four bytes
+  for the wardrobe in version 7. Version 8 reserves extra world
+  progress for future areas. The current story still fits versions 1-7.
+
+TRANSFER PAK (experimental)
+  Back up both games. Real hardware testing is still needed.
+  Save first. From the main PC page press R, then A to connect.
+  Pick a boxed Pokemon on the left, then your offer on the right.
+  L/R changes boxes. Press Z to copy a whole Game Boy box into an
+  empty Orange 64 box instead. Check the details and select Yes.
+  Keep both cartridges connected until the game confirms. If a trade
+  stops, reconnect the same Game Boy cartridge for recovery before
+  playing either game again. The party is view-only.
+  Back up the save before updating if you might go back to an older
+  build. Saves live on a separate chip.
 
   A new game leaves the old file alone until you confirm Replace.
   The last two successful saves alternate. If the latest copy fails
   its check, the title offers Load backup. Save again after restoring.
   A save made before getting a starter is safe to continue.
   A Z field test can be saved but cannot replace a story save.
-  Rentals and the Battle Practice field trial are temporary.
+  Island Games, rentals and the Battle Practice field trial are temporary.
 
 BATTLE PRACTICE
   On the first row press right once for Blue & Red, then A. Choose
@@ -75,7 +126,10 @@ BATTLE PRACTICE
   Try Seismic Toss, Dig, Surf, Substitute and Sandstorm. On 48 moves
   the attacker crosses the field, strikes and returns to position.
 
-  Press C-down from the Practice menu to open the Music Room.
+  Press C-down from the Practice menu for 91 tracks in the Music Room.
+  Yambera and Yambera-Night are tracks 85 and 86. Tracks 87-89 are
+  Fukuhara Cave, Mt. Navel and Blood Moon. Try tracks 90 and 91
+  to hear both parts of the opening.
   Up / down selects a track. Left / right or L / R turns a page.
   A plays the selection. Z mutes the music. B returns to Practice.
 
@@ -106,8 +160,9 @@ BATTLE PRACTICE
   discards changes to the field team, Bag and storage.
 
 ORANGE'S STORY
-  Choose a timeline. Both currently follow Orange through the same
-  opening. Use the stick or D-pad to set the hour, minutes and weekday.
+  New Game follows Orange through the Mega storyline. Press B at
+  the first wake-up prompt in Ivy's classroom to return to the title.
+  Use the stick or D-pad to set the hour, minutes and weekday.
   A confirms an entry. B goes back. Choose a name or enter your own.
   Use A to read at your own pace. Hold B to speed through text.
   Start skips the flight over Valencia.
@@ -141,32 +196,111 @@ THE ROAD TO MIKAN
   to Cissy. Return to her if your TM pocket was full. After the match,
   talk to Senta and visit Cissy's house for target practice. Aim with
   the stick or D-pad, press A to shoot and Start to finish early.
+  For Wave Race, speak to Cissy again after collecting TM Scald.
+  Tap A on a crest, flick the stick while airborne and let go before
+  the next wave. A clean dive earns 2 PP. At 8 PP, B fires Ice Beam.
 
-  For a tougher adventure, open the PC with Start then Z outdoors or
-  Z indoors. Press Up to highlight Challenge Mode. A toggles it. Use
-  L to save your choice. Default is Off. Battle Practice keeps its own
-  Training menu. Both floors of the Route 53 gate are open. Travel
-  beyond it is outside this build.
+  To get a Bamboo Rod, bring Pat Tiny Bamboo from Mikan Thicket
+  and Spider Silk from Mikan Ranch. Face the water and use a rod
+  from the Bag. Head east through the Route 53 gate after Cissy.
+  Press A to Surf to the pier. Walk to the far end, face the
+  water and press A again. Take Route 54 north to Mandarin North.
+
+  Help Looker at Raticate Radio. Check the PC for the Pokegear
+  afterwards and visit the Cut Master before sailing south.
+  For Millsweet Camp on Rind Island, go north on Route 68 South.
+  Visit the lab to get the Jump Dex. Use a rod on the bank to play
+  Millsweet Fishing. Aim left or right. A casts, then hold A to
+  reel. Ease off at high tension. Reel immediately on Slack. B quits.
+
+  Meet Mateo in his workshop on Sunburst Island. Follow Brock
+  into Crystal Cave. After his battle, stand between him and Mateo
+  and face the lake. Surf to the Crystal Onix. If it escapes, talk
+  to it again. The gate leads to Route 55 and Pinkan Island.
+
+  On Pinkan, walk up to a rail. A borrows a board if you need one.
+  Hold B and steer across the gap. At the southbound fork press A
+  for the optional Sea loop. B kickflips over each gap. At the second
+  jump, tap A when Grab! appears to catch a Sky Orange. You can
+  try again on another lap. Step off the board to save your find.
+  For the feeder, talk to the
+  Berry Master's granddaughter on Mikan first. Placing a new block
+  here turns off the feeder in Altering Cave, and vice versa.
+
+EAST OF PINKAN
+  Surf east on Route 56 West to Fukuhara. Find Tracey inside the
+  mountain and surf north from Route 56 East to Kinnow City.
+  Look for Citrus Boutique under a striped awning on a tower.
+  A enters and buys, L/R turn the model and Start zooms. Z switches
+  between buying and wearing clothes. B leaves. Save at the PC or
+  from the Start menu to keep the purchase.
+  Visit the skate shop, Center, Mart and mail store. The Showboat
+  is at the southeast pier. The east gate leads to Route 57.
+  Visit Ovale to the north or head east to the Grapefruit Cluster.
+  Cut opens the path toward Route 58. Head east toward the snow
+  for Navel Island. Back in the cluster, borrow a board at the rails
+  and head east for Route 59. Its southern gate leads to Moro.
+  The town exterior, signs and gate are open. Its other doors are
+  waiting for the next part of the story.
+
+  Meet Danny at the cave on Navel Island. The camera lines up with
+  the ice lanes. Use the D-pad or flick the stick in one direction.
+  Orange will slide until she hits an obstacle or leaves the ice.
+  Look for a Poke Ball and a Slowpoke trapped under the ice on 1F.
+  Reach the summit for Rock Climb and the cable car. Use the colored
+  switches in the Gym to open the way to the Sea Ruby Badge.
+  Pause in the snow to watch the footprints fill in as Orange folds
+  her arms and shivers. Danny also leaves tracks on his way to the Gym.
+  In a reef battle, tap R to cycle the camera to Orange. Hold L and
+  use the stick for a closer look at her swimming in place.
+
+  For a tougher adventure, choose Start, Options, Challenges.
+  The PC has the same switch. Save to keep your choice. Default is
+  Off. Battle Practice keeps its own
+  Training menu. Look for the Jump Dex and Pokegear in the PC
+  after receiving them.
 
 FIELD TEST
   Orange starts outside with Charmander, partner Lapras, Pidgeot,
-  a travel kit, the Sea Map and supplies. Press Start, select
-  Route 49, press A and head south into the grass. Enter Orange's
-  house to heal or visit a Pokemon Center. For a quick look at Mikan
+  a Bamboo Rod, Mega Charm, Pidgeotite, the Sea Map and supplies.
+  Choose Start, Sea Map, Route 49, then A. Walk south into the grass.
+  Return home to heal or visit a Pokemon Center. For Mikan
   Island, press Start, Right three times and Down once, then A.
+
+  Choose Start, Sea Map outdoors in Field Test. From Valencia,
+  choose ONE of the following, then press A.
+    Left 7 times    Grapefruit Cluster
+    Left 6 times    Navel Island
+    Left 5 times    Moro Island
+    Up 4 times      Mt. Navel 1F
+    Up once         Navel Gym
+
+FIELD PARTNERS
+  Face a sapling, a boulder, a cracked rock or a climbable wall
+  and press A. With the right HM, the first Pokemon that knows
+  the move steps forward. If none know it, the first compatible
+  Pokemon helps. A partner that knows Rock Smash can use it
+  without the HM.
+  To pick a partner yourself, choose Party > Pokemon > Field.
+  Known moves come first. TM and HM labels are shortcuts that
+  keep the four battle moves intact. C-left and C-right rotate
+  the model. B goes back. Defog clears Altering Cave for one visit.
+  For Strength, walk into the boulder after confirming. Keep
+  pushing and your partner will go with it.
 
 SURF, FLY AND DIVE
   Try all three in Field Test or with your own Battle Practice rentals.
-  The travel kit includes HM02 Fly, HM03 Surf, HM08 Dive and a
-  Skateboard. Story mode awards Surf in Tangelo. Fly and Dive remain
-  in the test modes. Save once you are back in the regular field.
+  The travel kit includes Cut, Fly, Surf, Dive, Strength,
+  Waterfall, Rock Climb, Rock Smash, Whirlpool and a Skateboard.
+  Story mode awards Surf in Tangelo and Rock Climb on Mt. Navel.
+  Fly and Dive remain in the test modes. Save after returning to land.
 
   Start, C-up       Open the party outdoors
-  A on a member     Choose a field move, then A to start
+  A on a member     Choose Field, pick a move and press A to start
   A at shore        Use Surf when facing deep water
-  A in open water   Dive when the prompt appears
+  A on dark water   Dive where a mapped reef lies below
   On dry land       Use the Skateboard from the Bag. Stop and tap B
-                    to step off.
+                    to step off. Downhill runs build speed.
 
   Surf keeps the local music. A compatible partner and the matching HM
   are enough. Pick a member manually to override the automatic choice.
@@ -184,14 +318,23 @@ SURF, FLY AND DIVE
   A / B             Return / stay at the prompt
 
   For Fly, try Pidgeot in Field Test. Take off outdoors. The compass
-  marks north in red. Press A when Land appears. Find two Sky Oranges
-  over the sea behind the hangar and in a hidden forest clearing.
+  marks north in red. Hold B while flying forward for Mega speed.
+  This needs the Mega Charm and the right held stone. Release B to
+  slow down. The form is temporary and leaves battle Mega available.
+  Press A when Land appears. Fly only lands at places you have
+  visited, even in Field Test. Four hidden landing sites are exceptions.
+  Look for Sky Oranges at Hangar Cove, Canopy Grove, Sunburst Strand
+  and Pinkan Bluff. The fifth is on the Pinkan Sea loop.
   Walk up and press A to collect one. Press A near your partner to
   take off again. For balloon flight try Pikachu or partner Eevee.
 
-  Dive opens a reef beneath your entry point. Swim into a shaft of
-  light and hold R to surface. Dark water limits your ascent. A light
-  shaft farther away can take you to another spot on the same coast.
+  Dive sites are on Route 55, Crystal Cave B2F, Route 56 West,
+  Grapefruit Cluster and Route 58. Follow the amber passage marker
+  between Route 55 and Crystal Cave. Swim across the channel from
+  the Grapefruits to Route 58. Look for five finds under Route 56.
+  Hold R under a shaft of light to surface. Look for pale turquoise
+  on the compass. Start and Return take you back to your entry point.
+  Try Waterfall in Crystal Cave and Millsweet Camp.
 
 FIELD
   Control stick     Tilt to walk, push farther to run
@@ -201,27 +344,77 @@ FIELD
   C-up / down       Lower or raise the camera
   Hold R / L        Close or overhead view
   Z                 Reset the camera to north
-  Start             Open the sea chart
+  Start             Open the menu
+  L + R together    Use the registered Key Item
   Indoors           C-up for Party, C-down for Bag, Start for the menu
 
   Circle the stick continuously for about two seconds to start a spin.
   Keep the stick moving to continue. Release it for Orange's pose.
   Look for saplings on the southern paths or take the western hill to
   Blimp Hangar. Walk into the shallows for a closer look. Check the
-  chart for the running total of 76 field finds. On Route 49 look for a
+  chart for the running total of 180 field finds. On Route 49 look for a
   flying shadow over the sand or ripples around a dark shape in the
   water. Both cross your path and return when you revisit the route.
+
+START MENU
+  Choose Pokedex, Pokemon, Pack, Call, Sea Map, your trainer name,
+  Save, Options or Exit. Some entries require story progress.
+  Your name         Trainer Card. A shows badges. Z shows Dex totals.
+  C-up / C-down     Party / Pack
+  Z / L             PC / Save
+  Left / right      Outdoors, jump to the next Sea Map district
+  B or Start        Resume
+  Options           L or R changes tab. Up or down selects a row.
+                    Left, right or A changes it. B returns.
+  Gameplay          Auto Repel / Lure, Auto Run, Battle scene,
+                    Shift or Set, nickname prompts
+  Sound             Music, low HP warning, board music, battle,
+                    dialogue and zoom sounds
+  Text              Dialogue speed and a live frame preview
+  Challenges        Oak, Challenge Mode, level limits and Inverse
+                    Level limits are 16 and 33 before badges 1 and 2.
+  Pack              Select a Key Item and choose Register. L + R
+                    uses it during play. Z still resets the camera.
+                    Deselect clears it. You can register a rod, the
+                    Skateboard, Itemfinder or Pokescan.
+  TMs and HMs       Choose Use for party compatibility. A compares the
+                    new move to a member's current moves. Up / down
+                    cycles slots. With an open slot A teaches the move.
+                    Otherwise choose Yes to replace. HMs are protected.
+  Pokedex           L / R cycle seen forms. C-up toggles details,
+                    Z filters the list or changes units in details.
+                    A plays the cry. Regional variants
+                    share one slot toward 400. Black and White Star
+                    entries are extra. Start searches seen forms by
+                    type, collection and caught status. C-down shows
+                    regular habitats on visited maps, with left and
+                    right to filter time. B returns to the list.
+  New catch         After receiving the Pokedex, a new species or form
+                    shows its page before naming. C-left / C-right
+                    rotates, C-up replays the cry, Z changes units.
+                    A, B or Start continues. Repeat catches skip it.
+
+SHOPPING
+  Up / down         Change quantity by one
+  L / R             Change quantity by ten
+  Z                 Maximum that fits in the Bag and budget, or
+                    the most you can sell without losing money
+  If a sale would exceed the wallet limit, check the actual amount
+  before accepting. The choice starts on No.
+  Buy ten Poke Balls for each free Premier Ball. Check the bonus
+  line before paying if your Ball pocket is nearly full.
 
 SEA CHART
   Up / down or R    Choose a destination
   Left / right      Jump to the adjacent district
   L                 Save game
-  A                 Travel once the route and map are available
+  A                 Travel to a known stop. Field Test opens the map.
   C-up / C-down     Party / Bag
   Z                 PC with Pokedex, Boxes, Item Storage and Savings
   C-right           Toggle music without muting effects or cries
+                    On board, cycle Skateboard / area music / mute
   C-left            Preview the time over the field
-  B or Start        Resume
+  B / Start         Back / resume
 
 PARTY, BAG AND BATTLES
   Walk south into the tall grass in the Route 49 field trial for a
@@ -232,11 +425,41 @@ PARTY, BAG AND BATTLES
   Z                 Swap Party and Bag outside battle
   L / R             Change pockets or switch summary member
   C-right           Read more of an item description
-  On a summary      C-left or C-right to turn, Z for stats, A for cry
+  C-left / C-up     Sort a pocket / move an item, then A to place it
+  On a summary      C-left or C-right to turn, A for cry
+                    Z cycles Moves, Stats and Trainer Memo. Check the
+                    original Trainer, ID, met or hatch level, place and Ball.
+                    C-up shows ability and move details. Up / down
+                    scroll. Stats shows nature, stat values, EVs and IVs.
+  Party > Moves     A to pick up, A to swap or B to cancel
+  Party > Item      Give or Take. Choose Move to hand an item
+                    to another member or swap their held items.
   In battle         Battle, switch party members, open the Bag or run
+  After a faint     In a wild single battle, choose Run or press B
+                    to try escaping before picking a replacement.
+  Shift             Offers a switch before a trainer's next Pokemon.
+                    Choose Set in Options to skip the question.
   Catching          Catches go to the PC when your party is full
+  PC Pokedex        C-up on the PC home row for Oak's rating. He
+                    counts the same 400 base entries as Save and the
+                    Trainer Card. Use the Base 400 search to find
+                    seen entries that still need a catch. Press Z on
+                    the card to compare base and family totals.
+  Item Storage      L / R pocket, Z switch PC and Bag, A transfer
+                    C-up move, C-left sort, C-right info
+                    C-down toss from PC. Confirm to discard.
+                    Z chooses all of the selected stack.
+  Savings           Left / right digit, up / down amount, Z maximum
+                    Check both balances before confirming with A.
   PC Boxes          A to pick up and place, Z to change side, L / R
                     to turn pages and C-right for quick transfers
+                    C-up checks a stored member. L / R skip empty
+                    slots. C-down gives, takes or moves an item.
+                    Move works across boxes and the party.
+                    C-left opens Rename, Theme, Jump to Box and
+                    Send to Ivy. Research sends one Pokemon away
+                    permanently. Check the gift before choosing Yes.
+                    Start confirms a name. Save to keep changes.
 
 ISLAND TIME
   Left / right      Previous or next phase
@@ -274,17 +497,18 @@ BLUE CONCHES
 
 PROTOTYPE SCOPE
   Battle Practice includes 193 trainer teams, 569 moves, 208 abilities
-  and 51 Mega or Zenith rules, plus Partner Dragonite. All 69 MIDI
+  and 51 Mega or Zenith rules, plus Partner Dragonite. All 91 MIDI
   arrangements share one instrument bank. In the Move viewer, try
   Swords Dance, Shadow Ball, Double Team, Wrap and Thunder.
   In battle, C-up shows terrain, weather and Trick Room timers with
   ability or move details.
 
-  The adventure covers 13 outdoor and cave maps and 35 rooms.
-  This part of the adventure uses single battles. Try doubles in
-  Practice. All 552 battle forms have 3D models. Some opponents use
-  shared outfits and rigs. The link rooms are offline. Cartridge
-  trading and physical hardware verification remain future work.
+  The adventure covers 51 field maps and 69 rooms.
+  Looker and Yellow join the story in Mandarin North, including
+  a double battle. All 552 battle forms have 3D models. Some opponents use
+  shared outfits and rigs. The multiplayer link rooms are offline.
+  RMG 0.9.2 passed a trade, a cold reload and a box import on test
+  saves. A physical Transfer Pak remains unverified.
 
 Built from IslandWalker with Tiny3D and Reality Dev Kit. Field traversal
 adapts James Lambert's Junkrunner64. See the included licenses. This

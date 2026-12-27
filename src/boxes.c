@@ -42,6 +42,12 @@ static uint16_t raw_species(const uint8_t *r) {
     return (uint16_t)(r[0] | ((unsigned)r[SM_HIGH] << 8));
 }
 
+static void seal_record(uint8_t *r) {
+    uint16_t sum = checksum(r);
+    for (unsigned i = 0; i < 16; ++i)
+        r[SM_NICK+i] = (r[SM_NICK+i] & 127) | ((sum & (0x8000u >> i)) ? 128 : 0);
+}
+
 bool boxes_encode(uint8_t r[BOX_RECORD_SIZE], const PartyMon *m) {
     if (!r || !m || !bd_species(party_species(m)) || !m->bytes[PM_LEVEL] ||
         m->bytes[PM_LEVEL] > BD_LEVEL_CAP) return false;
@@ -61,9 +67,7 @@ bool boxes_encode(uint8_t r[BOX_RECORD_SIZE], const PartyMon *m) {
     }
     for (int i = 0; i < 10; ++i) r[SM_NICK+i] = compact_char(m->nickname[i]);
     for (int i = 0; i < 7; ++i) r[SM_OT+i] = compact_char(m->ot[i]);
-    uint16_t sum = checksum(r);
-    for (unsigned i = 0; i < 16; ++i)
-        if (sum & (0x8000u >> i)) r[SM_NICK+i] |= 128;
+    seal_record(r);
     return true;
 }
 
@@ -112,6 +116,93 @@ static const BoxSlot *occupied(const Boxes *pc, unsigned box, unsigned slot) {
     return s->entry ? s : NULL;
 }
 
+static void stored_item(uint8_t *raw, uint16_t item) {
+    raw[PM_ITEM] = (uint8_t)item;
+    raw[SM_HIGH+PM_ITEM] = item >> 8;
+    seal_record(raw);
+}
+
+bool boxes_equip(Boxes *pc, unsigned box, unsigned slot, Bag *bag,
+                 PartyMon *preview, uint16_t item) {
+    return boxes_equip_selected(pc, box, slot, bag, preview, item, -1);
+}
+
+bool boxes_equip_selected(Boxes *pc, unsigned box, unsigned slot, Bag *bag,
+                          PartyMon *preview, uint16_t item, int row) {
+    const BoxSlot *s = occupied(pc, box, slot);
+    if (!s || !bag || !preview || !valid_record(s->raw) || bag_is_mail(item)) return false;
+    uint16_t old = s->raw[PM_ITEM] | ((unsigned)s->raw[SM_HIGH+PM_ITEM] << 8);
+    if (raw_species(s->raw) != party_species(preview) || old != party_item(preview) ||
+        (s->raw[PM_FORM] & PARTY_EGG) || bag_is_mail(old)) return false;
+    if (!(item ? bag_give_selected(bag,item,preview,row) : bag_take(bag,preview))) return false;
+    // No allocations after a successful Bag transaction. Preserve the exact
+    // original names, PP Ups, bank and entry, even on a completely full PC.
+    stored_item(pc->page[box]->slot[slot].raw, item);
+    return true;
+}
+
+typedef struct {
+    PartyMon *member;
+    uint8_t *raw;
+    uint16_t item;
+} Holder;
+
+static BoxResult find_holder(Boxes *pc, Party *party, unsigned box, unsigned slot, Holder *h) {
+    if (box == BOX_PARTY) {
+        if (!party || slot >= PARTY_CAPACITY) return BOX_INVALID;
+        h->member = party_at(party, slot);
+        if (!h->member) return BOX_EMPTY;
+        if (party_is_egg(h->member)) return BOX_EGG;
+        h->item = party_item(h->member);
+    } else {
+        const BoxSlot *s = occupied(pc, box, slot);
+        if (!s) return BOX_EMPTY;
+        if (!valid_record(s->raw)) return BOX_CORRUPT;
+        if (s->raw[PM_FORM] & PARTY_EGG) return BOX_EGG;
+        h->raw = pc->page[box]->slot[slot].raw;
+        h->item = h->raw[PM_ITEM] | ((unsigned)h->raw[SM_HIGH+PM_ITEM] << 8);
+    }
+    if (bag_is_mail(h->item)) return BOX_MAIL;
+    if (h->item) {
+        const BagItem *item = bag_item(h->item);
+        if (!item || !item->can_hold) return BOX_INVALID;
+    }
+    return BOX_OK;
+}
+
+static void change_holder(Holder *h, uint16_t item) {
+    if (h->member) party_set_item(h->member, item);
+    else stored_item(h->raw, item);
+}
+
+BoxResult boxes_move_item(Boxes *pc, Party *party, unsigned from_box, unsigned from_slot,
+                          unsigned to_box, unsigned to_slot, uint16_t expected) {
+    Holder from = {0}, to = {0};
+    BoxResult status = find_holder(pc, party, from_box, from_slot, &from);
+    if (status != BOX_OK) return status;
+    if (!expected || from.item != expected) return BOX_INVALID;
+    status = find_holder(pc, party, to_box, to_slot, &to);
+    if (status != BOX_OK) return status;
+    if (from.item == to.item) return BOX_SAME_ITEM;
+    // No slot allocations, temporary Bag slots, or unsealed intermediate
+    // records survive a frame. Both stores are infallible after validation.
+    change_holder(&from, to.item);
+    change_holder(&to, from.item);
+    if (from.member || to.member) party_reconcile(party);
+    return BOX_OK;
+}
+
+const char *boxes_item_problem(BoxResult result) {
+    switch (result) {
+    case BOX_OK: return NULL;
+    case BOX_EGG: return "An Egg can't hold an item.";
+    case BOX_EMPTY: return "Choose a Pokémon first.";
+    case BOX_MAIL: return "Please remove its Mail first.";
+    case BOX_SAME_ITEM: return "Already holding that item.";
+    default: return "That item can't be moved.";
+    }
+}
+
 unsigned boxes_count(const Boxes *pc, unsigned box) {
     unsigned n = 0;
     if (pc && box < BOX_COUNT && pc->page[box])
@@ -122,6 +213,16 @@ unsigned boxes_count(const Boxes *pc, unsigned box) {
 uint16_t boxes_species(const Boxes *pc, unsigned box, unsigned slot) {
     const BoxSlot *s = occupied(pc, box, slot);
     return s ? raw_species(s->raw) : 0;
+}
+
+bool boxes_icon(const Boxes *pc, unsigned box, unsigned slot, BoxIcon *icon) {
+    const BoxSlot *s = occupied(pc, box, slot);
+    if (!icon || !s || !valid_record(s->raw)) return false;
+    icon->species = raw_species(s->raw);
+    icon->item = s->raw[PM_ITEM] | ((unsigned)s->raw[SM_HIGH+PM_ITEM] << 8);
+    icon->egg = (s->raw[PM_FORM] & PARTY_EGG) != 0;
+    icon->shiny = (s->raw[PM_PERSONALITY] & PARTY_SHINY) != 0;
+    return true;
 }
 
 bool boxes_get(const Boxes *pc, unsigned box, unsigned slot, PartyMon *out) {
@@ -190,6 +291,23 @@ static unsigned catch_box(const Boxes *pc) {
 
 static struct BoxPage *new_page(void) {
     return calloc(1, sizeof(struct BoxPage));
+}
+
+bool boxes_clone(Boxes *dst, const Boxes *src) {
+    if (!dst || !src || dst == src) return false;
+    Boxes next = {.active=src->active};
+    memcpy(next.names, src->names, sizeof(next.names));
+    memcpy(next.theme, src->theme, sizeof(next.theme));
+    for (int i=0; i<BOX_COUNT; ++i) if (src->page[i]) {
+        if (!(next.page[i]=new_page())) {
+            boxes_free(&next);
+            return false;
+        }
+        *next.page[i]=*src->page[i];
+    }
+    boxes_free(dst);
+    *dst=next;
+    return true;
 }
 
 static bool ensure_page(Boxes *pc, unsigned box) {
@@ -262,6 +380,22 @@ static BoxResult write_slot(Boxes *pc, unsigned box, unsigned slot, const PartyM
     return BOX_OK;
 }
 
+BoxResult boxes_receive(Boxes *pc, unsigned box, unsigned slot, const PartyMon *mon, bool replace) {
+    if (!pc || !mon || box >= BOX_COUNT || slot >= BOX_CAPACITY) return BOX_INVALID;
+    const BoxSlot *existing = occupied(pc, box, slot);
+    if (replace != (existing != NULL)) return existing ? BOX_FULL : BOX_EMPTY;
+    if (party_is_egg(mon)) return BOX_EGG;
+    if (existing) {
+        // Keep the existing bank index, even if the PC is completely full.
+        if (mail(mon)) return BOX_MAIL;
+        uint8_t raw[BOX_RECORD_SIZE];
+        if (!boxes_encode(raw, mon)) return BOX_CORRUPT;
+        memcpy(pc->page[box]->slot[slot].raw, raw, sizeof(raw));
+        return BOX_OK;
+    }
+    return write_slot(pc, box, slot, mon);
+}
+
 bool boxes_store(Boxes *pc, const PartyMon *m) {
     unsigned box = catch_box(pc);
     if (!m || box == BOX_ANY || write_slot(pc, box, free_slot(pc, box), m) != BOX_OK) return false;
@@ -274,6 +408,69 @@ static bool healthy(const PartyMon *m) {
     return !(m->bytes[PM_FORM] & PARTY_EGG) && (m->bytes[PM_HP] || m->bytes[PM_HP+1]);
 }
 
+static bool healthy_without(const Party *p, unsigned slot) {
+    for (unsigned i = 0; i < p->count; ++i)
+        if (i != slot && healthy(&p->slot[i])) return true;
+    return false;
+}
+
+static void remove_member(Party *p, unsigned slot) {
+    PartyMon *outgoing = p->slot + slot;
+    --p->count;
+    memmove(outgoing, outgoing+1, (p->count-slot)*sizeof(*outgoing));
+    memset(p->slot+p->count, 0, sizeof(*outgoing));
+    p->species[p->count] = 0xff;
+}
+
+static void clear_slot(Boxes *pc, unsigned box, unsigned slot) {
+    memset(&pc->page[box]->slot[slot], 0, sizeof(BoxSlot));
+    release_empty(pc, box);
+}
+
+BoxResult boxes_research(const Boxes *pc, const Party *party, unsigned box, unsigned slot,
+                         IvyOffer *offer) {
+    if (!offer) return BOX_INVALID;
+    PartyMon mon;
+    if (box == BOX_PARTY) {
+        if (!party || slot >= party->count || slot >= PARTY_CAPACITY) return BOX_EMPTY;
+        if (!healthy_without(party,slot)) return BOX_LAST_HEALTHY;
+        mon = party->slot[slot];
+    } else {
+        if (!occupied(pc,box,slot)) return BOX_EMPTY;
+        if (!boxes_get(pc,box,slot,&mon)) return BOX_CORRUPT;
+    }
+    if (party_is_egg(&mon)) return BOX_EGG;
+    if (mail(&mon)) return BOX_MAIL;
+    if (party_item(&mon)) return BOX_HAS_ITEM;
+    BattleMon m;
+    party_read(&mon,&m);
+    const BdSpecies *base = bd_species(m.species);
+    if (!base) return BOX_CORRUPT;
+    for (unsigned i = 0; i < BD_MOVE_SLOTS; ++i)
+        if (bd_hm_move(m.move[i])) return BOX_HM;
+    // BillsPC_AdjustDropItemForIvy applies only to research, not wild drops.
+    uint16_t reward = m.species == BD_MELTAN ? BAG_EXP_CANDY_XL : base->drop;
+    *offer = (IvyOffer){mon,reward,box,slot};
+    return BOX_OK;
+}
+
+BoxResult boxes_send(Boxes *pc, Party *party, Bag *bag, const IvyOffer *offer) {
+    if (!offer || !bag) return BOX_INVALID;
+    IvyOffer now;
+    BoxResult status = boxes_research(pc,party,offer->box,offer->slot,&now);
+    if (status != BOX_OK) return status;
+    if (now.reward != offer->reward || memcmp(&now.mon,&offer->mon,sizeof(now.mon)))
+        return BOX_INVALID;
+    // bag_add checks capacity before changing the pocket. Once it succeeds
+    // clearing this one validated slot requires no allocation or disk access.
+    if (now.reward && !bag_add(bag,now.reward,1)) return BOX_REWARD_FULL;
+    if (now.box == BOX_PARTY) {
+        remove_member(party,now.slot);
+        party_reconcile(party);
+    } else clear_slot(pc,now.box,now.slot);
+    return BOX_OK;
+}
+
 BoxResult boxes_swap(Boxes *pc, Party *p, unsigned party_slot, unsigned box, unsigned slot) {
     if (!pc || box >= BOX_COUNT || slot >= BOX_CAPACITY ||
         party_slot >= (unsigned)party_count(p)) return BOX_INVALID;
@@ -282,19 +479,11 @@ BoxResult boxes_swap(Boxes *pc, Party *p, unsigned party_slot, unsigned box, uns
     PartyMon incoming;
     bool swap = occupied(pc, box, slot) != NULL;
     if (swap && !boxes_get(pc, box, slot, &incoming)) return BOX_CORRUPT;
-    bool ok = swap && healthy(&incoming);
-    for (unsigned i = 0; i < p->count; ++i)
-        if (i != party_slot && healthy(&p->slot[i])) ok = true;
-    if (!ok) return BOX_LAST_HEALTHY;
+    if (!(swap && healthy(&incoming)) && !healthy_without(p,party_slot)) return BOX_LAST_HEALTHY;
     BoxResult result = write_slot(pc, box, slot, outgoing);
     if (result != BOX_OK) return result;
     if (swap) *outgoing = incoming;
-    else {
-        --p->count;
-        memmove(outgoing, outgoing+1, (p->count-party_slot)*sizeof(*outgoing));
-        memset(p->slot+p->count, 0, sizeof(*outgoing));
-        p->species[p->count] = 0xff;
-    }
+    else remove_member(p, party_slot);
     party_reconcile(p);
     return BOX_OK;
 }
@@ -316,8 +505,7 @@ BoxResult boxes_withdraw(Boxes *pc, Party *p, unsigned box, unsigned slot) {
     if (p->count >= PARTY_CAPACITY) return BOX_PARTY_FULL;
     PartyMon mon;
     if (!boxes_get(pc, box, slot, &mon) || !party_add(p, &mon)) return BOX_CORRUPT;
-    memset(&pc->page[box]->slot[slot], 0, sizeof(BoxSlot));
-    release_empty(pc, box);
+    clear_slot(pc, box, slot);
     return BOX_OK;
 }
 

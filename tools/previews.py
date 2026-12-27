@@ -3,13 +3,14 @@ from argparse import ArgumentParser
 import json
 from pathlib import Path
 from library import library
-from score_names import TRACKS
+from audio.score_names import TRACKS
 import re
 
 ROOT=Path(__file__).resolve().parents[1]
 PREV=library('preview')
 # Paths first, so copying individual clips to another folder still works.
 HIGHLIGHTS=[
+    ('From Mikan to Pinkan','Pinkan/Island-Tour.mp4'),
     ('Diving with partner Lapras','Field/Dive.mp4'),
     ('Soaring to Canopy Grove','Field/Soaring.mp4'),
     ('Flying Pikachu under falling stars','Field/Fly-Balloons.mp4'),
@@ -81,6 +82,7 @@ def inventory():
         if file.suffix.lower() not in ('.png','.wav','.mp4'):continue
         rel=file.relative_to(PREV).as_posix()
         group=rel.split('/')[0]
+        if group=='Pinkan' and rel in titles:group='Field'
         if group not in ('Battles','Story','Field','Music','Saves'):continue
         if group=='Music' and rel not in titles:continue
         if rel in ('Battles/Move-Reel.mp4','Battles/Mega-Doubles.mp4','Battles/Island-Moves.mp4'):continue
@@ -90,13 +92,17 @@ def inventory():
     items.sort(key=lambda row:(order.get(row[1],999),not row[1].endswith('.mp4'),row[0]))
     picks=[path for _,path in HIGHLIGHTS if (PREV/path).is_file()]
     assert set(picks)<=set(row[1] for row in items)
-    return dict(items=items,picks=picks)
+    covers={'Pinkan/Island-Tour.mp4':'Pinkan/Dock.png'}
+    return dict(items=items,picks=picks,posters={clip:still for clip,still in covers.items()
+                                               if clip in picks and (PREV/still).is_file()})
 
 
 def build():
     data=json.dumps(inventory(),ensure_ascii=False,separators=(',',':')).replace('</','<\\/')
     page=(ROOT/'tools/previews.html').read_text(encoding='utf8').replace('/*MEDIA*/',data)
     page=page.replace('/*TRACK_COUNT*/',str(len(TRACKS)))
+    gallery='<a href="Pinkan/index.html">Pinkan gallery ↗</a>'
+    page=page.replace('/*PINKAN*/',gallery if (PREV/'Pinkan/index.html').is_file() else '')
     for ref in re.findall(r'(?:href|src)="([^"]+)"',page):
         if ref and not ref.startswith('#'):assert (PREV/ref).is_file(),ref
     return page.encode('utf8')

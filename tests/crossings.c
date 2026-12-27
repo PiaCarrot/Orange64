@@ -116,7 +116,36 @@ static void balance(void) {
     puts("Passed port and starboard turns, speed blend, settling and dismount at 20-60 Hz");
 }
 
+static void district_bounds(void) {
+    // Exercise the generic path with translated, adjacent and stacked maps.
+    ShoreArea maps[]={
+        {.district=127,.x=4,.z=8,.w=12,.d=8},
+        {.district=127,.x=16,.z=8,.w=12,.d=8},
+        {.district=126,.x=4,.z=8,.w=12,.d=8},
+    };
+    assert(shore_match(maps,3,127,4,8)==0);
+    assert(shore_match(maps,3,127,15,15)==0);
+    assert(shore_match(maps,3,127,16,8)==1);
+    assert(shore_match(maps,3,126,4,8)==2);
+    assert(shore_match(maps,3,127,4,16)==-1);
+    assert(shore_match(maps,3,127,-1,8)==-1);
+    assert(shore_match(maps,3,125,4,8)==-1);
+    maps[1].x=12;
+    assert(shore_match(maps,3,127,12,8)==-1);
+    assert(shore_match(maps,3,127,11,8)==0);
+    assert(shore_area(DISTRICTS,TOWN_X,TOWN_Z)==-1);
+    assert(shore_area(DIST_VALENCIA,0,ROUTE_Z)==HANGAR);
+    for(int i=0;i<AREAS;i++) {
+        const ShoreArea *m=shores+i;
+        if(i==HANGAR)continue;
+        assert(m->w && m->d);
+        for(int x=m->x;x<m->x+m->w;x++)for(int z=m->z;z<m->z+m->d;z++)
+            assert(shore_area(m->district,x,z)==i);
+    }
+}
+
 int main(void) {
+    district_bounds();
     progression();
     balance();
 }

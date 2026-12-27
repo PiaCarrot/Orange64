@@ -2,6 +2,7 @@
 #include "battle.h"
 #include "care.h"
 #include "teach.h"
+#include "word_archive.h"
 #include <stdio.h>
 #include <string.h>
 #ifdef __mips__
@@ -36,6 +37,8 @@ static const Pocket pockets[BAG_PC+1]={
 };
 enum { DISC_BASE=0x0600, ITEM_COUNT=sizeof(items)/sizeof(items[0]) };
 _Static_assert(sizeof(Bag)==BAG_DATA_SIZE+BAG_TM_SIZE+BAG_SHELL_SIZE,"Bag size");
+_Static_assert((int)DISC_BASE==BD_FIRST_TMHM_ITEM && BAG_TM_SIZE==BD_NUM_TMS+BD_NUM_HMS,
+               "machine IDs must map to the saved TM pocket");
 
 static uint16_t be16(const uint8_t *p) {
     return (uint16_t)(p[0]<<8 | p[1]);
@@ -49,25 +52,17 @@ void bag_init(Bag *bag) {
     bag->shells[1]=0x48;
 }
 
-// Item descriptions are only read by the selected Bag row. Keep the
-// English notes in ROM alongside their icons, with identical row order.
+// Cache the selected row so a still-open Bag does no cartridge work.
 const char *bag_description(uint16_t id) {
     const BagItem *it=bag_item(id);
     if(!it)return "";
-#ifdef __mips__
-    enum { BYTES=112 };
-    static pi_addr_t base;
+#if defined(__mips__) || defined(IW_CART_WORDS)
     static uint16_t current;
-    static _Alignas(16) char row[BYTES];
-    if(!base) {
-        if(dfs_rom_size("bag.notes")!=ITEM_COUNT*BYTES)return "";
-        base=dfs_rom_addr("bag.notes");
-        if(!base)return "";
-    }
+    static char row[112];
     if(current!=id) {
-        data_cache_hit_invalidate(row,sizeof(row));
-        dma_wait_finished(dma_read_async(row,base+(it-items)*BYTES,BYTES));
-        row[BYTES-1]=0;
+        current=0;
+        unsigned n=word_record(WORD_NOTES,ITEM_COUNT,it-items,row,sizeof row);
+        if(!n || row[n-1])return "";
         current=id;
     }
     return row;
@@ -164,6 +159,61 @@ uint16_t bag_id(const Bag *bag,int pocket,int slot) {
     return entry_id(p,bag->data+p->offset+1+p->stride*slot);
 }
 
+// CheckSelectableItem reads CANT_SELECT independently of CANT_TOSS.
+// Keep the original ID rather than the pocket position or a one-byte handle.
+bool bag_selectable(uint16_t id) {
+    switch(id) {
+    case BAG_SKATEBOARD:case BAG_ITEMFINDER:case BAG_BAMBOO_ROD:
+    case BAG_GOOD_ROD:case BAG_SUPER_ROD:case BAG_POKESCAN:return true;
+    default:return false;
+    }
+}
+
+static unsigned sort_letter(const char **s) {
+    unsigned n=(unsigned char)*(*s)++;
+    if(n==0xc3 && (unsigned char)**s==0xa9) {++*s;return 'E';}
+    return n>='a' && n<='z'?n-32:n;
+}
+static bool name_before(const char *a,const char *b) {
+    for(;;) {
+        unsigned x=sort_letter(&a),y=sort_letter(&b);
+        if(!x || x!=y)return x<y;
+    }
+}
+
+// Move a whole record. Quantities, split stacks and the $ff terminator
+// survive both hand placement and the stable, per-pocket alphabetic sort.
+bool bag_move(Bag *bag,int pocket,int from,int to) {
+    if(!bag || (unsigned)pocket>BAG_PC || pocket==BAG_TMS)return false;
+    const Pocket *p=&pockets[pocket];
+    uint8_t *start=bag->data+p->offset;
+    if((unsigned)from>=start[0] || (unsigned)to>=start[0] || start[0]>p->capacity)return false;
+    unsigned width=p->stride;
+    uint8_t temp[3],*old=start+1+from*width,*dest=start+1+to*width;
+    memcpy(temp,old,width);
+    if(to>from)memmove(old,old+width,(to-from)*width);
+    else if(to<from)memmove(dest+width,dest,(from-to)*width);
+    memcpy(dest,temp,width);
+    return true;
+}
+bool bag_sort(Bag *bag,int pocket) {
+    if(!bag || (unsigned)pocket>BAG_PC || pocket==BAG_TMS)return false;
+    const Pocket *p=&pockets[pocket];
+    unsigned count=bag->data[p->offset];
+    if(count>p->capacity)return false;
+    for(unsigned i=1;i<count;i++) {
+        unsigned lo=0,hi=i;
+        const char *name=bag_display_name(bag_id(bag,pocket,i));
+        while(lo<hi) {
+            unsigned mid=(lo+hi)/2;
+            if(name_before(name,bag_display_name(bag_id(bag,pocket,mid))))hi=mid;
+            else lo=mid+1;
+        }
+        if(lo!=i)bag_move(bag,pocket,i,lo);
+    }
+    return true;
+}
+
 int bag_stack(const Bag *bag,int pocket,int slot) {
     if (slot<0 || slot>=bag_count(bag,pocket)) return 0;
     if (pocket==BAG_TMS) return bag->tmhm[bag_id(bag,pocket,slot)-DISC_BASE];
@@ -189,26 +239,54 @@ int bag_quantity(const Bag *bag,uint16_t id) {
     return total;
 }
 
+// Use the same capacity test for quotes and actual transfers. A full
+// pocket can still take items in partially filled stacks.
+static int free_units(const Bag *bag,int pocket,uint16_t id) {
+    if (!bag || pocket<0) return 0;
+    if (pocket==BAG_TMS) return BAG_STACK_MAX-bag->tmhm[id-DISC_BASE];
+    const Pocket *p=pockets+pocket;
+    const uint8_t *count=bag->data+p->offset;
+    if (*count>p->capacity) return 0;
+    int limit=p->stride==1?1:BAG_STACK_MAX;
+    int room=(p->capacity-*count)*limit;
+    if (p->stride>1) {
+        const uint8_t *end=count+1+*count*p->stride;
+        for (const uint8_t *e=count+1;e!=end;e+=p->stride)
+            if (entry_id(p,e)==id) room+=limit-entry_quantity(p,e);
+    }
+    return room;
+}
+int bag_space(const Bag *bag,uint16_t id) {
+    return free_units(bag,pocket_for(id),id);
+}
+
+int bag_space_after(const Bag *bag,uint16_t first,int quantity,uint16_t next) {
+    int pocket=pocket_for(first);
+    int room=free_units(bag,pocket,first);
+    if (quantity<1 || quantity>room) return 0;
+    if (first==next) return room-quantity;
+    int available=bag_space(bag,next);
+    if (pocket!=pocket_for(next) || pocket==BAG_TMS) return available;
+    // Both items compete for empty slots. Existing stacks of the first
+    // item are filled before it claims any of them.
+    const Pocket *p=pockets+pocket;
+    int limit=p->stride==1?1:BAG_STACK_MAX;
+    int empty=p->capacity-bag->data[p->offset];
+    int extra=quantity-(room-empty*limit);
+    if (extra>0) available-=((extra+limit-1)/limit)*limit;
+    return available;
+}
+
 static bool add_to(Bag *bag,int pocket,uint16_t id,int quantity) {
-    if (!bag || pocket<0 || quantity<=0) return false;
+    if (quantity<=0 || quantity>free_units(bag,pocket,id)) return false;
     if (pocket==BAG_TMS) {
-        uint8_t *q=bag->tmhm+(id-DISC_BASE);
-        if (quantity>BAG_STACK_MAX-*q) return false;
-        *q+=quantity;
+        bag->tmhm[id-DISC_BASE]+=quantity;
         return true;
     }
     const Pocket *p=pockets+pocket;
     uint8_t *count=bag->data+p->offset;
-    if (*count>p->capacity) return false;
     int limit=p->stride==1?1:BAG_STACK_MAX;
-    int room=(p->capacity-*count)*limit;
     uint8_t *end=count+1+*count*p->stride;
-    if (p->stride>1) {
-        // Check the whole request before changing any partly filled stack.
-        for (uint8_t *e=count+1;e!=end;e+=p->stride)
-            if (entry_id(p,e)==id) room+=limit-entry_quantity(p,e);
-    }
-    if (quantity>room) return false;
     if (p->stride>1) {
         for (uint8_t *e=count+1;e!=end && quantity;e+=p->stride) {
             if (entry_id(p,e)!=id) continue;
@@ -257,15 +335,19 @@ static void take_entry(const Pocket *p,uint8_t *count,uint8_t *e,int quantity) {
     memmove(e,e+p->stride,(size_t)(end-e)+1); // includes terminator
 }
 
+static void take_stack(Bag *bag,int pocket,int slot,int quantity) {
+    const Pocket *p=pockets+pocket;
+    uint8_t *count=bag->data+p->offset;
+    take_entry(p,count,count+1+p->stride*slot,quantity);
+}
+
 bool bag_remove_stack(Bag *bag,int pocket,int slot,int quantity) {
     if ((unsigned)pocket>=BAG_POCKETS || quantity<1 || quantity>bag_stack(bag,pocket,slot))
         return false;
     if (pocket==BAG_TMS) {
         bag->tmhm[bag_id(bag,pocket,slot)-DISC_BASE]-=quantity;
     } else {
-        const Pocket *p=pockets+pocket;
-        uint8_t *count=bag->data+p->offset;
-        take_entry(p,count,count+1+p->stride*slot,quantity);
+        take_stack(bag,pocket,slot,quantity);
     }
     return true;
 }
@@ -306,6 +388,42 @@ bool bag_remove(Bag *bag,uint16_t id,int quantity) {
     return true;
 }
 
+bool bag_remove_selected(Bag *bag,uint16_t id,int row,int quantity) {
+    // RemoveItemFromPocketLow and RemoveItemFromPocket both prefer the
+    // selected row, but fall back to an ID search when it has moved.
+    int pocket=pocket_for(id);
+    if(pocket<0 || !id)return false;
+    if(bag_id(bag,pocket,row)!=id) {
+        int n=bag_count(bag,pocket);
+        for(row=0;row<n;row++)if(bag_id(bag,pocket,row)==id)break;
+        if(row==n)return false;
+    }
+    return bag_remove_stack(bag,pocket,row,quantity);
+}
+
+// Depositing from a selected row must leave any other matching stacks
+// where the player put them. add_to checks the full quantity before writing.
+// PC and field pockets are disjoint, so a successful addition can't move e.
+bool bag_transfer_stack(Bag *bag,int pocket,int slot,int quantity) {
+    if ((unsigned)pocket>BAG_PC || pocket==BAG_KEY || pocket==BAG_TMS ||
+        quantity<=0 || quantity>bag_stack(bag,pocket,slot)) return false;
+    uint16_t id=bag_id(bag,pocket,slot);
+    int target=pocket_for(id);
+    if(target<0 || target==BAG_KEY || target==BAG_TMS ||
+       (pocket!=BAG_PC && target!=pocket))return false;
+    if(!add_to(bag,pocket==BAG_PC?target:BAG_PC,id,quantity))return false;
+    take_stack(bag,pocket,slot,quantity);
+    return true;
+}
+
+bool bag_pc_toss(Bag *bag,int slot,int quantity) {
+    if(quantity<=0 || quantity>bag_stack(bag,BAG_PC,slot))return false;
+    const BagItem *it=bag_item(bag_id(bag,BAG_PC,slot));
+    if(!it || !it->can_hold)return false;
+    take_stack(bag,BAG_PC,slot,quantity);
+    return true;
+}
+
 bool bag_deposit(Bag *bag,uint16_t id,int quantity) {
     if(quantity<=0 || quantity>bag_quantity(bag,id) || !bag_pc_add(bag,id,quantity))return false;
     take_from(bag,0,BAG_POCKETS-1,id,quantity);
@@ -339,13 +457,26 @@ static bool eligible(const PartyMon *p) {
     return bd_species(party_species(p)) && !party_is_egg(p);
 }
 
-bool bag_can_teach(const Bag *bag,uint16_t id,const PartyMon *target) {
-    if(!eligible(target) || !bag_quantity(bag,id))return false;
+// The machine list previews up to six members every frame. Only the
+// species and four move IDs matter. No battle stat calculation is needed.
+LessonStatus bag_lesson(const Bag *bag,uint16_t id,const PartyMon *target) {
     uint16_t move=bd_tm_move(id);
-    if(!move || !bd_can_learn_tm(party_species(target),move))return false;
-    BattleMon m;
-    party_read(target,&m);
-    return teach_move(&m,move,-1,true);
+    if (!move || !bag || !bag->tmhm[id-DISC_BASE] || !target) return LESSON_UNABLE;
+    if (party_is_egg(target)) return LESSON_EGG;
+    bool open=false,replace=false;
+    for(int i=0;i<BD_MOVE_SLOTS;i++) {
+        uint16_t old=party_move_id(target,i);
+        if(old==move)return LESSON_KNOWN;
+        if(!old)open=true;
+        else if(!bd_hm_move(old))replace=true;
+    }
+    if(!bd_can_learn_tm(party_species(target),move))return LESSON_UNABLE;
+    if(open)return LESSON_OPEN;
+    return replace?LESSON_REPLACE:LESSON_LOCKED;
+}
+bool bag_can_teach(const Bag *bag,uint16_t id,const PartyMon *target) {
+    LessonStatus status=bag_lesson(bag,id,target);
+    return status==LESSON_OPEN || status==LESSON_REPLACE;
 }
 
 static bool tutor(const PartyMon *target,uint16_t move,int slot,BattleMon *m,bool preview) {
@@ -379,36 +510,86 @@ static bool field_compatible(uint16_t species,uint16_t move) {
     return bd_can_learn_tm(species,move);
 }
 
+typedef struct {uint16_t move,disc;} FieldMove;
+static const FieldMove menu_moves[]={
+    {BD_CUT,BAG_HM_CUT},{BD_FLY,BAG_HM_FLY},{BD_SURF,BAG_HM_SURF},
+    {BD_DIVE,BAG_HM_DIVE},{BD_STRENGTH,BAG_HM_STRENGTH},{BD_FLASH,BAG_TM_FLASH},
+    {BD_WATERFALL,BAG_HM_WATERFALL},{BD_WHIRLPOOL,BAG_HM_WHIRLPOOL},
+    {BD_DIG,BAG_TM_DIG},{BD_TELEPORT,0},{BD_SOFTBOILED,0},{BD_HEADBUTT,0},
+    {BD_ROCK_SMASH,BAG_HM_ROCK_SMASH},{BD_MILK_DRINK,0},{BD_SWEET_SCENT,0},
+    {BD_DEFOG,0},{BD_ROCK_CLIMB,BAG_HM_ROCK_CLIMB}
+};
+_Static_assert(sizeof(menu_moves)/sizeof(*menu_moves)==BAG_FIELD_MOVES,"Field move list");
+
+uint16_t bag_field_disc(uint16_t move) {
+    for(int i=0;i<BAG_FIELD_MOVES;i++)
+        if(menu_moves[i].move==move)return menu_moves[i].disc;
+    return 0;
+}
+
+// This build accepts a naturally learned Rock Smash on land and underwater
+// even before HM06 is available. The other eight HMs need their discs.
+static bool needs_disc(uint16_t move,uint16_t item) {
+    return item>=BAG_HM_CUT && move!=BD_ROCK_SMASH;
+}
+
+int bag_field_moves(const Bag *bag,const PartyMon *p,bool can_share,uint16_t *out) {
+    if(!eligible(p))return 0;
+    // Preserve the learned order first, then the original machine order.
+    unsigned seen=0;
+    int n=0;
+    for(int slot=0;slot<BD_MOVE_SLOTS;slot++) {
+        unsigned known=party_move_id(p,slot);
+        if(!known)continue;
+        for(int i=0;i<BAG_FIELD_MOVES;i++) {
+            if(menu_moves[i].move!=known || (seen&(1u<<i)))continue;
+            uint16_t item=menu_moves[i].disc;
+            if(needs_disc(known,item) && (!bag || !bag_quantity(bag,item)))break;
+            if(known==BD_SOFTBOILED || known==BD_MILK_DRINK) {
+                if(!can_share)break;
+                can_share=false;
+            }
+            if(!out)return 1;
+            out[n++]=known;
+            seen|=1u<<i;
+            break;
+        }
+    }
+    if(bag)for(int i=0;i<BAG_FIELD_MOVES;i++) {
+        FieldMove f=menu_moves[i];
+        if(!f.disc || (seen&(1u<<i)) || !bag_quantity(bag,f.disc))continue;
+        if(!field_compatible(party_species(p),f.move))continue;
+        if(!out)return 1;
+        out[n++]=f.move;
+    }
+    return n;
+}
+
 bool bag_ride_user(const Bag *bag,const PartyMon *p,uint16_t move) {
     if(!bag || !p || !eligible(p))return false;
     uint16_t id=move==BD_SURF?BAG_HM_SURF:move==BD_FLY?BAG_HM_FLY:move==BD_DIVE?BAG_HM_DIVE:0;
     if(!id || !bag_quantity(bag,id))return false;
     if(field_compatible(party_species(p),move))return true;
-    BattleMon m;
-    party_read(p,&m);
-    for(int j=0;j<BD_MOVE_SLOTS;j++)if(m.move[j]==move)return true;
+    for(int j=0;j<BD_MOVE_SLOTS;j++)if(party_move_id(p,j)==move)return true;
     return false;
 }
 
 int bag_field_user(const Bag *bag,const Party *party,uint16_t move) {
-    // engine/events/field_move_hms.asm. Even a natural HM user needs the
-    // corresponding disc. Non-HM moves can be known without a machine.
+    // engine/events/field_move_hms.asm gives a learned move priority.
     if(!bd_move(move))return -1;
     bool owned=false;
     for(int i=0;i<BAG_TM_SIZE;++i) {
         if(bd_tm_move(DISC_BASE+i)!=move)continue;
         owned=bag && bag->tmhm[i];
-        if(!owned && i>=BD_NUM_TMS)return -1;
+        if(!owned && needs_disc(move,DISC_BASE+i))return -1;
         break;
     }
     int compatible=-1;
     for(int i=0;i<party_count(party);++i) {
         const PartyMon *p=party_peek(party,i);
         if(!eligible(p))continue;
-        BattleMon m;
-        party_read(p,&m);
-        for(int k=0;k<BD_MOVE_SLOTS;++k)if(m.move[k]==move)return i;
-        if(owned && compatible<0 && field_compatible(m.species,move))compatible=i;
+        for(int k=0;k<BD_MOVE_SLOTS;k++)if(party_move_id(p,k)==move)return i;
+        if(owned && compatible<0 && field_compatible(party_species(p),move))compatible=i;
     }
     return compatible;
 }
@@ -550,10 +731,14 @@ static unsigned apply_item(const Bag *bag,uint16_t id,PartyMon *p,int slot,
         m.nature=amount;
         recalc=true;
         break;
-    case BAG_FX_ABILITY_UP:
-        if((p->bytes[PM_PERSONALITY]&0x60)==0x40)return false;
-        p->bytes[PM_PERSONALITY]^=0x20;
+    case BAG_FX_ABILITY_UP: {
+        // AbilityUp clears the full ability mask on a nonzero normal slot.
+        // A reserved slot in imported data must not turn into a hidden one.
+        unsigned slot=p->bytes[PM_PERSONALITY]&0x60;
+        if(slot==0x40)return false;
+        p->bytes[PM_PERSONALITY]=(p->bytes[PM_PERSONALITY]&~0x60)|(slot?0:0x20);
         return true;
+    }
     case BAG_FX_ABILITY_PLUS:
         if(!base->ability[2] || (p->bytes[PM_PERSONALITY]&0x60)==0x40)return false;
         p->bytes[PM_PERSONALITY]=(p->bytes[PM_PERSONALITY]&~0x60)|0x40;
@@ -599,34 +784,39 @@ bool bag_can_use(const Bag *bag,uint16_t id,const PartyMon *target,int slot) {
     return apply_item(bag,id,&next,slot,1,BD_LEVEL_CAP)!=0;
 }
 
-static unsigned use_item(Bag *bag,uint16_t id,PartyMon *target,int slot,
-                         unsigned quantity,unsigned cap) {
-    if(!target)return 0;
+unsigned bag_use_selected(Bag *bag,uint16_t id,PartyMon *target,int slot,
+                          unsigned quantity,unsigned cap,int row) {
+    const BagItem *it=bag_item(id);
+    if(!target || !it)return 0;
+    if(quantity!=1 && it->effect!=BAG_FX_RARE_CANDY && it->effect!=BAG_FX_EXP_CANDY)return 0;
     PartyMon next=*target;
     unsigned used=apply_item(bag,id,&next,slot,quantity,cap);
-    if(!used || (bag_item(id)->effect!=BAG_FX_TEACH && !bag_remove(bag,id,used)))return 0;
+    if(!used || (it->effect!=BAG_FX_TEACH && !bag_remove_selected(bag,id,row,used)))return 0;
     *target=next;
     return used;
 }
 
 bool bag_use(Bag *bag,uint16_t id,PartyMon *target,int slot) {
-    return use_item(bag,id,target,slot,1,BD_LEVEL_CAP)!=0;
+    return bag_use_selected(bag,id,target,slot,1,BD_LEVEL_CAP,-1)!=0;
 }
 
 unsigned bag_candy(Bag *bag,uint16_t id,PartyMon *target,unsigned quantity,unsigned cap) {
     const BagItem *item=bag_item(id);
     if(!item || (item->effect!=BAG_FX_EXP_CANDY && item->effect!=BAG_FX_RARE_CANDY))return 0;
-    return use_item(bag,id,target,-1,quantity,cap);
+    return bag_use_selected(bag,id,target,-1,quantity,cap,-1);
 }
 
 bool bag_use_team(Bag *bag,uint16_t id,Party *team) {
+    return bag_use_team_selected(bag,id,team,-1);
+}
+bool bag_use_team_selected(Bag *bag,uint16_t id,Party *team,int row) {
     if(id!=BAG_SACRED_ASH || !team || !bag_quantity(bag,id))return false;
     // _SacredAsh first checks for one fainted member, then calls HealParty
     // on the entire team. This also restores PP and cures status.
     for(int i=0;i<party_count(team);i++) {
         PartyMon *mon=party_at(team,i);
         if(!eligible(mon) || be16(mon->bytes+PM_HP) || !be16(mon->bytes+PM_MAX_HP))continue;
-        if(!bag_remove(bag,id,1))return false;
+        if(!bag_remove_selected(bag,id,row,1))return false;
         party_heal(team);
         return true;
     }
@@ -638,24 +828,31 @@ bool bag_is_mail(uint16_t id) {
     return id==BAG_FLOWER_MAIL || (id>=BAG_SURF_MAIL && id<=BAG_MIRAGE_MAIL) ||
            (id>=BAG_GLITTER_MAIL && id<=BAG_ZIGZAG_MAIL);
 }
-static bool exchange_held(Bag *bag,uint16_t id,uint16_t old) {
+static bool exchange_held(Bag *bag,uint16_t id,uint16_t old,int row) {
     // TryGiveItemToPartymon requires removing attached mail first.
     if(bag_is_mail(old))return false;
     if(!bag_quantity(bag,id))return false;
+    int pocket=pocket_for(id);
     if(bag_add(bag,old,1)) {
-        take_from(bag,0,BAG_POCKETS-1,id,1);
+        // Adding a different item can only top up or append, so the source
+        // row checked by bag_give_selected has not moved.
+        if(row>=0)take_stack(bag,pocket,row,1);
+        else take_from(bag,0,BAG_POCKETS-1,id,1);
         return true;
     }
     // A full pocket can still accept the previous item when the gift
     // removes a whole stack. Move that entry to the end, matching a toss
     // followed by a receive. No temporary copy of the entire inventory.
-    int pocket=pocket_for(id);
     if(pocket<0 || pocket==BAG_TMS || pocket==BAG_KEY || pocket_for(old)!=pocket)return false;
     const Pocket *p=pockets+pocket;
     if(bag_count(bag,pocket)!=p->capacity)return false;
     uint8_t *start=bag->data+p->offset+1;
     uint8_t *last=start+(p->capacity-1)*p->stride;
-    for(uint8_t *e=start;e<=last;e+=p->stride) {
+    // GiveItemToPokemon tosses one from the selected row before receiving
+    // the old item. A singleton elsewhere cannot make room for this swap.
+    uint8_t *first=row<0?start:start+row*p->stride;
+    uint8_t *end=row<0?last:first;
+    for(uint8_t *e=first;e<=end;e+=p->stride) {
         if(entry_id(p,e)!=id || entry_quantity(p,e)!=1)continue;
         memmove(e,e+p->stride,(size_t)(last-e));
         write_entry(p,last,old,1);
@@ -665,12 +862,19 @@ static bool exchange_held(Bag *bag,uint16_t id,uint16_t old) {
 }
 
 bool bag_give(Bag *bag,uint16_t id,PartyMon *target) {
+    return bag_give_selected(bag,id,target,-1);
+}
+
+bool bag_give_selected(Bag *bag,uint16_t id,PartyMon *target,int row) {
     const BagItem *item=bag_item(id);
     if (!bag || !item || !item->can_hold || !eligible(target)) return false;
-    BattleMon m;
-    party_read(target,&m);
-    if (m.item==id) return false;
-    if (m.item ? !exchange_held(bag,id,m.item) : !bag_remove(bag,id,1)) return false;
+    int pocket=item->pocket;
+    if(row>=0 && (bag_id(bag,pocket,row)!=id || !bag_stack(bag,pocket,row)))return false;
+    uint16_t old=party_item(target);
+    if(old==id)return false;
+    if(old) {
+        if(!exchange_held(bag,id,old,row))return false;
+    } else if(!(row<0?bag_remove(bag,id,1):bag_remove_stack(bag,pocket,row,1)))return false;
     party_set_item(target,id);
     return true;
 }
@@ -725,6 +929,7 @@ bool bag_export(const Bag *bag,uint8_t *data,size_t len,uint8_t *tmhm,
 
 // Keep the last few visible icons. Each record has eight big-endian
 // RGBA5551 colors followed by 24x24 row-major CI4 pixels, high index first.
+#include "menu_pages.h"
 enum { ICON_BYTES=16+BAG_ICON_SIZE*BAG_ICON_SIZE/2, ICON_SLOTS=6 };
 
 static const uint8_t *load_icon(uint16_t id) {
@@ -737,23 +942,14 @@ static const uint8_t *load_icon(uint16_t id) {
     if (!item) return NULL;
     uint8_t *icon=records[next];
     cached[next]=0;
+    static MenuPages bank;
+    uint8_t scratch[ICON_BYTES] __attribute__((aligned(16)));
 #ifdef __mips__
-    static pi_addr_t base;
-    if(!base) {
-        if(dfs_rom_size("bag.icons")!=ITEM_COUNT*ICON_BYTES)return NULL;
-        base=dfs_rom_addr("bag.icons");
-        if(!base)return NULL;
-    }
-    data_cache_hit_invalidate(icon,ICON_BYTES);
-    dma_wait_finished(dma_read_async(icon,base+(item-items)*ICON_BYTES,ICON_BYTES));
+    const char *file="bag.icons";
 #else
-    FILE *in=fopen("filesystem/bag.icons","rb");
-    if (!in) return NULL;
-    bool ok=!fseek(in,(long)(item-items)*ICON_BYTES,SEEK_SET) &&
-            fread(icon,1,ICON_BYTES,in)==ICON_BYTES;
-    fclose(in);
-    if (!ok) return NULL;
+    const char *file="filesystem/bag.icons";
 #endif
+    if(!menu_page(&bank,file,ITEM_COUNT,ICON_BYTES,item-items,icon,scratch))return NULL;
     cached[next]=id;
     next=(next+1)%ICON_SLOTS;
     return icon;

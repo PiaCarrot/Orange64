@@ -38,7 +38,7 @@ static void all_lines(void) {
         assert(!island_read(line,copy,(unsigned)n,name,"Orange","Pokémon\npocket\n1234"));
         assert(!copy[0] && !name[0]);
     }
-    assert(ISLE_COUNT==493 && count==13 && max==676);
+    assert(ISLE_COUNT==1014 && count==34 && max==676);
     assert(!island_read(ISLE_NONE,text,sizeof(text),speaker,"Orange",NULL));
     assert(!island_read(ISLE_COUNT,text,sizeof(text),speaker,"Orange",NULL));
     assert(!island_read(ISLE_LaprasText,text,0,speaker,"Orange",NULL));
@@ -69,7 +69,7 @@ static void field_events(void) {
             }
         }
     }
-    assert(count==192 && trainers==25);
+    assert(count==476 && trainers==77);
     assert(!island_default(-1,ROOM_OUTSIDE,true,1));
     assert(!island_default(AREAS,ROOM_OUTSIDE,false,1));
     assert(!island_default(MIKAN,ROOM_COUNT,false,1));
@@ -100,8 +100,11 @@ int main(void) {
     expect(ISLE_CissyBeatenSignText,"","Mikan Island Gym\nCertified Trainers\nCross\nTracey\nOrange",NULL);
     expect(ISLE_MikanIslandGymSignText,"","Mikan Island Gym\nLeader: Cissy\nThe sincere, hot-blooded beauty!",NULL);
     expect(ISLE_ReceivedItemText,"","Orange received Bamboo Rod.","Bamboo Rod");
+    expect(ISLE_UseWhirlpoolText,"","Lapras used Whirlpool!","Lapras");
+    expect(ISLE_MayPassWhirlpoolText,"","It's a vicious whirlpool!\nA Pokémon may be able to pass it.",NULL);
+    expect(ISLE_NavelIslandSignpost_3Text,"","Navel Island Gym\nLeader: Danny\nThe cool, down-to-earth Hiker!",NULL);
     expect(ISLE_UsedSurfText,"","Lapras used Surf!","Lapras");
-    expect(ISLE_MartFinalPriceText,"Clerk","3 Poké Ball(s) will be P600.","3\nPoké Ball\n600");
+    expect(ISLE_MartFinalPriceText,"Clerk","3 Poké Ball(s) will be $600.","3\nPoké Ball\n600");
     expect(ISLE_PutItemInPocketText,"","Orange put the Potion in the Bag.","Potion\nBag");
     expect(ISLE_PokeScanTextNeedMore,"Charity","Catch 20 kinds of Pokémon first.\nYou need 8 more!","8");
     expect(ISLE_SentaPracticeScript_PerfectText,"Senta","All 45! You earned that Platinum Medal!",NULL);
@@ -117,6 +120,10 @@ int main(void) {
     assert(!strcmp(speaker,"Aria") && strstr(text,"stars fall like rain"));
     assert(island_read(island_next(ISLE_TangeloCrossEncounterText),text,sizeof(text),speaker,"Orange",NULL));
     assert(!strcmp(speaker,"Cross") && strstr(text,"I am Cross"));
-    puts("Island dialogue: 492 records, 13 continuations, 192 defaults and 25 trainer triples");
+    expect(island_next(ISLE_MateosHouseBrockText1),"Brock",
+           "Fwahaha! No problem! Consider that Crystal Onix found!",NULL);
+    expect(ISLE_PinkanIslandSignText,"",
+           "Pinkan Island\nTrespassers will be detained. Only Pokémon trainers with a Pokédex will be permitted.",NULL);
+    printf("Island dialogue: %d records, 34 continuations, 476 defaults and 77 trainer triples\n",ISLE_COUNT-1);
     return 0;
 }

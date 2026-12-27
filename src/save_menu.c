@@ -9,6 +9,7 @@ static const char *problem(SaveResult status) {
     case SAVE_NO_MEMORY:return "Not enough memory. Please try again.";
     case SAVE_UNAVAILABLE:return "No 128 KiB FlashRAM was detected.";
     case SAVE_DAMAGED:return "No readable save was found.";
+    case SAVE_LINK_PENDING:return "Finish the Transfer Pak trade at the PC.";
     case SAVE_UNSAFE:return "Finish this activity before saving.";
     default:return "Could not verify the save. Please try again.";
     }
@@ -24,7 +25,7 @@ bool save_input(SaveMenu *m,const SaveDevice *dev,Adventure *a,Game *g,Controls 
     m->resumed=false;
     bool title=a->mode==PLAY_TITLE;
     if(title)m->linked=false;
-    if(!m->page && title && m->info.status==SAVE_VALID && !c.reset && c.hour_step<=0) {
+    if(!m->page && title && m->info.status==SAVE_VALID && !c.reset && !c.hour_step) {
         MenuInput k=menu_keys(&m->keys,c.right,c.up,0,c.action,c.cancel,c.start,false,dt);
         if(k.x || k.y) {
             m->fresh=!m->fresh;
@@ -43,10 +44,14 @@ bool save_input(SaveMenu *m,const SaveDevice *dev,Adventure *a,Game *g,Controls 
         }
     }
     if(!m->page) {
-        bool chart=a->mode==PLAY_FIELD && g->map;
+        bool home=(a->mode==PLAY_ROOM || (a->mode==PLAY_FIELD && g->map)) && a->menu.page==START_LIST;
+        bool pressed=home && c.action && a->menu.cursor==START_SAVE;
+        bool chart=a->mode==PLAY_FIELD && g->map && (!a->menu.page || a->menu.page==START_MAP);
         bool pc=a->mode==PLAY_RECORDS && a->records.screen==RECORD_HOME && !a->records.action;
-        if(c.hour_step>=0 || (!chart && !pc) || a->pack.screen || a->notice ||
-           a->trials.active || a->trials.show_case || a->mart.active)return false;
+        if((!pressed && (c.hour_step>=0 || (!home && !chart && !pc))) ||
+           a->pack.screen || a->notice || a->views.active ||
+           a->pond.phase || g->fishing.rod || a->trials.active || a->trials.show_case || a->mart.active)return false;
+        m->close_start=pressed;
         quiet(g);g->sfx=SFX_MENU;
         if(m->retry || m->info.status==SAVE_UNAVAILABLE || m->info.status==SAVE_NO_MEMORY) {
             SaveInfo checked=save_probe(dev);
@@ -83,6 +88,7 @@ bool save_input(SaveMenu *m,const SaveDevice *dev,Adventure *a,Game *g,Controls 
         SaveResult code=save_store(dev,&m->info,a,g,stamp);
         if(code==SAVE_VALID) {
             m->linked=true;
+            if(m->close_start)start_close(a,g);
             snprintf(a->report,sizeof(a->report),"%s saved the game!",a->name);
             report(m,a->report);
             g->sfx=SFX_SAVE;

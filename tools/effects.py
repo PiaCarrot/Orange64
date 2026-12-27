@@ -1,6 +1,7 @@
 """Build the prompt and battle sound bank for streamed PCM playback.
 
 The WAV masters in art/sounds/iw come from the original PlaySFX routine.
+The edited camera recording lives separately under art/sounds/.
 Use tools/capture_sfx.rs and --capture to regenerate them from the source. The cartridge runs at 22,050 Hz with 8-bit signed PCM.
 Only the Python standard library is needed.
 """
@@ -9,7 +10,7 @@ from array import array
 import math
 import re
 from pathlib import Path
-import sound_blocks
+from audio import sound_blocks
 import mega_rescore
 import sys
 import wave
@@ -17,8 +18,10 @@ import wave
 ROOT = Path(__file__).resolve().parents[1]
 RATE = 22050
 FOLDER = ROOT / 'art/sounds/iw'
-SOUNDS = [(name,int(number,16),int(gain)) for name,number,gain in
-          re.findall(r'EFFECT\((\w+), (0x[0-9a-f]+), (\d+)\)', (ROOT/'src/effects.def').read_text())]
+rows = re.findall(r'^(LOCAL_)?EFFECT\((\w+), (0x[0-9a-f]+), (\d+)\)',
+                  (ROOT/'src/effects.def').read_text(), re.M)
+SOUNDS = [(name,int(number,16),int(gain)) for _,name,number,gain in rows]
+LOCAL = {name for local,name,_,_ in rows if local}
 assert 0 < len(SOUNDS) <= 255
 assert len({key for _,key,_ in SOUNDS}) == len(SOUNDS)
 
@@ -26,6 +29,8 @@ assert len({key for _,key,_ in SOUNDS}) == len(SOUNDS)
 def capture(source):
     FOLDER.mkdir(exist_ok=True,parents=True)
     for name,_,_ in SOUNDS:
+        if name in LOCAL:
+            continue
         data = array('h', (source/f'{name}.raw').read_bytes())
         if sys.byteorder!='little':
             data.byteswap()
@@ -43,7 +48,8 @@ def capture(source):
 
 
 def load(name):
-    with wave.open(str(FOLDER/f'{name}.wav'), 'rb') as source:
+    folder = FOLDER.parent if name in LOCAL else FOLDER
+    with wave.open(str(folder/f'{name}.wav'), 'rb') as source:
         assert source.getnchannels()==1 and source.getsampwidth()==2
         data = array('h', source.readframes(source.getnframes()))
         if sys.byteorder != 'little':
@@ -113,4 +119,4 @@ if __name__=='__main__':
             raise SystemExit('Regenerate the effect bank using tools/effects.py')
     else:
         args.output.write_bytes(data)
-    print(f'{len(data):,} bytes on cartridge')
+    print(f'{len(data):,} bytes in the source bank')

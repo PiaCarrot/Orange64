@@ -53,6 +53,14 @@ static float projected_height(int id,int side,int partner,int opponent) {
 }
 
 static void stage_anchors(void) {
+    assert(duel_footing(BD_CHARIZARD)==DUEL_REEF);
+    assert(duel_footing(BD_CHARIZARD_MEGA_Y)==DUEL_REEF);
+    assert(duel_footing(BD_DRAGONITE_PARTNER)==DUEL_REEF);
+    assert(duel_footing(BD_MAGIKARP)==DUEL_SWIM);
+    assert(duel_footing(BD_ONIX_CRYSTAL)==DUEL_SWIM);
+    assert(duel_footing(BD_WINGULL)==DUEL_HOVER);
+    assert(duel_footing(BD_ZAPDOS_GALAR)==DUEL_REEF);
+    assert(duel_footing(BD_ZAPDOS)==DUEL_HOVER);
     // Compare landmarks measured on the decoded neutral loops. The
     // fighter inside a formation keeps its diameter on its teammates.
     float lead=duel_size(BD_FALINKS).height*.403f;

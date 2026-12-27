@@ -10,6 +10,7 @@ static uint16_t previous[256];
 static LightSet origin;
 LightSet light;
 bool full_daylight;
+const LightSet *light_noon(void) {return &phases[LIGHT_DAY];}
 
 uint16_t *light_palette(void) {return current;}
 
@@ -26,13 +27,17 @@ void light_update(const Game *g) {
     static uint16_t palette[256];
     static float start;
     int p=island_phase(island_display(&g->clock));
-    if(bank!=field_district) {bank=field_district;target=-1;}
+    // A save can start indoors before its outdoor terrain has loaded.
+    // Key the cache to the palette in RAM so the first outdoor frame
+    // picks up the new inks even when the clock phase did not change.
+    unsigned district=overworld_district();
+    if(bank!=district) {bank=district;target=-1;}
     if (target!=p) {
         // Preserve each district's local ink ramp. Use the channel delta
         // from the GBC time palette for night, sunset, dawn and morning.
         const uint16_t *field=overworld_palette();
         for(int i=0;i<256;i++) {
-            if(bank==DIST_CAVE) {palette[i]=field[i];continue;}
+            if(cavern_district(bank)) {palette[i]=field[i];continue;}
             if(bank<=DIST_TANGELO || i==0) {palette[i]=outdoor_inks[p][i];continue;}
             int rgb=field[i]&1;
             for(int shift=1;shift<=11;shift+=5) {

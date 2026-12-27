@@ -287,7 +287,9 @@ def emit(r):
     assert "loadtrainerpair BUTCH, BUTCH_RADIO, CASSIDY, CASSIDY_RADIO" in r.read("maps/RaticateRadioB2F")
     assert "loaddoubletrainer COOLTRAINERM, OVALE_DOUBLES" in r.read("maps/Route34")
     add(stories["BUTCH", "BUTCH_RADIO"], stories["CASSIDY", "CASSIDY_RADIO"])
-    assert len(parties) < 65536 and len(rows) == 193
+    # Map opponents use 16-bit roster indices. Reserve 0xffff for misses.
+    assert len(parties) < 65536
+    assert 193 <= len(rows) == len(tournament) + len(stories) + 1 <= 65535
     table(output, "uint8_t party_records[]", parties, 20)
     output.append("static const char trainer_labels[] =")
     output.extend('    "' + text + '\\0"' for text in strings)

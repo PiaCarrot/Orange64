@@ -21,7 +21,17 @@ static const Profile profile[HOUSE_STYLES]={
     [MART_STYLE]={"Mart",7,6,2}, [GYM_STYLE]={"Gym",10,6,5},
     [EW_GATE_STYLE]={"East-west",8,6,4}, [NS_GATE_STYLE]={"North-south",8,6,4},
     [BARN_STYLE]={"Barn",7,6,4}, [CAVE_STYLE]={"Cave",7,4,3},
-    [CISSY_STYLE]={"Cissy",7,6,2}
+    [CISSY_STYLE]={"Cissy",7,6,2}, [ABANDONED_STYLE]={"Abandoned",7,6,2},
+    [RADIO_STYLE]={"Radio",12,8,6}, [FISH_LAB_STYLE]={"Magikarp lab",9,6,2},
+    [LODGE_STYLE]={"Lodge",7,6,3}, [GLASS_STYLE]={"Glassworks",7,6,2},
+    [CURIO_STYLE]={"Curio shop",9,6,4}, [RANGER_STYLE]={"Ranger",7,6,3},
+    [MANDARIN_HOME_STYLE]={"North cottage",6,5,2}, [CLOSED_STYLE]={"Twin windows",8,8,-1},
+    [GROVE_STORE]={"Fruit store",8,6,3},
+    [ALPINE_STATION]={"Cable station",7,6,3}, [ALPINE_HOME]={"Navel home",6,5,2},
+    [ALPINE_CENTER]={"Navel Center",7,6,2}, [ALPINE_MART]={"Navel Mart",7,6,2},
+    [ALPINE_GYM]={"Navel Gym",10,6,5}, [MORO_MUSEUM]={"Moro Museum",18,11,9},
+    [MORO_FLAT]={"Moro flat",8,2,3}, [MORO_HOME]={"Moro home",7,6,3},
+    [MORO_CENTER]={"Moro Center",7,6,3}, [MORO_MART]={"Moro Mart",7,6,3}
 };
 
 static FILE *fp;
@@ -74,7 +84,7 @@ static void model(int style) {
                 V a=v.point;
                 assert(v.u>=0 && v.u<64 && v.v>=0 && v.v<32 && v.shade<=0xffffff);
                 assert(a.x>=-1.1f && a.x<=b.w+1.1f && a.z>=-b.d-1.1f && a.z<=1.1f);
-                assert(a.y>=-.25f && a.y<h+.25f);
+                assert(a.y>=(style==MORO_MUSEUM?-3.78f:-.25f) && a.y<h+.25f);
             }
             order[q++]=k;
             run->count++;
@@ -98,10 +108,12 @@ static void model(int style) {
     printf("%-14s %3d quads %2d runs %5d bytes\n",p->name,n,nr,bytes);
 }
 static void budget(const char *region,int count,const int *ids) {
-    unsigned mask=0,n=0;
+    _Static_assert(HOUSE_STYLES<=64,"Style budget bitmask");
+    uint64_t mask=0;
+    unsigned n=0;
     assert(count<=BUILDING_MAX);
     for(int i=0;i<count;i++) {
-        unsigned bit=1u<<ids[i];
+        uint64_t bit=UINT64_C(1)<<ids[i];
         if(!(mask&bit))n+=entry[ids[i]].bytes;
         mask|=bit;
     }
@@ -134,6 +146,18 @@ int main(int argc,char **argv) {
     CHECK("Mikan",CENTER_STYLE,CENTER_STYLE,MART_STYLE,TRAD_STYLE,TRAD_STYLE,BERRY_STYLE,
           GYM_STYLE,EW_GATE_STYLE,NS_GATE_STYLE,BARN_STYLE,HOME_STYLE);
     CHECK("Thicket",TRAD_STYLE,CISSY_STYLE);
+    CHECK("Sunburst",EW_GATE_STYLE,CENTER_STYLE,GLASS_STYLE,GLASS_STYLE,GLASS_STYLE,
+          CAVE_STYLE,CAVE_STYLE,CURIO_STYLE,BEACH_STYLE);
+    CHECK("Mandarin",ABANDONED_STYLE,MANDARIN_HOME_STYLE,MANDARIN_HOME_STYLE,
+          MANDARIN_HOME_STYLE,CENTER_STYLE,MART_STYLE,RADIO_STYLE,FISH_LAB_STYLE,LODGE_STYLE,CLOSED_STYLE);
+    CHECK("Pinkan",CAVE_STYLE,LODGE_STYLE,RANGER_STYLE);
+    CHECK("Fukuhara",CAVE_STYLE,CENTER_STYLE);
+    CHECK("Kinnow",CAVE_STYLE,NS_GATE_STYLE);
+    CHECK("Route 57",EW_GATE_STYLE);
+    CHECK("Grapefruits",GROVE_STORE);
+    CHECK("Navel",EW_GATE_STYLE,LODGE_STYLE,ALPINE_STATION,ALPINE_HOME,
+          CAVE_STYLE,ALPINE_GYM,ALPINE_CENTER,ALPINE_MART);
+    CHECK("Moro",NS_GATE_STYLE,MORO_MUSEUM,MORO_FLAT,MORO_CENTER,MORO_MART,MORO_HOME);
     long bytes=ftell(fp);
     rewind(fp);
     word(HOUSE_ID);word(bytes);short_be(HOUSE_STYLES);short_be(HOUSE_PAGES);

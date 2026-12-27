@@ -20,8 +20,8 @@ import numpy as np
 from PIL import Image
 
 from cry_bank import SPECIES
-from pbr_geometry import decode
-from pbr_poses import JOINT, _concat, _track
+from creatures.pbr_geometry import decode
+from creatures.pbr_poses import JOINT, _concat, _track
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = library("build/model-sources/Battle-Revolution")

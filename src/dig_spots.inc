@@ -5,7 +5,7 @@ static const PartyMon *dig_user(const Adventure *a) {
     return index<0?NULL:party_peek(&a->party,index);
 }
 
-static bool shell_destination(Game *g) {
+static bool shell_destination(Game *g,int shell) {
     static const int8_t offsets[][2]={{1,0},{-1,0},{0,1},{0,-1}};
     // One original square spans four N64 floor cells. Choose a spot
     // within that square that Orange can reach from where she dug.
@@ -14,14 +14,14 @@ static bool shell_destination(Game *g) {
         bool occupied=false;
         for(int i=0;i<spot_count;i++) {
             const Spot *p=spots+i;
-            if(i!=V_SEASHELL && !collected(g,i) && p->x/SPAN==tx &&
+            if(i!=shell && !collected(g,i) && p->x/SPAN==tx &&
                p->z/SPAN==tz) {occupied=true;break;}
         }
         if(occupied)continue;
         float best=10;
         for(int v=0;v<SPAN;v++)for(int u=0;u<SPAN;u++) {
             int x=tx*SPAN+u,z=tz*SPAN+v;
-            if((unsigned)x>=WIDTH || (unsigned)z>=HEIGHT || area_at(x,z)!=VALENCIA)continue;
+            if((unsigned)x>=WIDTH || (unsigned)z>=HEIGHT || area_at(x,z)!=g->area)continue;
             char base=tile(x,z);
             if(base!='.' && base!='=' && base!=':' && base!='g')continue;
             if(g->guest && fabsf(x+.5f-g->guest_x)<1 && fabsf(z+.5f-g->guest_z)<1)continue;
@@ -29,7 +29,7 @@ static bool shell_destination(Game *g) {
             float dx=x+.5f-g->x,dz=z+.5f-g->z,r2=dx*dx+dz*dz;
             float error=fabsf(r2-1.48f*1.48f);
             if(r2<.84f*.84f || r2>=PICKUP_RANGE*PICKUP_RANGE || error>=best)continue;
-            g->unearthed=spots[V_SEASHELL];
+            g->unearthed=spots[shell];
             g->unearthed.x=x;g->unearthed.z=z;
             best=error;
         }
@@ -67,7 +67,7 @@ static void dig_answer(Adventure *a,Game *g,int action,bool yes) {
         island_motion(s,g,CUT_FREE,DIG_REVEAL,.59f);
         g->sfx=SFX_STRENGTH;
     } else if(dig_shell(i)) {
-        if(!shell_destination(g)) {
+        if(!shell_destination(g,i)) {
             caption(a,NULL,"There is no room for a shell here.",END_ISLE,false);
             return;
         }

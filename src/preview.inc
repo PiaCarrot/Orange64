@@ -6,7 +6,7 @@ void scene_preview(const PartyMon *raw,float seconds,float angle,surface_t *surf
     bool egg=party_is_egg(raw);
     int base=egg?0:bd_base_species(species);
     if(!egg) {
-        bool ok=monster_load_gender(0,species,party_shiny(raw),(raw->bytes[PM_FORM]&PARTY_FEMALE)!=0);
+        bool ok=monster_load_form(0,species,party_shiny(raw),raw->bytes[PM_FORM]);
         assert(ok);
         monster_play(0,MONSTER_IDLE,0);
     }
@@ -49,9 +49,12 @@ void scene_preview(const PartyMon *raw,float seconds,float angle,surface_t *surf
         egg_shell(x,z,t<.60f?t:0,0,angle);
         submit();
     } else {
-        monsters_begin(overworld_borrow(2,RING*16),RING);
+        monsters_begin(overworld_borrow(2,STAGE_RING_BYTES),STAGE_RING_BYTES/16);
         monsters_eye(0,eye,front);
-        monster_draw(0,0,0,0,.4f+angle,1,seconds);
+        if(base==BD_MAGIKARP) {
+            monster_swim(0,0);
+            monster_draw(0,0,0,0,1.48f+angle,1.015f,seconds);
+        } else monster_draw(0,0,0,0,.4f+angle,1,seconds);
     }
     rdpq_detach_wait();
     full_daylight=daylight;

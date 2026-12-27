@@ -22,26 +22,15 @@ from library import library
 import re
 import struct
 import subprocess
-from tempfile import TemporaryDirectory
+from qa_temp import scratch, scratch_env
 import zlib
 
-from cry_bank import SPECIES
+from cry_bank import NATIONAL
+from formats.monster_compact import read_alias
 
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT/'build/gallery-captures/Forms'
 SCALES = ROOT/'build/gallery-captures/gallery-scales.csv'
-# Complete the legacy sound index with later National numbers. The order
-# is the game's internal order, not the Orange Dex display sequence.
-# See https://pokemondb.net/pokedex/national for the National numbering.
-NATIONAL = dict(SPECIES)
-NATIONAL.update(enumerate((
-    690,691,692,693,700,674,675,686,687,714,715,679,680,681,704,705,706,
-    744,745,742,743,731,732,733,778,769,770,757,758,747,748,776,781,871,
-    870,688,689,840,841,842,999,1000,979,982,981,983,1011,1019,935,936,
-    937,980,864,863,865,866,862,904,903,900,901,899,802,
-),350))
-NATIONAL.update({415:808,416:809})
-assert sorted(NATIONAL)==list(range(1,419)) and len(set(NATIONAL.values()))==418
 GROUPS = [(419,419,'Partners'),(420,437,'Alola'),(438,453,'Galar'),
           (454,464,'Hisui'),(465,468,'Paldea'),(469,480,'Valencia'),
           (481,482,'Crystal'),(483,483,'Special'),(484,488,'Partners'),
@@ -57,11 +46,11 @@ def directory():
     for source in ('forms','mega','monsters','pbr'):
         with (ROOT/'filesystem'/(source+'.bin')).open('rb') as f:
             magic,count,n,start,version=struct.unpack('>4sHHII',f.read(16))
-            assert magic==b'IWM1' and start==16*(count+1) and n>=553 and version in (4,5)
+            assert magic==b'IWM1' and start==16*(count+1) and n>=553 and version in (4,5,6,7,8)
             f.seek(start)
             table=f.read(2*n)
         for i in range(1,553):
-            row,color=table[i*2:i*2+2]
+            row,color=read_alias(table,i*2)
             assert row<=count
             if not row or (source=='monsters' and i==254) or (source=='mega' and i<502):
                 continue
@@ -273,13 +262,14 @@ def _measure(check=False):
     key=_measurement_key()
     SCALES.parent.mkdir(parents=True,exist_ok=True)
     compiler=os.getenv('HOST_CC','gcc.exe' if os.name=='nt' else 'cc')
-    with TemporaryDirectory(dir=SCALES.parent) as tmp:
+    with scratch('gallery-scales-') as tmp:
+        env=scratch_env(tmp)
         program=Path(tmp)/('probe.exe' if os.name=='nt' else 'probe')
         try:
             subprocess.run([compiler,'-Isrc','-std=c11','-O2','-Wall','-Wextra','-Werror',
                             'tests/gallery_scales.c','src/battle_data.c','-lm','-o',
-                            program.relative_to(ROOT).as_posix()],cwd=ROOT,check=True)
-            contents=subprocess.check_output([program],cwd=ROOT,encoding='ascii')
+                            program.relative_to(ROOT).as_posix()],cwd=ROOT,env=env,check=True)
+            contents=subprocess.check_output([program],cwd=ROOT,env=env,encoding='ascii')
         except (OSError,subprocess.CalledProcessError) as exc:
             raise RuntimeError('Run python3 tools/model_guide.py --measure with a host C '
                                'compiler. The resulting CSV also works on Windows.') from exc

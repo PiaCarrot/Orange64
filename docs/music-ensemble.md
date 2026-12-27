@@ -1,8 +1,8 @@
 # IslandWalker 64 ensemble score
 
-The cartridge plays 69 individually arranged MIDI cues through one streamed
-instrument bank. The 68 Game Boy Color cues follow IslandWalker’s original
-assembly scores. The flight cue uses the supplied two-port `Soaring.mid`.
+The cartridge plays 91 MIDI cues through one streamed
+instrument bank. The 89 Game Boy Color cues follow IslandWalker’s original
+assembly scores. The flight and Ho-Oh cues use the supplied MIDI files.
 
 ## Listening
 
@@ -11,9 +11,9 @@ Music Room, select a title and press **A**. **Z** mutes the music. A good
 pair to start with is **03 Route 49 Night** and **14 Orange Gym**.
 
 Open `preview/Music/Arranged/index.html` in the optional archive. The player has
-81 minutes of Nintendo 64 music. **A** selects the Nintendo 64 and
+nearly 95 minutes of Nintendo 64 music. **A** selects the Nintendo 64 and
 **B** selects the Game Boy Color. Switching keeps the musical position.
-The comparison controls cover 143 paired passages and three N64-only Soaring passages.
+The comparison controls cover 182 paired passages, plus three N64 passages each for Soaring, Skateboard and Ho-Oh.
 Turn off **Play both** to jump and keep listening.
 The buttons work offline, including when you open the HTML file directly.
 
@@ -91,7 +91,7 @@ may interpret release times, stereo balance and reverb differently.
 | 46 Altering Cave | A quiet mallet echo follows the crystal line by half a beat. Each eleven-beat percussion cycle moves the wood accents left and right against the 32-beat canon. They meet after 352 beats. |
 | 47–48 Route 50 | Brass and pan carry the day version through Routes 50–52. Harp, guitar and vibraphone take the slower night arrangement without drums. |
 | 49 Tangelo Jungle | The flute answers isolated wood calls. Hand drums enter after the long rests, and the bass holds three ascending notes below the return. |
-| 50–53 Mikan Island, Thicket, Gym and Ranch | Strings follow the town's wave melody. In the thicket, bass and melody switch channels. Marching horns play the Gym's field theme. A two-part waltz leads to the ranch. |
+| 50–53 Mikan Island, Thicket, Gym and Ranch | Shakuhachi answers the steel pans in town. Koto carries into the thicket. Marching horns play the Gym's field theme. Listen for the ocarina in the ranch waltz. |
 | 54–55 Route 53 | Two gate themes, one with the drum roll and one without. Compare the high six-note figure over the loop point. |
 | 56–58 Rocket Overture, Meet Tracey and Meet Cross | Three short story introductions. Electric guitar follows the Rocket octave punches. Strings swell through Tracey's second phrase. The Cross introduction starts on percussion alone. |
 | 59 Heal | Vibraphone, piano and harp play the non-looping Pokémon Center chime. |
@@ -101,13 +101,27 @@ may interpret release times, stereo balance and reverb differently.
 | 67 Leader's Last Stand | The leader's brass call returns on guitar. The band drops into short synchronized stops and a rising slide before the refrain. |
 | 68 Soaring | Flute, horns and trumpets carry the melody over piano, harp, bass, strings and the arena kit. |
 | 69 Dive | Harp and vibraphone pass the melody to flute, strings and piano. A music box echoes the upper line. |
+| 70–71 Mandarin North and Raticate Radio | A drumless flute phrase passes to guitar and vibraphone. The broadcast answers with muted guitar, low brass and a high electric guitar solo. |
+| 72–74 Route 68 South, Sunburst Island, Crystal Cave | Pans and marimba follow the southern channel. Flute and hand percussion introduce Sunburst. Harp, pizzicato strings and music box take over in the cave. |
+| 75–76 Route 55 | Pans and nylon guitar in sunlight, harp and vibraphone after dark. Listen for the middle flute line in both. |
+| 77–78 Pinkan Island | Steel pan and marimba give way to vibraphone and harp. Night skips percussion and leaves the original wave part exposed. |
+| 79–81 Meet Looker, Meet Yellow, Four Island | A brass call over pizzicato, a trumpet reply to the flute and the returning steel pans give the three story cues their own colours. |
+| 82 Magikarp | Steel pans take the two-note pickup. Flute answers over offbeat nylon guitar, and vibraphone catches the falling triplet in Millsweet’s fishing game. |
+| 83 Skateboard | Listen for the pickup before the first downbeat, the high marimba answer and the returning guitar. On the board, open the Sea Map and press C-right to switch between the skating cue, area music and silence. |
+| 84 Ho-Oh | Both shamisen parts share a channel. The koto and shakuhachi play over the strings and timpani. |
+| 85–86 Yambera | Steel pan and guitar carry the day theme. At night the ocarina takes the lead over a slower harp part. Both scores keep the finger bass and drums. |
+| 87 Fukuhara-Cave | The six rooms of the present-day mountain use the Union Cave sequence. |
+| 88 Mt-Navel | All three ice floors use the Mt. Navel score. |
+| 89 Blood-Moon | The Ruins of Alph interior sequence takes over during the Blood Moon event. |
+| 90 Orange-Opening | Steel pan moves between the speakers over strings, bass and drums. |
+| 91 Orange-Title | Brass opens with a slide over strings, finger bass and the arena kit. |
 
-The ensemble cues have 83,927 note attacks across the intros and one pass.
+The ensemble cues have 106,323 note attacks across the intros and one pass.
 Each score keeps its conductor, tempo changes,
 resolution of 480 ticks per quarter note, and `loopStart` and `loopEnd`
 positions where present. Releases precede markers and new attacks on simultaneous ticks.
-All timing is driven by audio samples. There are 12,380 pitch-wheel events
-in 49 cues. The pulse sweeps use the CGB register's exponential trajectory
+All timing is driven by audio samples. There are 22,880 pitch-wheel events
+in 64 cues. The pulse sweeps use the CGB register's exponential trajectory
 at its programmed pace. A single linear semitone ramp loses the opening
 curl. The longer pulse phrases retain selected delayed vibrato, with a
 narrower range for acoustic instruments. Chords use separate channels
@@ -120,8 +134,8 @@ reply, Kukui's four-beat stop and the shared rest in Evolution. The
 arrangements also contain new harmonies and percussion. The optional
 `tests/ensemble_compare.py` audit checks all original attacks, with
 per-song results in `preview/Music/Arranged/GBC/driver.json`. A comparison
-of the two chip pulse voices, wave channel and noise found 46,871 pitched
-attacks, 17,756 percussion attacks and 35 nonzero hardware sweeps. The
+of the two chip pulse voices, wave channel and noise found 54,237 pitched
+attacks, 20,293 percussion attacks and 35 nonzero hardware sweeps. The
 audit skips silent initialization notes. Unisons may
 share an instrument. Pitches can move by octaves.
 
@@ -139,7 +153,7 @@ The melodic lines contain 439 attacks, or 453 including that duplicate.
 The ensemble retains every pitch, onset and doubled unison. All 35
 written breaks stay clear of new notes and held chords. The two pulse
 voices and the wave part delay their vibrato by 18, 20 and 22 frames.
-`tools/ensemble_stars.py` applies those gestures to the solo instruments
+`tools/audio/ensemble_stars.py` applies those gestures to the solo instruments
 and lets the other strings hold their harmony underneath. The cartridge
 adds 13,714 bytes of MIDI and reuses the exact same bank.
 
@@ -150,8 +164,19 @@ dc2ab13c3a1f7d349097b45c83136dbdfd1a9dcd. In this version Mikan uses
 its own island theme. Mikan Thicket uses National Park. The Gym building
 and the leader battle have different cues. Routes 50–52 share a day and
 night pair. Both Route 53 gate floors use the second route pair. The
-17 scores add 142,913 MIDI bytes. All earlier scores and the complete
-instrument bank stay byte-identical.
+17 scores add 142,913 MIDI bytes.
+
+The Mikan arrangements use three presets in `art/instruments/Mikan.sf2`
+from the supplied Mystical Ninja Starring Goemon bank. The source programs
+for shakuhachi, shamisen and koto are 32, 33 and 15. The town uses all
+three. The thicket keeps the koto and uses the flute sparingly. The ranch
+uses the separate preset in `art/instruments/Ocarina.sf2` from
+`zelda3sf2.zip`. Its first entrance is around 14.5 seconds in.
+
+The editor copies preserve the sampled instruments. The converter in
+`tools/audio/ensemble_bank.py` adapts the tuning and loop points for SF64 and
+selects the key ranges played in the score. Keep both small SF2 files
+alongside the original source bank when rebuilding the music.
 
 The Heal fanfare lasts 2.260265 seconds. The sequence reader returns a
 terminal event after the final delta, and the mixer retires its callback
@@ -195,7 +220,7 @@ bytes. The earlier 65 MIDI files and listening comparisons are unchanged.
 
 ### Flight and the reef
 
-`tools/ensemble_rides.py` reads the fifteen staves of `music/Soaring.mid`
+`tools/audio/ensemble_rides.py` reads the fifteen staves of `music/Soaring.mid`
 separately because two MIDI ports reuse channel numbers. At 150 BPM the
 one-beat pickup and four bars last 6.8 seconds. The next 43 bars make
 a 68.8-second loop. Store the repeated passage only once. The arrangement
@@ -204,25 +229,81 @@ has 1,887 note attacks.
 Dive uses `music/Source/orangedive.asm`. Its 1,339 note attacks span a
 19.288-second introduction and a 67.507-second loop. The original and
 the N64 arrangement can be compared in the album. Soaring has no GBC
-counterpart. These two scores reuse the same 951,729-byte instrument bank.
+counterpart. These two scores reuse the shared instrument bank.
 
 Surf stays on the local score. Flying and diving play their own cues.
 Landing or surfacing restores the local music, including Falling Stars
 during a shower.
+
+### Mandarin North through Pinkan
+
+The region adds thirteen cues in `tools/audio/ensemble_pinkan.py`. The cue table
+keeps IslandWalker's internal identifiers. For example, `MUSIC_ROUTE_69`
+plays on Route 68 South and `MUSIC_SQUISHY` is the Route 55 day theme.
+`MUSIC_CIANWOOD_CITY` supplies Mandarin North. Each source score keeps
+its own melody, tempo and loop boundaries. Night arrangements use their
+separate original channel data. The first 69 cartridge sequences and the
+complete bank remain unchanged.
+
+### Ho-Oh
+
+The Music Room and wild Ho-Oh in Battle Practice use the same cue.
+`tools/audio/ensemble_hooh.py` reads the supplied `art/music/Ho-Oh.mid`,
+keeps the tempo changes and merges the two shamisen parts. All 946
+shamisen attacks survive as 932 onsets after merging simultaneous unisons.
+The eight-channel conversion prioritizes the melody and rhythm, trimming
+doubled notes and secondary parts to leave room for note releases.
+
+### Yambera
+
+The town and all four house floors use track 85 by day and track 86 from
+20:00 through 03:59. `tools/audio/ensemble_yambera.py` reads the original
+`art/music/yambera.asm` and `art/music/yamberanight.asm` directly. The
+two pulse channels, wave channel and noise channel each keep a separate
+part. The night melody uses the ranch’s ocarina (bank 0, program 79)
+with the original delayed vibrato. The harp, finger bass and island kit
+keep their own parts and the night tempo.
+
+Both scores open with eight beats and repeat for 96 beats. The day
+loop lasts 57.260 seconds and the night loop lasts 61.479 seconds.
+`tests/ensemble_assets.py` compares the pitch, start, release and velocity
+of all 724 day and 508 night attacks against the four-channel exports.
+The Music Room recordings of both cues repeated within one sample of the
+score clock in emulation, with zero empty audio queues.
+Run `make check-yambera-music` with the music tools installed to
+regenerate both scores under `build/qa-temp/` and compare them with
+the cartridge files. This check uses the two local ASM files.
+
+### Opening and title
+
+`tools/audio/ensemble_east.py` converts `art/music/orange-title.asm` and
+`art/music/orange-title-part2.asm` directly. Each pulse part, the wave
+part and the noise part have separate MIDI channels. The first pulse uses
+CC10 for five changes of stereo position in the opening and six on the
+title. The title's slide and both scores' vibrato use the pitch wheel.
+The other parts stay centered.
+
+Both performances play once. Each stops when the last of the four
+source channels returns, including its trailing rests. Orange-Opening has
+576 attacks across 49.838868 seconds. Orange-Title has 299 attacks across
+14.729412 seconds. To check the local source, conductor, stereo changes,
+note events and installed files, run `python -B -X utf8 tests/score_opening.py`.
+The test needs no external music archive.
 
 ## Rebuilding the cartridge music
 
 Ordinary ROM builds and `make music-test` use checked-in cartridge files.
 The archived full instrument bank also supports a self-contained music rebuild. The paths beginning with `music/` below are inside the optional library. Supply `IW_ARCHIVE` if it lives outside the default sibling directory.
 
-1. Keep `music/*.mid`, `music/Source/*.asm` and `src/scores.def`.
+1. Keep `music/*.mid`, `music/Source/*.asm`, the project's `art/music/`
+   files and `src/scores.def`.
    The source assembly and first-pass transcriptions are indexed in
    `music/Tracks.md`.
 2. Keep `music/Source/Ensemble.sf2`. The sample credits are in `music/Source/Ensemble.md`.
    The default build verifies its hash. To audition an edited source bank,
    pass `--ensemble-source` through `MUSIC_INPUTS`.
 3. Use Python with NumPy and mido. This workspace uses Windows Python 3.12,
-   NumPy 1.26.4, the existing `.sdk/synth` copy of mido 1.3.3 and WSL
+   NumPy 1.26.4, mido 1.3.3 from the [optional library](../art/README.md#optional-library) and WSL
    libdragon's `audioconv64`. From the project root in WSL, run
 
 ```sh
@@ -264,7 +345,7 @@ the classic scores and bank separately in `build/islesound/classic/`.
 
 ## Instrument sources and budget
 
-`tools/ensemble_bank.py` selects only played key ranges. It reads the
+`tools/audio/ensemble_bank.py` selects only played key ranges. It reads the
 Colosseum presets as mono multisamples and decodes the supplied Stadium 2
 instrument and drum tables. It verifies the original ADPCM loop state,
 retunes for integer roots and filters samples before reducing their rate.
@@ -277,18 +358,25 @@ No song recordings or Battle Revolution music enter the bank.
 | Colosseum, bank 0 | 0 piano, 8 harp, 11 vibes, 25 acoustic guitar, 27 electric guitar, 28 muted guitar, 29 electric power chords, 32 finger bass, 46 pizzicato, 47 timpani, 49 legato, 74 flute |
 | Stadium 2, bank 0 | 13 marimba, 35 bass, 44 short strings, 50 bowed strings, 60 horns, 62 brass |
 | Earlier project bank, bank 0 | 10 music box, 34 picked bass, 114 pans |
+| Mikan, bank 0 | 77 shakuhachi, 79 ocarina, 106 shamisen, 107 koto |
 | Percussion, bank 128 | 8 island kit, 16 arena kit |
 
 | Cartridge resource | Bytes |
 | --- | ---: |
-| 69 type 0 MIDIs | 723,387 |
-| SF64 v4, 23 presets, 77 zones, 74 streamed waves | 951,729 |
-| Total | 1,675,116 |
+| 91 type 0 MIDIs | 940,698 |
+| SF64 v4, 27 presets, 83 zones, 80 streamed waves | 1,006,986 |
+| Total | 1,947,684 |
 | Increase for the two rides | 25,974 |
+| Increase from Mandarin North through Pinkan, including fishing | 88,482 |
+| Skateboard | 7,204 |
+| Ho-Oh and the additional instruments | 96,564 |
+| Yambera day and night | 14,752 |
+| Eastern caves and Blood Moon | 49,328 |
+| Opening and title | 16,238 |
 
 On the project MIPS build the decoded bank metadata, pointers, waveform
-states, names and aligned extra headers account for about 37,070 bytes
-of persistent RAM, down 19,422 bytes. This estimate excludes allocator
+states, names and aligned extra headers account for about 40,192 bytes
+of persistent RAM. This estimate excludes allocator
 overhead, synth and mixer allocations. The bank preloads no attack PCM.
 Music retains the two eight-channel players, shared 18-voice synth and
 paged score reader. Peak held notes are nine. Across all songs the peak
@@ -304,21 +392,22 @@ are archived locally under `build/islesound/rev19/`.
   drum onset and melodic pitch onset is accounted for. Five early cues
   have 165 octave changes between them. Later arrangements keep all editor melodic pitches
   and start ticks. Unisons can share a note. The 54 shared rests in the
-  original 17 regional scores and the 27 in Leader's Last Stand stay clear.
+  original 17 regional scores, 27 in Leader's Last Stand and 35 in the
+  new island arrangements stay clear.
   The driver comparison checks all four Rocket Admin sweeps, the 100 octave
   replies in Rocket Boss and each step of the leader's rising guitar slide.
 - `make music-test` runs the game's paged and resident MIDI reader at
   22,047, 22,050 and 32,000 Hz for 24 loops per looping cue and the
-  exact ends of all six fanfares. The test compares
+  exact ends of the opening, title, healing chime and five medals. The test compares
   sample clocks, repeat events, program and controller data, velocities,
   note counts, peak polyphony and an independent event fingerprint.
-- The 4 MiB angrylion audition uses the controller to start each song
+- The Angrylion audition uses the controller to start each song
   through the Music Room. The capture tool checks the MIDI and instrument
   bytes embedded in DragonFS against `filesystem/` and saves the ROM hash
   with each recording. The commands below record under `build/islesound`.
 
 ```sh
-IW_CORE_DIR="$PWD/.sdk/test" IW_DRAM=4 /usr/bin/python3 -B tests/ensemble_capture.py \
+IW_DRAM=8 /usr/bin/python3 -B tests/ensemble_capture.py \
   --stage . --output build/islesound --tag room --watch-starves
 python.exe -B -X utf8 tests/ensemble_listen.py \
   --stage . --output build/islesound --tag room --compare preview/Music/Arranged
@@ -341,7 +430,9 @@ intentionally changing an arrangement.
 The listening test checks the captured bank and score hashes, peak,
 stereo and quarter-second levels, frozen samples, and six separate seconds
 of each repeated phrase. The first 67 songs produced 4,676 seconds of
-audio and peaked at 25,328 out of 32,767. All captures finished with zero
+audio and peaked at 25,328 out of 32,767. The thirteen early test recordings
+through Pinkan add 793 seconds and peak at 20,543. Their measured repeats
+were within one sample of the score clock. All captures finished with zero
 empty audio queues. Each measured repeat landed within two samples of the
 score clock. The test allows repeated silent samples only inside measured
 rests in the MIDI. These measurements are from emulation.

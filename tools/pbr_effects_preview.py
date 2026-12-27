@@ -13,6 +13,7 @@ from pathlib import Path
 from struct import unpack_from
 
 from PIL import Image
+from library import library, preview_root
 
 ROOT = Path(__file__).resolve().parents[1] / 'build/pbrfx'
 
@@ -122,8 +123,9 @@ def catalog(source, only=()):
 
 def main():
     cli=ArgumentParser(description=__doc__)
-    cli.add_argument('--source',type=Path,default=ROOT/'report')
-    cli.add_argument('--out',type=Path,default=ROOT/'Battle-layers.html')
+    report = ROOT/'report'
+    cli.add_argument('--source',type=Path,default=report if report.is_dir() else library('build/pbrfx/report'))
+    cli.add_argument('--out',type=Path,default=preview_root()/'pbrfx/Battle-layers.html')
     cli.add_argument('--moves',type=int,nargs='+')
     args=cli.parse_args()
     page=catalog(args.source,args.moves)

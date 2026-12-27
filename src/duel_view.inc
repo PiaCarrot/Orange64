@@ -125,6 +125,7 @@ static void announce(const char *one,const char *two) {
     if(width>296)width=296;
     round_rect(12,189,width,39,DEEP);
     round_rect(12,187,width,39,PAGE);
+    dialogue_trim(12,187,width,39);
     ui_left(26,*two?192:200,one,PAGE,TYPE,text_width(one,true)<=265);
     if(*two)ui_left(26,209,two,PAGE,TYPE,text_width(two,true)<=265);
 }
@@ -153,12 +154,13 @@ static void battle_page(const Duel *d,bool meter) {
               text_width(second,true)<=w-pad-reserve;
     round_rect(x,y+2,w,h,DEEP);
     round_rect(x,y,w,h,PAGE);
+    dialogue_trim(x,y,w,h);
     int top=y+h/2-(body?14:12);
     if(reply) {
         const char *name=reply->speaker[0]?reply->speaker:d->trainer->name;
         int length=text_width(name,false),width=length<40?66:length+26;
-        fill(x,y-13,width,15,TAB);
-        ui_left(x+(width-length)/2,y-10,name,TAB,PAGE,false);
+        fill(x,y-13,width,15,frames[text_frame].dark);
+        ui_left(x+(width-length)/2,y-10,name,frames[text_frame].dark,PAGE,false);
     }
     ui_left(x+pad,top+(*second?0:8),first,PAGE,TYPE,body);
     if(*second)ui_left(x+pad,top+16,second,PAGE,TYPE,body);
@@ -208,6 +210,27 @@ static void duel_paint(const Duel *d) {
         for(int i=1;i<(b->doubles?4:2);i+=2)if(d->visible[i])status_panel(d,i);
     }
     if(sending && d->elapsed>=(d->incoming?DUEL_TEAM_THROW+.1f:duel_full_draw(d)?DUEL_SWAP_THROW:.99f))return;
+    if(b->phase==BATTLE_SWITCH_REQUIRED || b->phase==BATTLE_SHIFT_OFFER) {
+        bool shift=b->phase==BATTLE_SHIFT_OFFER;
+        int top=shift?167:183;
+        round_rect(12,top+2,190,227-top,DEEP);
+        round_rect(12,top,190,227-top,PAGE);
+        if(shift && d->trainer) {
+            const char *name=d->trainer->name;
+            int width=text_width(name,false)+26;
+            fill(12,top-13,width,15,TAB);
+            ui_left(25,top-10,name,TAB,PAGE,false);
+        }
+        ui_left(25,top+6,d->line[0],PAGE,TYPE,text_width(d->line[0],true)<=165);
+        if(shift)ui_left(25,189,d->line[1],PAGE,TYPE,true);
+        ui_button(31,209,'A',PAGE,MARINE);
+        ui_left(43,211,"Choose",PAGE,TYPE,false);
+        ui_button(121,209,'B',PAGE,MARINE);
+        ui_left(133,211,shift?"Stay":"Run",PAGE,TYPE,false);
+        command_bar(183,!d->move,"Switch",CMD_TEAM);
+        command_bar(206,d->move,shift?"Stay":"Run",shift?CMD_FIGHT:CMD_RUN);
+        return;
+    }
     if(waiting) {
         for(int i=0;i<(b->doubles?4:2);i+=2)if(d->visible[i])status_panel(d,i);
         if(d->aiming) {

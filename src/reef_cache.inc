@@ -1,3 +1,5 @@
+#include "field_tags.h"
+
 // Fixed, full-size reef rocks keep the same twelve corners. A compact
 // CPU cache stores only the packed positions and facet normals. Wind,
 // tides, the smaller companions and the far growth band stay dynamic.
@@ -6,7 +8,7 @@ typedef struct {
     ReefPoint rim[6],foot[6];
     float nx[6],nz[6],c,s;
     Color face[6];
-    unsigned key,age;
+    ReefTag tag;
 } ReefShape;
 enum {REEF_BUCKETS=8,REEF_WAYS=4};
 static ReefShape shoals[REEF_BUCKETS][REEF_WAYS];
@@ -41,17 +43,19 @@ static ReefShape *reef_fixed(int tx,int tz,float x,float z,float w,float d,float
                              float turn,unsigned h,bool tidal,bool foam) {
     // A position can be visible on either side of a district crossing.
     // Cache vertices in each district's own coordinate system.
-    unsigned key=(field_district<<27)|((uint32_t)(tx+128)<<17)|((uint16_t)tz<<1)|tidal;
-    if(!foam)key|=1u<<31;
-    ReefShape *row=shore_shapes?shore_shapes[h&(SHORE_SETS-1)]:shoals[h>>29],*r=row;
+    uint32_t key=reef_position(field_district,tx,tz);
+    ReefShape *row=shore_shapes?shore_shapes[h&(SHORE_SETS-1)]:shoals[h>>29];
+    ReefShape *oldest=row,*r=NULL;
     for(int i=0;i<REEF_WAYS;i++) {
-        if(row[i].age && row[i].key==key) {r=row+i;break;}
-        if(row[i].age<r->age)r=row+i;
+        if(reef_hit(&row[i].tag,key,tidal,foam)) {r=row+i;break;}
+        if(row[i].tag.age<oldest->tag.age)oldest=row+i;
     }
     Color tone=rock_tint(h);
-    if(!r->age || r->key!=key) {
+    if(!r) {
         Pt foot[6],rim[6];
-        r->key=key;r->c=cosf(turn);r->s=sinf(turn);
+        r=oldest;
+        r->tag.position=key;r->tag.tidal=tidal;r->tag.foam=foam;
+        r->c=cosf(turn);r->s=sinf(turn);
         rock_edges(x,z,w,d,height,r->c,r->s,h,1,foot,rim);
         for(int j=0;j<6;j++) {
             int m=(j+1)%6;
@@ -62,7 +66,7 @@ static ReefShape *reef_fixed(int tx,int tz,float x,float z,float w,float d,float
             r->face[j]=rock_face(r->nx[j],r->nz[j],j,tone,h);
         }
     }
-    r->age=++reef_tick;
+    r->tag.age=++reef_tick;
     for(int j=0;j<6;j++) {
         if(r->nx[j]*(eye_x-x)+r->nz[j]*(eye_z-z)<-1.6f)continue;
         int m=(j+1)%6;
@@ -98,15 +102,20 @@ static OuterReef *outer_reef;
 
 static inline unsigned char *reef_saved(unsigned h,int x,int z,T3DVertPacked *out) {
     if(outer_reef) {
+        uint32_t key=reef_position(field_district,x,z);
+        // A chain of adjacent reefs can fall in the same bucket. Check
+        // neighbours before evicting to keep stable views stable.
         unsigned slot=h&(OUTCROPS-1);
-        uint32_t key=(field_district<<27)|((uint32_t)(x+128)<<16)|(uint16_t)z;
-        unsigned char *p=(unsigned char *)outer_reef->points[slot];
-        if(outer_reef->tag[slot]==key) {
-            memcpy(out,p,REEF_BYTES);
-            return NULL;
+        for(unsigned k=0;k<4;k++) {
+            unsigned i=(slot+k)&(OUTCROPS-1);
+            if(outer_reef->tag[i]==key) {
+                memcpy(out,outer_reef->points[i],REEF_BYTES);
+                return NULL;
+            }
+            if(!outer_reef->tag[i]) {slot=i;break;}
         }
         outer_reef->tag[slot]=key;
-        return p;
+        return (unsigned char *)outer_reef->points[slot];
     }
     unsigned bucket=(h>>22)&(REEF_SETS-1);
     uint16_t tag=((unsigned)x<<8)|(uint8_t)z;
@@ -125,20 +134,14 @@ static inline unsigned char *reef_saved(unsigned h,int x,int z,T3DVertPacked *ou
 
 // Match the position, orientation, height and skew of the full-size
 // reef. Keep distant silhouettes irregular as they lower into the tide.
-static void reef_stack(int tx,int tz,float x,float z,float w,float d,float height,float turn,
-                       unsigned h,float growth) {
+static inline T3DVertPacked *reef_slot(void) {
     // Both reservations stay in the same chunk, in reverse order.
     next_quad(FAR_BASALT);
-    T3DVertPacked *q=next_quad(FAR_BASALT);
-    unsigned char *keep=NULL;
-    // Indoor stones pass (0,0) because they have no field cache key.
-    if(tx && (outer_reef || mid_reef.data) && growth==1) {
-        keep=reef_saved(h,tx,tz,q);
-        if(!keep)return;
-    }
+    return next_quad(FAR_BASALT);
+}
+static void reef_stack(T3DVertPacked *q,float x,float z,float w,float d,float height,float turn,
+                       unsigned h) {
     float c=cosf(turn),s=sinf(turn);
-    float scale=.5f+.5f*growth;
-    w*=scale;d*=scale;height*=growth;
     float k=.36f+.023f*((h>>17)&15);
     float slope=.18f+.022f*((h>>24)&7);
     float lean=w*.34f*(1-k);
@@ -155,5 +158,13 @@ static void reef_stack(int tx,int tz,float x,float z,float w,float d,float heigh
         float a=u*k+lean,b=v*k+d*.064f;
         put_corner(q,i,P(x+a*c+b*s,y,z-a*s+b*c),shade(tone,214+((h>>(i*3))&31)),l,m);
     }
-    if(keep)memcpy(keep,q,REEF_BYTES);
+}
+
+static inline void reef_tide(T3DVertPacked *q,float growth) {
+    // Only the height of the four top vertices changes at the horizon.
+    // Keep the full shape cached and sink the copy sent to the RSP.
+    if(growth<1.f)for(int i=0;i<4;i++) {
+        int16_t *p=t3d_vertbuffer_get_pos(q,i);
+        p[1]=(p[1]+6)*growth-6;
+    }
 }

@@ -5,87 +5,95 @@
 #include "rig_data.h"
 #include "people_data.h"
 #include "coaches.inc"
+#include "coach_stream.h"
+#include "outfits.h"
 #include <t3d/t3d.h>
 #include <math.h>
 #include <string.h>
 
-// The compiler in tools/cast.py orders batches by material. Their vertex
+// The compiler in tools/characters/cast.py orders batches by material. Their vertex
 // indices are local to a single RSP DMA. All multi-byte fields are big endian.
 __asm__(".pushsection .rodata\n.balign 16\n"
         "hero_close:\n.incbin \"art/hero_close.mesh\"\n.balign 16\n"
         "hero_far:\n.incbin \"art/hero_far.mesh\"\n.balign 16\n"
         "hero_wide:\n.incbin \"art/hero_wide.mesh\"\n.balign 16\n"
+        "coral_eye:\n.incbin \"art/coral_eye.mesh\"\n.balign 16\n"
+        "sea_ruby:\n.incbin \"art/sea_ruby.mesh\"\n.balign 16\n"
         "hero_mesh:\n.incbin \"art/hero.mesh\"\n.popsection");
+extern uint8_t coral_eye[],sea_ruby[];
 extern uint8_t hero_mesh[],hero_close[],hero_far[],hero_wide[];
 enum { FACE_W=64, FACE_H=32 };
-typedef struct {
-    int16_t x,y,z;
-    uint16_t joint;
-    uint32_t rgb;
-    int16_t u,v;
-} Point;
-typedef struct {
-    uint16_t vertices, triangles, material, indices;
-    Point v[];
-} Batch;
+#include "actor_mesh.h"
 typedef struct {float m[3][4];} Mat;
 typedef struct {float q[4],p[3];} Transform;
-typedef struct {int16_t q[4],p[3],pad;} Key;
-// Adjacent frames are contiguous and shared by the entire cast. A small
-// cache keeps common poses warm without making every frame resident.
-enum { KEY_CACHE=8 };
+#include "actor_keys.h"
+_Static_assert((int)BONES==CAST_JOINTS,"Actor frame layout");
+typedef struct {const Key *key,*next;} FramePair;
+enum { KEY_CACHE=16 };
 static pi_addr_t key_bank;
-static Key samples[KEY_CACHE][2][BONES] __attribute__((aligned(16)));
-static unsigned loaded[KEY_CACHE];
-static const Key (*keys_for(unsigned start))[BONES] {
-    unsigned slot=start%KEY_CACHE;
-    if(loaded[slot]!=start+1) {
-        unsigned bytes=sizeof(samples[0]);
-        data_cache_hit_invalidate(samples[slot],bytes);
-        dma_wait_finished(dma_read_async(samples[slot],key_bank+start*bytes/2,bytes));
-        loaded[slot]=start+1;
+static ActorIndex frame_index;
+static Key samples[KEY_CACHE][BONES] __attribute__((aligned(16)));
+static uint16_t loaded[KEY_CACHE];
+
+// Keep the same 16 frame slots, indexed individually. A walking character
+// usually has the first frame resident from its previous interpolation.
+static void load_keys(unsigned frame,unsigned slot,unsigned count) {
+    bool ok=actor_read(&frame_index,key_bank,frame,count,samples[slot]);
+    if(!ok) {
+        assertf(false,"Invalid actor frame %u",frame);
+        memset(samples[slot],0,sizeof(samples[0])*count);
+        return;
     }
-    return samples[slot];
+    for(unsigned i=0;i<count;i++) loaded[slot+i]=frame+i+1;
+}
+static FramePair keys_for(unsigned start) {
+    unsigned a=start%KEY_CACHE,b=(start+1)%KEY_CACHE;
+    bool first=loaded[a]!=start+1,second=loaded[b]!=start+2;
+    if(first && second && b) {
+        load_keys(start,a,2);
+    } else {
+        if(first) load_keys(start,a,1);
+        if(second) load_keys(start+1,b,1);
+    }
+    return (FramePair){samples[a],samples[b]};
 }
 
 _Static_assert(sizeof(Point)==16 && sizeof(Batch)==8 && sizeof(Key)==16,"Mesh packer ABI");
 // RSP matrices cannot be overwritten until the queued DMA completes.
-enum { ACTORS=8, SKINNED=0xffff };
+enum { ACTORS=ACTOR_CAPACITY };
 static T3DMat4FP transforms[ACTORS][BONES];
 static int instance;
 
+// A slow breath moves less than a pixel at walking distance. In a crowd
+// or across the field, stagger pose sampling over four frames. Eyes and
+// materials still update every frame. Keep the actual mesh and matrices
+// for each slot, including up to 626 skinned vertices for a close trainer.
+static bool crowded_field;
+enum { FIELD_IDLE_SLOTS=6, FIELD_IDLE_VERTS=640 };
+typedef struct {
+    int role,stamp;
+    bool distant,across_field,has_lips;
+    float x,y,z,dir,lips[6];
+    T3DVertPacked verts[FIELD_IDLE_VERTS/2] __attribute__((aligned(16)));
+} FieldIdle;
+static FieldIdle *idle;
 
-static inline int16_t *strip(const Batch *batch) {
-    return (int16_t*)&batch->v[batch->vertices];
-}
-static inline Batch *next_batch(const Batch *batch) {
-    return (Batch*)(((uintptr_t)(strip(batch)+batch->indices)+7)&~(uintptr_t)7);
-}
 
-// The ROM loader copied these sections into RAM. Convert each strip in
-// place once, keeping the character data independent of RSP DMEM addresses.
-static void prepare(uint8_t *mesh) {
-    for(Batch *b=(Batch*)mesh;b->vertices;b=next_batch(b)) {
-        assert(b->vertices<=54 && b->indices<=288);
-        // The ROM retains the triangle count for the importer. In memory
-        // reuse that field to tell the drawing path which matrix to load.
-        unsigned joint=b->v[0].joint;
-        bool rigid=joint<BONES && (b->vertices&1)==0;
-        for(int i=1;rigid && i<b->vertices;i++) rigid=b->v[i].joint==joint;
-        b->triangles=rigid?joint:SKINNED;
-        if(rigid) {
-            for(int i=0;i<b->vertices;i+=2) {
-                Point a=b->v[i],c=b->v[i+1];
-                T3DVertPacked v={.posA={a.x,a.y,a.z},.posB={c.x,c.y,c.z},
-                    .rgbaA=(a.rgb<<8)|255,.rgbaB=(c.rgb<<8)|255,
-                    .stA={a.u,a.v},.stB={c.u,c.v}};
-                memcpy(b->v+i,&v,sizeof(v));
-            }
-            data_cache_hit_writeback(b->v,b->vertices*sizeof(Point));
-        }
-        t3d_indexbuffer_convert(strip(b),b->indices);
-        data_cache_hit_writeback(strip(b),b->indices*2);
+static void prepare(uint8_t *mesh) { actor_prepare(mesh,false); }
+#include "outfit_mesh.inc"
+// Keep both blink and open pages immutable. A change of outfit can
+// change the eyes while the same mouth animation continues across a cut.
+static inline bool read_player_face(uint16_t *page,int expr,int last,bool shut) {
+    static const uint8_t *prior;
+    const uint8_t *eyes=outfit_page(shut);
+    if(last==expr && eyes==prior)return false;
+    prior=eyes;
+    if(eyes) {
+        memcpy(page,eyes,FACE_W*FACE_H*sizeof(*page));
+        return true;
     }
+    atlas_read_rgba16(ATLAS_HERO+shut,page);
+    return true;
 }
 // Only the player is resident. Keep geometry and expression pages separate:
 // the RSP consumes the former, the RDP can still be reading the latter.
@@ -93,14 +101,21 @@ static void prepare(uint8_t *mesh) {
 // meshes. Keep them packed so a crowded room does not DMA each resident
 // every frame. The RAM budget is the same as two fixed-size slots.
 enum { CACHE_COUNT=10, WARDROBE=2*ACTOR_BYTES };
+#include "cast_stream.h"
 static pi_addr_t people,coaches;
-extern int decompress_lz4_full_inplace(const uint8_t *,size_t,uint8_t *,size_t);
+static CastDirectory people_index;
 int actor_costume(unsigned id) {
     if(!id || id>COACH_COUNT)return ACT_TRAVELER;
     return coach_asset[id].bytes?ACT_COUNT+(int)id:coach_asset[id].face;
 }
 int actor_trainer(unsigned id) {
     return id<=TRAINER_CLASS_COUNT?actor_costume(id):ACT_TRAVELER;
+}
+int actor_opponent(const Trainer *t,bool partner) {
+    if(partner)return actor_trainer(t->partner_class);
+    // SCIENTIST 1 is Namba. The other scientists keep their lab outfits.
+    if(t->class_id==COACH_SCIENTIST && t->id==1)return actor_costume(COACH_LOCAL_NAMBA);
+    return actor_trainer(t->class_id);
 }
 static const CoachAsset *kit(int role) {
     // Use the same packed trainer in the story, catching lesson and battles.
@@ -110,24 +125,29 @@ static const CoachAsset *kit(int role) {
     return role>ACT_COUNT && role<=ACT_COUNT+COACH_COUNT?&coach_asset[role-ACT_COUNT]:NULL;
 }
 static unsigned age;
-static uint8_t mesh_cache[WARDROBE] __attribute__((aligned(16)));
+static uint8_t *mesh_cache,*wardrobe;
+static unsigned wardrobe_bytes=WARDROBE;
 typedef struct {unsigned code,at,end,last;} MeshTag;
 static MeshTag mesh_tag[CACHE_COUNT];
 // A compressed 4 KiB page ends at the back of its own buffer. Up to 15
 // bytes of DMA alignment leave the 48 bytes libdragon requires in place.
 enum { PAGE_SIZE=FACE_W*FACE_H*2, PAGE_MARGIN=64 };
-static uint16_t cloth[ACTORS-1][2][(PAGE_SIZE+PAGE_MARGIN)/2] __attribute__((aligned(16)));
+typedef uint16_t ActorPages[2][(PAGE_SIZE+PAGE_MARGIN)/2];
+static ActorPages *cloth;
 static struct {int who,expr,palette; unsigned last;bool used;} look[ACTORS-1];
 static bool issued[CACHE_COUNT];
-static void fetch(void *target,unsigned off,unsigned length) {
-    assert(!(length&15) && off+length<=PEOPLE_LENGTH);
-    data_cache_hit_invalidate(target,length);
-    dma_wait_finished(dma_read_async(target,people+off,length));
+static void fetch_fabric(void *target,unsigned role,unsigned page) {
+    assert(role && role<=CAST_ROWS && page<5);
+    CastPacket p=people_index.packets[role-1][page+2];
+    if(p.bytes!=PAGE_SIZE || !packet_fetch(target,PAGE_SIZE+PAGE_MARGIN,people+p.line*16u,
+                                         PAGE_SIZE,p.packed==PAGE_SIZE?0:p.packed))
+        assertf(false,"Bad costume %u page %u",role,page);
+    data_cache_hit_writeback(target,PAGE_SIZE);
 }
 // All ranges start on cache-line boundaries. Discard stale meshes
 // before active ones and fence the RSP only when reusing a live range.
 static int room_for_mesh(unsigned size,unsigned *base) {
-    assert(size<=WARDROBE);
+    assert(size<=wardrobe_bytes);
     for(;;) {
         unsigned start=0;
         int free=-1,victim=-1;
@@ -135,7 +155,7 @@ static int room_for_mesh(unsigned size,unsigned *base) {
             if(!mesh_tag[i].code) {free=i;continue;}
             if(victim<0 || mesh_tag[i].last<mesh_tag[victim].last)victim=i;
         }
-        while(free>=0 && start+size<=WARDROBE) {
+        while(free>=0 && start+size<=wardrobe_bytes) {
             unsigned next=start;
             for(int j=0;j<CACHE_COUNT;j++) {
                 MeshTag m=mesh_tag[j];
@@ -171,9 +191,11 @@ static uint8_t *costume(int role,bool far,bool wide,bool across_field,unsigned *
             break;
         }
     } else {
-        const ActorAsset *data=actor_assets+role;
-        at=far?data->far_at:data->near_at;
-        bytes=far?data->far_len:data->near_len;
+        assert(role>0 && role<=CAST_ROWS);
+        CastPacket p=people_index.packets[role-1][far?1:0];
+        at=p.line*16u;
+        bytes=p.bytes;
+        packed=p.packed==bytes?0:p.packed;
     }
     // The cloth follows the selected mesh in its own compressed packet.
     // A cached far kit and a close kit use identical cloth and portraits.
@@ -189,23 +211,19 @@ static uint8_t *costume(int role,bool far,bool wide,bool across_field,unsigned *
             }
             mesh_tag[k].last=++age;
             issued[k]=true;
-            return mesh_cache+mesh_tag[k].at;
+            return wardrobe+mesh_tag[k].at;
         }
     }
-    unsigned n=(packed+15u)&~15u,span=(bytes+15u)&~15u,base;
-    // The compressed DMA buffer is temporary, even for an outfit with
-    // a 4 KiB fabric page at the end of the decompressed data.
-    int i=room_for_mesh(span+n+(packed?16:0),&base);
-    uint8_t *dest=mesh_cache+base;
-    if(a) {
-        assert(at+n<=COACH_BANK_BYTES);
-        uint8_t *src=dest+span+16;
-        data_cache_hit_invalidate(src,n);
-        dma_wait_finished(dma_read_async(src,coaches+at,n));
-        int got=decompress_lz4_full_inplace(src,packed,dest,bytes);
-        assertf(got==(int)bytes,"Trainer mesh at %lu",(unsigned long)at);
-    } else fetch(dest,at,bytes);
-    prepare(dest);
+    // The packed source lives at the end of the temporary loan. After
+    // expansion the gap and any fabric can be reused by the next actor.
+    unsigned span=(bytes+15u)&~15u,base,capacity=packet_room(bytes,packed);
+    int i=room_for_mesh(capacity,&base);
+    uint8_t *dest=wardrobe+base;
+    assert(at+(((packed?packed:bytes)+15u)&~15u)<=(a?COACH_BANK_BYTES:people_index.length));
+    if(!packet_fetch(dest,capacity,(a?coaches:people)+at,bytes,packed) ||
+       (a && !coach_restore(dest,*mesh_bytes)))
+        assertf(false,"Actor mesh at %lu",(unsigned long)at);
+    actor_prepare(dest,a!=NULL);
     unsigned kept=a && a->face?*mesh_bytes:span;
     mesh_tag[i]=(MeshTag){code,base,base+kept,++age};
     issued[i]=true;
@@ -213,19 +231,13 @@ static uint8_t *costume(int role,bool far,bool wide,bool across_field,unsigned *
 }
 static void fetch_portrait(void *dest,const CoachAsset *a,unsigned page) {
     assert(page<4 && !a->face);
-    const uint16_t *sizes=coach_pages[a-coach_asset];
-    unsigned off=a->at+((a->packed+15u)&~15u);
-    for(unsigned i=0;i<page;i++)off+=(sizes[i]+15u)&~15u;
-    unsigned n=sizes[page],span=(n+15u)&~15u;
-    assert(n && span<=PAGE_SIZE && off+span<=COACH_BANK_BYTES);
-    uint8_t *src=(uint8_t *)dest+(n<PAGE_SIZE?PAGE_SIZE+PAGE_MARGIN-span:0);
-    data_cache_hit_invalidate(src,span);
-    dma_wait_finished(dma_read_async(src,coaches+off,span));
-    if(n<PAGE_SIZE) {
-        int got=decompress_lz4_full_inplace(src,n,dest,PAGE_SIZE);
-        assertf(got==PAGE_SIZE,"Trainer texture at %lu",(unsigned long)off);
-        data_cache_hit_writeback(dest,PAGE_SIZE);
-    }
+    // A shared portrait may belong to an earlier costume.
+    uint32_t desc=coach_pages[a-coach_asset][page];
+    unsigned off=(desc>>12)*16,n=(desc&4095)+1;
+    assert(off && off+((n+15u)&~15u)<=COACH_BANK_BYTES);
+    if(!packet_fetch(dest,PAGE_SIZE+PAGE_MARGIN,coaches+off,PAGE_SIZE,n<PAGE_SIZE?n:0))
+        assertf(false,"Trainer texture at %lu",(unsigned long)off);
+    if(n<PAGE_SIZE)data_cache_hit_writeback(dest,PAGE_SIZE);
 }
 // The low two bits select the supplied open, shut or talking page. Mood
 // changes are drawn into the existing cached portrait only on a cache miss.
@@ -240,36 +252,37 @@ static uint16_t half_ink(uint16_t a,uint16_t b) {
 
 #include "held_breath.inc"
 
-// The inner ends rise at the bridge, tapering down toward the temples.
-// Two closed sets of lashes hold the smile. One starts to twitch.
-static void cissy_grin(uint16_t p[][FACE_W],int tension) {
-    uint16_t lash=face_ink(72,37,45),brow=face_ink(124,64,52);
+// Cissy squeezes both lids shut. The brows meet low over the nose and
+// the shallow downward sweep of the lashes keeps the eyes looking tired.
+static void cissy_sigh(uint16_t p[][FACE_W],bool exhale) {
+    const uint16_t lash=face_ink(68,35,41),brow=face_ink(118,55,45);
+    const uint16_t skin=p[10][31],crease=half_ink(skin,half_ink(skin,brow));
     for(int side=-1;side<=1;side+=2)for(int d=-8;d<=8;d++) {
         int x=side<0?19-d:44+d;
-        uint16_t skin=p[10][31];
-        int pinch=side>0?tension:0;
         for(int j=2;j<=19;j++)p[j][x]=skin;
-        static const uint8_t arc[]={6,6,7,7,7,7,7,7,7,8,8,8,8,8,9,9,9};
-        int y=arc[d+8]-(d<3?pinch/2:0);
-        p[y][x]=brow;
-        if(d<4)p[y+1][x]=half_ink(skin,brow);
-        // A small crease over the upper lid, then the lashes and the
-        // outward flick at the corner. Raise the right lash in two steps.
-        y=16-(d*d+4)/28-pinch;
-        if(d>=-5 && d<=-2)p[y-2][x]=half_ink(skin,brow);
-        if(d>=-7) {
+        static const uint8_t arch[]={10,11,11,11,11,10,10,9,9,8,8,7,7,6,6,5,5};
+        int y=arch[d+8];
+        p[y][x]=d==8?half_ink(skin,brow):brow;
+        if(d<5)p[y+1][x]=half_ink(skin,brow);
+        if(d==-8)p[y-1][x]=crease;
+        y=d<-4?14:d<0?15:16;
+        if(d>=-6 && d<8) {
+            p[y-2][x]=crease;
             p[y][x]=lash;
-            if(d>=-4 && d<=6)p[y+1][x]=lash;
-            if(d==6 || d==7)p[y-1][x]=brow;
+            if(d>=-3 && d<=6)p[y+1][x]=half_ink(skin,lash);
+            if(d==7)p[y-1][x]=lash;
         }
     }
-    // Retain her original small closed-lip smile even during text.
+    // Briefly purse the lips on the out-breath, then settle into a frown.
     for(int x=24;x<=39;x++)for(int y=23;y<=28;y++)p[y][x]=p[y][x<32?23:40];
     uint16_t lip=face_ink(119,51,55);
-    for(int x=-5;x<=5;x++) {
-        int y=26-(x*x+6)/12;
+    if(exhale) {
+        for(int x=30;x<=33;x++)p[25][x]=lip;
+        p[26][31]=p[26][32]=half_ink(skin,lip);
+    } else for(int x=-4;x<4;x++) {
+        int y=x<-2 || x>1?26:25;
         p[y][32+x]=lip;
-        p[y-1][32+x]=half_ink(p[y-1][32+x],lip);
+        p[y==25?26:25][32+x]=half_ink(skin,lip);
     }
 }
 
@@ -278,6 +291,8 @@ static void expression_ink(uint16_t *page,int role,int expr) {
     const int frame=expr&3;
     bool talking=role==ACT_ORANGE && frame==PAGE_TALK;
     if(mood<=FACE_CLOSED && !talking)return;
+    // Keep Danny's own relaxed brows and closed smile in the VS shot.
+    if(role==ACT_COUNT+COACH_DANNY && mood==FACE_FOCUSED)return;
     uint16_t (*p)[FACE_W]=(uint16_t (*)[FACE_W])page;
     if(talking && mood!=FACE_SURPRISED) {
         // Orange's base atlas has a closed smile but no dialogue page.
@@ -287,8 +302,47 @@ static void expression_ink(uint16_t *page,int role,int expr) {
                 p[25+y][32+x]=y>0?face_ink(222,100,86):face_ink(103,39,52);
         }
     }
-    if(mood>=FACE_STRAINED && role==ACT_COUNT+COACH_CISSY) {
-        cissy_grin(p,mood-FACE_STRAINED);
+    if((mood==FACE_JOY || mood==FACE_WINK) && role==ACT_ORANGE) {
+        if(mood==FACE_WINK) {
+            // The near eye closes into a lifted arc with a little outer lash.
+            // Keep the other eye, cheek colour and hair from the open page.
+            const uint16_t lash=face_ink(51,30,37);
+            for(int i=-7;i<=7;i++) {
+                int x=19+i;
+                for(int y=10;y<=19;y++)p[y][x]=p[20][x];
+                int y=14+(i*i+6)/16;
+                p[y][x]=lash;
+                p[y+1][x]=half_ink(lash,p[y+1][x]);
+                if(i>4)p[y-1][x]=lash;
+            }
+        }
+        // Preserve the eyes and nose from the open and blink pages.
+        const uint16_t lip=face_ink(141,63,52),tongue=face_ink(236,118,94);
+        for(int x=24;x<40;x++)for(int y=23;y<=28;y++)p[y][x]=p[y][x<32?23:40];
+        for(int i=0;i<5;i++)for(int x=31-i;x<=32+i;x+=1+2*i) {
+            p[i==4?24:25][x]=i==4?half_ink(p[24][x],lip):lip;
+            if(i<3)p[26][x]=i==2?lip:tongue;
+            if(i<2)p[27][x]=half_ink(p[27][x],lip);
+        }
+    } else if(mood==FACE_CHILLY && role==ACT_ORANGE) {
+        // A little pursed exhale. Keep the nose and the cheek patches.
+        for(int x=24;x<40;x++)for(int y=23;y<=28;y++)p[y][x]=p[y][x<32?23:40];
+        const uint16_t lip=face_ink(139,63,50);
+        for(int x=29;x<35;x++) {
+            p[25][x]=x==29 || x==34?half_ink(p[25][x],lip):lip;
+            if(x>=31 && x<=32)p[26][x]=half_ink(p[26][x],lip);
+        }
+    } else if(mood==FACE_WARM) {
+        if(frame!=PAGE_TALK) {
+            for(int x=24;x<40;x++)for(int y=23;y<=28;y++)p[y][x]=p[y][x<32?23:40];
+            uint16_t lip=face_ink(149,64,58);
+            for(int i=-4;i<=4;i++) {
+                int y=i*i>9?24:25;
+                p[y][32+i]=i*i>9?half_ink(p[y][32+i],lip):lip;
+            }
+        }
+    } else if(mood>=FACE_WEARY && role==ACT_COUNT+COACH_CISSY) {
+        cissy_sigh(p,mood==FACE_EXHALE);
     } else if(mood==FACE_GLANCE) {
         // Move the irises alone. Keep the original lids, brow and mouth.
         if(frame!=PAGE_SHUT)for(int y=12;y<=19;y++) {
@@ -351,13 +405,12 @@ static void expression_ink(uint16_t *page,int role,int expr) {
     data_cache_hit_writeback(page,4096);
 }
 
-// Orange's regular pages are indexed. Decode one on demand only when
-// directed, and reuse that page across subsequent frames of the shot.
+// Keep the directed copy separate from the regular, indexed pages. Never
+// draw a smile, wink or underwater cheek shading onto the source artwork.
 static void player_expression(int expr) {
     static uint16_t page[FACE_W*FACE_H] __attribute__((aligned(16)));
     static int last=-1;
-    if(last!=expr) {
-        atlas_read_rgba16(ATLAS_HERO+((expr&3)==PAGE_SHUT),page);
+    if(read_player_face(page,expr,last,(expr&3)==PAGE_SHUT)) {
         if(expr&PAGE_BREATH) {
             holding_breath((uint16_t (*)[FACE_W])page);
             data_cache_hit_writeback(page,sizeof(page));
@@ -368,6 +421,7 @@ static void player_expression(int expr) {
     surface_t img=surface_make_linear(page,FMT_RGBA16,FACE_W,FACE_H);
     rdpq_tex_upload(TILE0,&img,NULL);
 }
+
 static unsigned expression_page(int role,int expr,int palette,const uint8_t *fabric) {
     int slot=-1;
     for(int k=0;k<ACTORS-1;k++) {
@@ -377,11 +431,11 @@ static unsigned expression_page(int role,int expr,int palette,const uint8_t *fab
     }
     assert(slot>=0);
     const CoachAsset *a=kit(role);
-    unsigned base=actor_assets[a?a->face:role].tex_at;
+    unsigned source=a?a->face:role;
     if(look[slot].who!=role || look[slot].expr!=expr) {
         unsigned frame=expr&3;
         if(a && !a->face)fetch_portrait(cloth[slot][0],a,frame);
-        else fetch(cloth[slot][0],base+4096*frame,4096);
+        else fetch_fabric(cloth[slot][0],source,frame);
         expression_ink(cloth[slot][0],role,expr);
     }
     if(look[slot].who!=role || look[slot].palette!=palette) {
@@ -393,39 +447,69 @@ static unsigned expression_page(int role,int expr,int palette,const uint8_t *fab
             if(from<0)memcpy(cloth[slot][1],fabric,4096);
             else if(from!=slot)memcpy(cloth[slot][1],cloth[from][1],4096);
             data_cache_hit_writeback(cloth[slot][1],4096);
-        } else fetch(cloth[slot][1],base+4096*(3+palette),4096);
+        } else fetch_fabric(cloth[slot][1],source,3+palette);
     }
     look[slot].who=role;look[slot].expr=expr;look[slot].palette=palette;
     look[slot].used=true;look[slot].last=++age;
     return slot;
 }
 void actors_init(void) {
+    // These caches are only used after the Expansion Pak check. Keep
+    // them out of the boot image so the 4 MiB notice can always run.
+    if(!mesh_cache) {
+        _Static_assert(!(WARDROBE%16) && !(sizeof(ActorPages)%16),"PI alignment");
+        size_t bytes=WARDROBE+(ACTORS-1)*sizeof(ActorPages)+FIELD_IDLE_SLOTS*sizeof(FieldIdle);
+        mesh_cache=memalign(16,bytes);
+        assert(mesh_cache);
+        wardrobe=mesh_cache;
+        cloth=(ActorPages *)(mesh_cache+WARDROBE);
+        idle=(FieldIdle *)(cloth+ACTORS-1);
+        memset(idle,0,FIELD_IDLE_SLOTS*sizeof(*idle));
+    }
     _Static_assert(sizeof(actor_assets)/sizeof(*actor_assets)==ACT_COUNT,"NPC directory");
     coaches=dfs_rom_addr("coaches.bin");
     assert(coaches && dfs_rom_size("coaches.bin")==COACH_BANK_BYTES);
     people=dfs_rom_addr("people.bin");
-    assert(people && dfs_rom_size("people.bin")==PEOPLE_LENGTH);
+    if(!cast_open(&people_index,people,dfs_rom_size("people.bin")))
+        assertf(false,"Missing or invalid cast bank");
     key_bank=dfs_rom_addr("motion.bin");
     unsigned frames=clips[MOTIONS-1].first+clips[MOTIONS-1].steps+1;
-    assert(key_bank && (unsigned)dfs_rom_size("motion.bin")==frames*BONES*sizeof(Key));
+    if(!actor_index(&frame_index,key_bank,dfs_rom_size("motion.bin"),frames))
+        assertf(false,"Missing or invalid actor motion bank");
+    memset(loaded,0,sizeof(loaded));
     prepare(hero_mesh); prepare(hero_far); prepare(hero_close); prepare(hero_wide);
+    prepare(coral_eye);prepare(sea_ruby);
 }
 static uint8_t face_override[ACT_COUNT+COACH_COUNT+1];
+static float cissy_loss_time;
+static float badge_reach;
 void actor_expression(int role,ActorExpression expression) {
-    assert((unsigned)role<sizeof(face_override) && (unsigned)expression<=FACE_STRAINED);
-    assert(expression!=FACE_STRAINED || role==ACT_COUNT+COACH_CISSY);
+    assert((unsigned)role<sizeof(face_override) && (unsigned)expression<=FACE_EXHALE);
+    assert(expression<FACE_WEARY || role==ACT_COUNT+COACH_CISSY);
     face_override[role]=expression;
 }
 void actor_cissy_loss(float elapsed) {
-    // The first pinch is longer. Leave a small gap before a second
-    // involuntary flick, then give her time to hold the awkward smile.
-    float t=fmodf(elapsed,1.83f);
-    int tension=0;
-    if(t>=.12f && t<.46f)tension=(t>=.19f && t<.36f)?2:1;
-    else if(t>=.51f && t<.70f)tension=(t>=.55f && t<.65f)?2:1;
-    face_override[ACT_COUNT+COACH_CISSY]=FACE_STRAINED+tension;
+    cissy_loss_time=elapsed;
+    actor_expression(ACT_COUNT+COACH_CISSY,elapsed>=.13f && elapsed<.61f?FACE_EXHALE:FACE_WEARY);
+}
+void actor_badge(float reach) {
+    badge_reach=reach;
+    if(reach>.57f)actor_expression(ACT_ORANGE,FACE_JOY);
 }
 void actors_begin(void) {
+    actors_begin_cast(mesh_cache,WARDROBE);
+}
+void actors_begin_cast(void *cache,unsigned bytes) {
+    // A dedicated portrait scene can borrow the empty stage's model
+    // storage. Drop its tags as soon as we return to the field cache.
+    if(wardrobe!=cache || wardrobe_bytes!=bytes) {
+        assert(cache && !((uintptr_t)cache&15));
+        memset(mesh_tag,0,sizeof(mesh_tag));
+        wardrobe=cache;
+        wardrobe_bytes=bytes;
+    }
+    badge_reach=0;
+    crowded_field=false;
     memset(face_override,FACE_AUTO,sizeof(face_override));
     memset(issued,0,sizeof(issued));
     for(int i=0;i<ACTORS-1;i++)look[i].used=false;
@@ -435,17 +519,29 @@ void actors_begin(void) {
     rdpq_mode_filter(FILTER_BILINEAR);
 }
 
+void actors_begin_field(unsigned count) {
+    actors_begin();
+    crowded_field=count>=4;
+}
+
+// The field can queue seven characters. Reserve the last matrix slot
+// for a single reflected silhouette until those commands have run.
+void actors_begin_reflection(void) {
+    actors_begin();
+    instance=ACTORS-1;
+}
+
 // Blend local rotations in the same hemisphere before walking the skeleton.
 // The generated keys already choose the shortest arc within each clip.
-static void sample(Transform *out,int id,float t,float weight) {
+static void sample_bones(Transform *out,int id,float t,float weight,int begin,int end) {
     if(weight<.001f) return;
     float at=fminf(1.f,fmaxf(0,t))*clips[id].steps;
     int i=(int)at;
     if(i>=clips[id].steps) i--;
     float b=at-i,a=1-b;
-    const Key (*frames)[BONES]=keys_for(clips[id].first+i);
-    const Key *key=frames[0],*next=frames[1];
-    for(int j=0;j<BONES;j++) {
+    FramePair frames=keys_for(clips[id].first+i);
+    const Key *key=frames.key,*next=frames.next;
+    for(int j=begin;j<end;j++) {
         float q[4];
         for(int k=0;k<4;k++) q[k]=(key[j].q[k]*a+next[j].q[k]*b)*(1.f/16384);
         if(weight>.999f) {
@@ -462,6 +558,10 @@ static void sample(Transform *out,int id,float t,float weight) {
             }
         }
     }
+}
+
+static void sample(Transform *out,int id,float t,float weight) {
+    sample_bones(out,id,t,weight,0,BONES);
 }
 
 static float cycle(float t,int id) {
@@ -495,7 +595,50 @@ static void climb_pose(Transform *p,const Game *g) {
     }
 }
 
+#include "navel_gym_pose.inc"
 #include "riding.inc"
+#include "fishing.h"
+#include "fishing_pose.inc"
+#include "strength_pose.inc"
+
+// Feet keep taking real steps. Blend the spine and the two planted hands
+// together only for as long as the player keeps up with the sliding stone.
+static void brace_pose(Transform *p,const Game *g) {
+    float k=g->strength.brace;
+    for(int i=BONE_SPINE;i<=BONE_HAND_L;i++) {
+        const int16_t *b=brace[i-BONE_SPINE];
+        float dot=0;
+        for(int j=0;j<4;j++)dot+=b[j]*p[i].q[j];
+        float w=(dot<0?-k:k)/16384;
+        for(int j=0;j<4;j++)p[i].q[j]=(1-k)*p[i].q[j]+w*b[j];
+        for(int j=0;j<3;j++)p[i].p[j]=(1-k)*p[i].p[j]+k*b[j+4]/4096;
+    }
+    p[BONE_SPINE].q[0]+=k*.023f*cosf(2*g->phase);
+    p[BONE_HEAD].q[0]-=k*.019f*cosf(2*g->phase);
+}
+
+static void rod_stance(Transform *p,const Game *g,bool angler) {
+    RodPose key=angler?waiting_rod(g->time):rod_pose(g);
+    sample(p,MOTION_BREATHING,cycle(g->time,MOTION_BREATHING),1);
+    for(int i=BONE_SPINE;i<=BONE_HAND_L;i++) {
+        const int16_t *a=fishing_keys[key.from][i-BONE_SPINE];
+        const int16_t *b=fishing_keys[key.to][i-BONE_SPINE];
+        int dot=0;
+        for(int j=0;j<4;j++)dot+=a[j]*b[j];
+        for(int j=0;j<4;j++)
+            p[i].q[j]=((1-key.mix)*a[j]+key.mix*(dot<0?-b[j]:b[j]))*(1.f/16384);
+        for(int j=0;j<3;j++)
+            p[i].p[j]=((1-key.mix)*a[j+4]+key.mix*b[j+4])*(1.f/4096);
+    }
+    float work=!angler && g->fishing.bite && !g->fishing.landing?1.f:.12f;
+    p[BONE_HAND_L].q[0]+=.17f*work*sinf(13*g->time);
+    p[BONE_FOREARM_L].q[0]+=.044f*work*cosf(13*g->time);
+    p[BONE_PONYTAIL].q[0]-=.057f*sinf(4*g->time)+.22f*key.bend;
+    p[BONE_HEAD].q[0]+=.012f*sinf(3.2f*g->time);
+    p[BONE_THIGH_R].q[0]+=.09f;
+    p[BONE_SHIN_R].q[0]-=.13f;
+    p[BONE_THIGH_L].q[0]-=.09f;
+}
 // Both wrists and the elbow pole are solved in tools/riding.py. Keep the
 // grip fixed while the legs trail in the water or under the flying partner.
 static void ride_grip(Transform *p,int pose,float k) {
@@ -565,6 +708,47 @@ static void sky_grip(Transform *p,const Game *g) {
     }
 }
 
+// Plant the leading foot, flex the other knee and balance on the slide.
+// The lagging wrist and the loose braid follow the weight shift.
+static void ice_stance(Transform *p,const Game *g) {
+    float k=g->ice_balance;
+    float rock=sinf(g->time*5.2f),sway=sinf(g->time*5.2f-.72f);
+    p[BONE_ROOT].p[1]-=.042f*k;
+    p[BONE_HIPS].q[1]+=.071f*k;
+    p[BONE_SPINE].q[0]+=.117f*k;
+    p[BONE_SPINE].q[2]+=.054f*k*rock;
+    p[BONE_HEAD].q[0]-=.106f*k;
+    p[BONE_HEAD].q[1]-=.078f*k;
+    p[BONE_PONYTAIL].q[0]-=(.25f+.06f*sway)*k;
+    p[BONE_PONYTAIL].q[2]+=.085f*k*sway;
+    for(int i=0;i<2;i++) {
+        int leg=i?BONE_THIGH_L:BONE_THIGH_R;
+        int arm=i?BONE_UPPER_ARM_L:BONE_UPPER_ARM_R;
+        float s=i?1:-1;
+        p[leg].q[0]-=k*(i?.22f:.037f);
+        p[leg].q[2]+=k*s*.069f;
+        p[leg+1].q[0]+=k*(i?.206f:.245f);
+        p[leg+2].q[0]+=k*(i?.02f:-.101f);
+        p[arm].q[0]-=k*s*.19f;
+        p[arm].q[2]+=k*(s*.443f-.091f*rock);
+        p[arm+1].q[0]-=k*(.09f+.046f*s*sway);
+        p[arm+2].q[2]+=k*(.072f*sway-.08f*s);
+    }
+}
+
+// Underwater, the root, hips and feet keep moving even when an arm
+// stops sculling to hand off a ball. The release socket uses this same
+// clock and pose. Blend both ends of the upper-body action into the swim.
+static void underwater_battle(Transform *p,const Game *g) {
+    sample(p,MOTION_TREAD_WATER,cycle(g->time,MOTION_TREAD_WATER),1);
+    bool casting=g->throw_ball>=0;
+    int action=casting?MOTION_SEND_OUT:MOTION_BATTLE_ORDER;
+    float t=casting?g->throw_ball/clips[action].seconds:g->gesture;
+    if(t<=0 || t>=1)return;
+    float w=fminf(1,fminf(t,1-t)*(casting?6.f:5.f));
+    sample_bones(p,action,t,w*w*(3-2*w),BONE_SPINE,BONE_THIGH_R);
+}
+
 static void animate(Transform *p,const Game *g,int role,bool speaking,float dir,float step) {
     float t=g->time+role*.71f;
     if(g->seat>0) {
@@ -594,8 +778,14 @@ static void animate(Transform *p,const Game *g,int role,bool speaking,float dir,
         p[BONE_HEAD].q[0]+=.016f*sinf(t*3.84f)+.106f*(1-g->desk_pose);
         return;
     }
-    if(!role && g->climb) {
+    if(!role && !g->challenge && navel_gym_clinging(g)) {
+        navel_gym_pose(p,g);
+        return;
+    }
+    if(!role && g->climb && !g->sailing) {
         climb_pose(p,g);
+    } else if(!role && g->underwater && g->challenge) {
+        underwater_battle(p,g);
     } else if(g->challenge) {
         if(g->throw_ball>=0) {
             sample(p,MOTION_SEND_OUT,g->throw_ball/clips[MOTION_SEND_OUT].seconds,1);
@@ -608,7 +798,9 @@ static void animate(Transform *p,const Game *g,int role,bool speaking,float dir,
     } else if(role) {
         int state=speaking?MOTION_TALK:MOTION_IDLE;
         sample(p,state,cycle(t,state),1);
-        if(step>0)sample(p,MOTION_WALK,fmodf(step,1.f),.98f);
+        if(g->direction==CUT_EAST) {
+            if(step>0)sample(p,MOTION_WALK,g->npc_phase,step);
+        } else if(step>0)sample(p,MOTION_WALK,fmodf(step,1.f),.98f);
         else if(g->npc_stride>0 && (!g->guest || g->guest==role))sample(p,MOTION_WALK,g->npc_phase,g->npc_stride);
         if(speaking && g->wave_time>0) sample(p,MOTION_WAVE,1-g->wave_time/1.84f,.96f);
         if(role==ACT_CROSS && g->cross_turn>0) {
@@ -652,13 +844,19 @@ static void animate(Transform *p,const Game *g,int role,bool speaking,float dir,
         p[BONE_HEAD].q[1]-=g->bank*.16f*k;
         p[BONE_SPINE].q[2]+=.09f*g->bank*k;
         p[BONE_PONYTAIL].q[0]-=(.08f*grip+.075f*sinf(t*4.6f))*k;
+        bool wide=g->mount.kind==RIDE_FLY && g->mount.rig==MOUNT_BACK;
+        bool slow=g->mount.kind==RIDE_SURF &&
+                  (g->mount.species==BD_SLOWPOKE || g->mount.species==BD_SLOWPOKE_GALAR);
         for(int i=0;i<2;i++) {
             int leg=i?BONE_THIGH_L:BONE_THIGH_R;
             int arm=i?BONE_UPPER_ARM_L:BONE_UPPER_ARM_R;
             float side=i?1:-1;
-            bool wide=g->mount.kind==RIDE_FLY && g->mount.rig==MOUNT_BACK;
-            p[leg].q[1]+=side*(wide?.45f:.34f)*k;
-            p[leg].q[2]+=side*(wide?.33f:.26f)*k;
+            if(slow) {
+                p[leg].q[0]-=.055f*k;
+                p[leg+1].q[2]+=side*.28f*k;
+            }
+            p[leg].q[1]+=side*(slow?.48f:wide?.45f:.34f)*k;
+            p[leg].q[2]+=side*(slow?.57f:wide?.33f:.26f)*k;
             p[leg+1].q[0]+=.083f*k;
             p[arm].q[0]-=grip*.27f*k;
             p[arm].q[2]+=side*.08f*k;
@@ -678,6 +876,37 @@ static void animate(Transform *p,const Game *g,int role,bool speaking,float dir,
         p[BONE_PONYTAIL].q[2]-=.24f*g->bank;
         p[BONE_UPPER_ARM_R].q[2]+=.22f*g->bank;
         p[BONE_UPPER_ARM_L].q[2]+=.16f*g->bank;
+        float slide=board_slide(g);
+        if(slide>0) {
+            // Keep looking down the line as the hips turn with the deck.
+            p[BONE_SPINE].q[1]-=.113f*slide;
+            p[BONE_CHEST].q[1]-=.185f*slide;
+            p[BONE_NECK].q[1]-=.186f*slide;
+            p[BONE_HEAD].q[1]-=.247f*slide;
+            p[BONE_UPPER_ARM_R].q[2]-=.19f*slide;
+            p[BONE_UPPER_ARM_L].q[2]+=.18f*slide;
+            p[BONE_PONYTAIL].q[2]+=.28f*slide;
+        }
+        if(rail_transfer(g)) {
+            float air=4*g->hop*(1-g->hop);
+            float flick=air*(2*g->hop-1);
+            p[BONE_THIGH_R].q[0]-=.21f*air+.22f*flick;
+            p[BONE_SHIN_R].q[0]+=.38f*air;
+            p[BONE_THIGH_L].q[0]-=.26f*air-.18f*flick;
+            p[BONE_SHIN_L].q[0]+=.43f*air;
+            p[BONE_UPPER_ARM_R].q[2]-=.21f*air;
+            p[BONE_UPPER_ARM_L].q[2]+=.18f*air;
+            p[BONE_HEAD].q[0]+=.14f*air;
+            p[BONE_PONYTAIL].q[0]-=.53f*flick;
+        }
+        if(riding_circuit(g) && g->mount.alert>RAIL_GRAB_SECONDS-.42f) {
+            float f=(RAIL_GRAB_SECONDS-g->mount.alert)/.42f;
+            float reach=fminf(1,f*4)*(1-f*f);
+            p[BONE_UPPER_ARM_R].q[0]-=.20f*reach;
+            p[BONE_UPPER_ARM_R].q[2]-=.51f*reach;
+            p[BONE_HEAD].q[0]+=.10f*reach;
+            p[BONE_HEAD].q[1]-=.23f*reach;
+        }
     } else if (g->spin.direction) {
         const Spin *s=&g->spin;
         if (s->brake && s->stop>=s->brake) {
@@ -702,10 +931,17 @@ static void animate(Transform *p,const Game *g,int role,bool speaking,float dir,
         float move=g->stride>.998f?1:g->stride;
         float gait=g->gait>.998f?1:g->gait;
         float phase=g->phase*.15915494f;
+        if(!role && step<0) {
+            // Field partners supply a reversible step as Orange makes
+            // room, without turning her back or moving her collision body.
+            phase=-step;
+            gait=0;
+            move=fmaxf(move,sinf(phase*3.14159265f));
+        }
         if (move<.999f) {
             int state=g->dialog>=0?MOTION_BREATHING:MOTION_IDLE;
             sample(p,state,cycle(t,state),1);
-            if(g->long_idle_mix>.001f && g->dialog<0) {
+            if(g->long_idle_mix>.001f && g->idle_variant<IDLE_VARIANTS && g->dialog<0) {
                 static const uint8_t rest[IDLE_VARIANTS]={
                     [FIX_HAIR]=MOTION_LONG_IDLE,
                     [HANDS_ON_HIPS]=MOTION_HANDS_ON_HIPS,
@@ -769,20 +1005,40 @@ void actor_grip(const Game *g,float *x,float *y,float *z) {
 }
 
 #include "cissy_pose.inc"
+#include "cold_pose.inc"
+#include "danny_pose.inc"
+#include "looker_pose.inc"
+#include "namba_pose.inc"
+#include "quackenpoker_pose.inc"
+#include "badge_pose.inc"
 
-// Cissy folds only the arms. Preserve her head turns and breathing, and
-// release the pose before the throw reaches for the ball or she points.
-static void cissy_stance(Transform *local,const Game *g,float step) {
-    float mix=1;
-    if(g->challenge && !g->versus) {
-        if(g->throw_ball>=0)mix=fmaxf(1-4*g->throw_ball,(g->throw_ball-2.70f)*3.34f);
-        else if(g->gesture>0 && g->gesture<1)mix=1-6*fminf(g->gesture,1-g->gesture);
-    } else if(step>0 || g->npc_stride>0)return;
-    if(mix<=0)return;
+// Keep the left hand on the hip. The attachment and all three fingertips
+// travel with the wrist through the reach, breathing and the return.
+static void badge_pose(Transform *p,const Game *g,float k) {
+    Transform show[BONES];
+    sample(show,MOTION_PEACE_SIGN,.50f+.092f*sinf(2.8f*g->time),1);
+    static const int arm[]={BONE_SHOULDER_R,BONE_UPPER_ARM_R,BONE_FOREARM_R,BONE_HAND_R};
+    for(int j=0;j<4;j++) {
+        for(int i=0;i<4;i++)show[arm[j]].q[i]=show_badge[j].q[i]*(1.f/16384);
+        for(int i=0;i<3;i++)show[arm[j]].p[i]=show_badge[j].p[i]*(1.f/4096);
+    }
+    show[BONE_HEAD].q[0]+=.123f;
+    show[BONE_HEAD].q[1]+=.021f;
+    show[BONE_HAND_R].q[1]+=.020f*sinf(3.2f*g->time);
+    for(int j=0;j<BONES;j++) {
+        float dot=0;
+        for(int i=0;i<4;i++)dot+=p[j].q[i]*show[j].q[i];
+        float w=dot<0?-k:k;
+        for(int i=0;i<4;i++)p[j].q[i]=p[j].q[i]*(1-k)+show[j].q[i]*w;
+        for(int i=0;i<3;i++)p[j].p[i]+=(show[j].p[i]-p[j].p[i])*k;
+    }
+}
+
+static void chest_pose(Transform *local,const Key *arm,float mix) {
     mix=fminf(1,mix);
     mix=mix*mix*(3-2*mix);
     for(int j=BONE_SHOULDER_R;j<=BONE_HAND_L;j++) {
-        const Key *target=&cissy_folded[j-BONE_SHOULDER_R];
+        const Key *target=&arm[j-BONE_SHOULDER_R];
         Transform *p=&local[j];
         float dot=0;
         for(int k=0;k<4;k++)dot+=p->q[k]*target->q[k];
@@ -791,14 +1047,156 @@ static void cissy_stance(Transform *local,const Game *g,float step) {
         for(int k=0;k<3;k++)p->p[k]=p->p[k]*(1-mix)+mix*target->p[k]/4096;
     }
 }
+
+static bool cold_rest(const Game *g) {
+    return g->idle_variant==COLD_IDLE && g->long_idle_mix>.001f &&
+           navel_cold(g->area) && !g->challenge && !g->versus && !g->seat &&
+           !g->direction && !g->climb && !g->fishing.rod && !g->spin.direction &&
+           !g->sailing && !g->assist.kind && !g->portal && g->dialog<0;
+}
+
+// Fold in front of the shirt before reaching across. The shoulders
+// move together with the chest, keeping each hand on the opposite arm.
+static void cold_pose(Transform *p,const Game *g) {
+    float t=g->long_idle*COLD_SECONDS;
+    float in=fminf(t,COLD_SECONDS-t);
+    float w=g->long_idle_mix*(1-g->stride);
+    float reach=fminf(1,in*3.7f)*w;
+    float hug=fminf(1,fmaxf(0,(in-.19f)*2.62f))*w;
+    if(reach<=0)return;
+    chest_pose(p,cold_reach,reach);
+    if(hug>0)chest_pose(p,cold_hug,hug);
+    float k=hug*hug*(3-2*hug);
+    // Two short huddles, the second smaller. A lagging ponytail carries
+    // the motion after the head comes to rest. The feet stay planted.
+    float a=fmaxf(0,1-fabsf(t-.96f)*2.70f);
+    float b=fmaxf(0,1-fabsf(t-1.71f)*3.03f);
+    float pulse=(a*(2-a)+.76f*b*(2-b))*k;
+    float bob=pulse*sinf(t*35.2f),rock=pulse*cosf(t*35.2f);
+    p[BONE_SPINE].q[0]+=.047f*k+.013f*bob;
+    p[BONE_CHEST].q[0]+=.034f*k+.014f*bob;
+    p[BONE_CHEST].q[1]+=.033f*rock;
+    p[BONE_CHEST].q[2]+=.016f*bob;
+    p[BONE_CHEST].p[1]+=.018f*k+.014f*bob;
+    p[BONE_NECK].q[0]-=.033f*k;
+    p[BONE_HEAD].q[0]+=.023f*k+.020f*pulse+.014f*rock;
+    p[BONE_HEAD].q[2]-=.054f*k+.016f*rock;
+    p[BONE_PONYTAIL].q[0]-=.057f*k+.048f*rock;
+    p[BONE_PONYTAIL].q[2]+=.048f*bob;
+    for(int j=BONE_SHOULDER_R;j<=BONE_SHOULDER_L;j++)
+        p[j].p[1]+=.010f*bob+.007f*pulse;
+}
+
+// Release the upper-body stance as the trainer reaches for a ball or
+// points. Legs, breathing and head turns keep their original tracks.
+static void trainer_stance(Transform *local,const Game *g,int role,float step) {
+    bool leader=role==ACT_COUNT+COACH_CISSY;
+    bool danny=role==ACT_COUNT+COACH_DANNY;
+    bool cassidy=role==ACT_COUNT+COACH_CASSIDY;
+    bool namba=role==ACT_COUNT+COACH_LOCAL_NAMBA;
+    bool professor=role==ACT_COUNT+COACH_LOCAL_QUACKENPOKER;
+    if(!leader && !danny && !cassidy && !namba && !professor &&
+       role!=ACT_COUNT+COACH_BUTCH && role!=ACT_COUNT+COACH_BUTCHCASSIDY)return;
+    float mix=1;
+    if(g->challenge && !g->versus) {
+        if(g->throw_ball>=0)mix=fmaxf(1-4*g->throw_ball,(g->throw_ball-2.70f)*3.34f);
+        else if(g->gesture>0 && g->gesture<1)mix=1-6*fminf(g->gesture,1-g->gesture);
+    } else if(step>0 || (g->direction!=CUT_EAST && g->npc_stride>0 && (!g->guest || g->guest==role)))return;
+    if(mix<=0)return;
+    float k=fminf(1,mix);
+    k=k*k*(3-2*k);
+    if(namba || danny || professor) {
+        chest_pose(local,danny?danny_hips:professor?quackenpoker_clasped:namba_clasped,mix);
+        return;
+    }
+    if(cassidy) {
+        unsigned at=clips[MOTION_HANDS_ON_HIPS].first+clips[MOTION_HANDS_ON_HIPS].steps/2;
+        chest_pose(local,keys_for(at).key+BONE_SHOULDER_R,mix);
+        local[BONE_HEAD].q[2]-=.066f*k;
+        return;
+    }
+    chest_pose(local,cissy_folded,mix);
+    if(!leader) {
+        // Butch crosses his wrists just below the emblem.
+        local[BONE_UPPER_ARM_R].p[0]-=.009f*k;
+        local[BONE_UPPER_ARM_L].p[0]+=.009f*k;
+        local[BONE_UPPER_ARM_R].p[1]-=.101f*k;
+        local[BONE_UPPER_ARM_L].p[1]-=.105f*k;
+    } else if(g->challenge && face_override[role]>=FACE_WEARY) {
+        // A single sigh, even if the player holds the dialogue open. Move the
+        // folded arms together so the hands stay in contact as she slumps.
+        float t=cissy_loss_time;
+        float inhale=fminf(1,t/.15f);
+        float drop=fminf(1,fmaxf(0,(t-.13f)/.42f));
+        float rest=fminf(1,fmaxf(0,(t-.64f)/.67f));
+        drop=drop*drop*(3-2*drop);
+        rest=rest*rest*(3-2*rest);
+        float shrug=inhale*(1-drop),slump=drop-.53f*rest;
+        float lift=.026f*shrug-.034f*slump;
+        local[BONE_SHOULDER_R].p[1]+=lift;
+        local[BONE_SHOULDER_L].p[1]+=lift;
+        local[BONE_SPINE].q[0]+=.035f*slump;
+        local[BONE_NECK].q[0]+=.033f*slump;
+        local[BONE_HEAD].q[0]+=.105f*slump-.017f*shrug;
+        local[BONE_HEAD].q[2]-=.045f*slump;
+        local[BONE_PONYTAIL].q[0]-=.075f*slump;
+    }
+}
 #include "versus_pose.inc"
 
-static void pose(Mat *m,const Game *g,int role,float dir,float x,float y,float z,bool speaking,float step,bool swimming) {
+static void pose(Mat *m,const Game *g,int role,float dir,float x,float y,float z,bool speaking,float step,FieldStance stance) {
     Transform local[BONES];
-    if(g->versus)versus_pose(local,g,role);
-    else animate(local,g,role,speaking,dir,step);
-    if(role==ACT_COUNT+COACH_CISSY)cissy_stance(local,g,step);
-    if(swimming) {
+    // Only the Wave Race stage marks the riders as both sailing and
+    // challenging. Keep the hands braced while the shell banks on a crest.
+    bool racing=g->challenge && g->sailing && g->mount.kind==RIDE_SURF &&
+        ((!role && (g->mount.species==BD_LAPRAS || g->mount.species==BD_LAPRAS_PARTNER)) ||
+         (role==ACT_COUNT+COACH_CISSY && g->mount.species==BD_BLASTOISE));
+    if(role==ACT_ORANGE && fitting) {
+        // Open the arms just enough to show the waist and cuffs in profile.
+        // The caller rotates the whole figure about her planted feet.
+        sample(local,MOTION_BREATHING,cycle(g->time,MOTION_BREATHING),1);
+        float sway=sinf(g->time*1.65f);
+        local[BONE_HEAD].q[2]-=.034f+.013f*sway;
+        local[BONE_HEAD].q[1]-=.032f*sway;
+        local[BONE_CHEST].q[1]+=.024f*sway;
+        local[BONE_PONYTAIL].q[2]+=.057f*sway;
+        local[BONE_UPPER_ARM_L].q[2]+=.138f+.023f*sway;
+        local[BONE_UPPER_ARM_R].q[2]-=.162f+.023f*sway;
+        local[BONE_FOREARM_L].q[0]-=.075f;
+        local[BONE_FOREARM_R].q[0]-=.107f;
+    } else
+    if(racing) {
+        lapras_pose(local,g);
+        if(role) {
+            local[BONE_SPINE].q[0]+=.064f;
+            local[BONE_HEAD].q[0]-=.074f;
+            for(int i=0;i<2;i++) {
+                int leg=i?BONE_THIGH_L:BONE_THIGH_R,arm=i?BONE_UPPER_ARM_L:BONE_UPPER_ARM_R;
+                float side=i?1:-1;
+                local[leg].q[2]+=.103f*side;
+                local[leg+1].q[0]+=.09f;
+                local[arm].q[2]+=.06f*side;
+                local[arm+1].q[0]-=.052f;
+            }
+        }
+    } else {
+        if(stance==STANCE_ANGLE || (!role && g->fishing.rod))rod_stance(local,g,stance==STANCE_ANGLE);
+        else if(g->versus)versus_pose(local,g,role);
+        else animate(local,g,role,speaking,dir,step);
+        if(!role && g->ice_balance>0 && g->district==DIST_MT_NAVEL && !g->challenge &&
+           !g->versus && !g->direction && !g->fishing.rod)ice_stance(local,g);
+        if(!role && cold_rest(g))cold_pose(local,g);
+        if(!role && badge_reach>0)badge_pose(local,g,badge_reach);
+        if(!role && g->strength.brace>0 && !g->challenge)brace_pose(local,g);
+        trainer_stance(local,g,role,step);
+        // Resolve the costume first. An undercover agent still looks and
+        // moves like a grunt until the story reveals him.
+        if(role==ACT_COUNT+COACH_LOOKER && speaking && stance==STANCE_GROUND &&
+           !step && !g->npc_stride && !g->seat && !g->wave_time && !g->gesture &&
+           !g->versus && !g->challenge && g->conversation>0)
+            chest_pose(local,looker_thinking,g->conversation);
+    }
+    if(stance==STANCE_SWIM) {
         // Scull with the forearms. Keep the face high while the body bobs.
         float beat=g->time*3.06f+.48f*x;
         local[BONE_SPINE].q[0]+=.075f;
@@ -815,8 +1213,20 @@ static void pose(Mat *m,const Game *g,int role,float dir,float x,float y,float z
     float scale=(a?a->scale*.01f:actor_scale[role])*SCALE;
     float c=cosf(dir)*scale,s=sinf(dir)*scale;
     Mat world={{{c,0,s,x*SCALE},{0,scale,0,y*SCALE},{-s,0,c,z*SCALE}}};
-    if(!role && g->mount.kind<RIDE_COVE && (g->sailing || g->mount.kind>=RIDE_BOARD)) {
+    if((!role || racing) && g->mount.kind<RIDE_COVE && (g->sailing || g->mount.kind>=RIDE_BOARD)) {
         BoardTilt t=board_tilt(g);
+        if(racing){t.cp=cosf(g->mount.pitch);t.sp=sinf(g->mount.pitch);}
+        if(g->climb && g->sailing && !g->mount.tow) {
+            // Keep the hips planted and counterbalance from the waist.
+            float lean=t.sp;
+            local[BONE_SPINE].q[0]-=.159f*lean;
+            local[BONE_CHEST].q[0]-=.082f*lean;
+            local[BONE_HEAD].q[0]-=.116f*lean;
+            if(g->mount.rig==MOUNT_BACK) {
+                local[BONE_UPPER_ARM_L].q[0]+=.18f*lean;
+                local[BONE_UPPER_ARM_R].q[0]+=.18f*lean;
+            }
+        }
         for(int i=0;i<3;i++) {
             float *p=world.m[i],a=p[0],b=p[1],d=p[2];
             float vertical=b*t.cp+d*t.sp;
@@ -858,6 +1268,23 @@ static inline float transform(const float *mat,float x,float y,float z) {
     return x*mat[0]+y*mat[1]+z*mat[2]+mat[3];
 }
 
+static inline __attribute__((always_inline))
+void skin_vertex(int16_t *pos,const Mat *bone,unsigned joint,float x,float y,float z) {
+    const Mat *a=&bone[joint&31];
+    if(joint<32) {
+        pos[0]=transform(a->m[0],x,y,z);
+        pos[1]=transform(a->m[1],x,y,z);
+        pos[2]=transform(a->m[2],x,y,z);
+    } else {
+        const Mat *b=&bone[(joint>>5)&31];
+        float k=(joint>>10)*(1.f/64);
+        for(int j=0;j<3;j++) {
+            float t=transform(a->m[j],x,y,z);
+            pos[j]=t+(transform(b->m[j],x,y,z)-t)*k;
+        }
+    }
+}
+
 // The closed fist needs no extra vertices on ordinary frames. Only
 // extend these two small solids during the held right-handed gesture.
 static void peace_sign(const Mat *hand,float t) {
@@ -893,7 +1320,7 @@ static bool eyes_closed(float seconds,int role) {
 
 void actor_ivy_grip(const Game *g,float dir,float x,float z,float out[3]) {
     Mat bones[BONES];
-    pose(bones,g,ACT_IVY,dir,x,0,z,true,0,false);
+    pose(bones,g,ACT_IVY,dir,x,0,z,true,0,STANCE_GROUND);
     // Center the shell over the palm ring, between wrist and knuckles.
     // Its bottom sinks just into the curled hand at the catch.
     for(int j=0;j<3;j++) {
@@ -903,16 +1330,23 @@ void actor_ivy_grip(const Game *g,float dir,float x,float z,float out[3]) {
     out[1]+=.107f;
 }
 
+void actor_rod_grip(const Game *g,int role,float dir,float x,float y,float z,float out[3]) {
+    Mat bones[BONES];
+    pose(bones,g,role,dir,x,y,z,false,0,role?STANCE_ANGLE:STANCE_GROUND);
+    for(int k=0;k<3;k++)
+        out[k]=(transform(bones[BONE_HAND_R].m[k],-.287f*2048,.779f*2048,.065f*2048)-.5f)/SCALE;
+}
+
 void actor_dive_lips(const Game *g,float x,float y,float z,float out[3]) {
     Mat bones[BONES];
-    pose(bones,g,ACT_ORANGE,g->mount.heading,x,y,z,false,0,false);
+    pose(bones,g,ACT_ORANGE,g->mount.heading,x,y,z,false,0,STANCE_GROUND);
     for(int k=0;k<3;k++)
         out[k]=(transform(bones[BONE_HEAD].m[k],0,2954,465)-.5f)/SCALE;
 }
 
 void actor_throw_grip(const Game *g,int role,float dir,float x,float z,float out[3]) {
     Mat bones[BONES];
-    pose(bones,g,role,dir,x,0,z,false,0,false);
+    pose(bones,g,role,dir,x,0,z,false,0,STANCE_GROUND);
     for(int j=0;j<3;j++) {
         const float *v=bones[BONE_HAND_R].m[j],*w=bones[BONE_HAND_L].m[j];
         float left=((w[0]*.30f+w[1]*.723f+w[2]*.084f)*2048+w[3]-.5f)/SCALE;
@@ -923,18 +1357,60 @@ void actor_throw_grip(const Game *g,int role,float dir,float x,float z,float out
 }
 
 void actor_draw(const Game *g,int role,float x,float y,float z,float dir,bool speaking,bool distant) {
-    actor_draw_step(g,role,x,y,z,dir,speaking,distant,false,0,false);
+    actor_draw_step(g,role,x,y,z,dir,speaking,distant,false,0,STANCE_GROUND);
 }
-void actor_draw_step(const Game *g,int role,float x,float y,float z,float dir,bool speaking,bool distant,bool across_field,float step,bool swimming) {
+void actor_draw_step(const Game *g,int role,float x,float y,float z,float dir,bool speaking,bool distant,bool across_field,float step,FieldStance stance) {
+    actor_draw_field(g,role,x,y,z,dir,speaking,distant,across_field,step,stance,NULL);
+}
+void actor_draw_field(const Game *g,int role,float x,float y,float z,float dir,bool speaking,bool distant,bool across_field,float step,FieldStance stance,float lips[6]) {
     Mat bone[BONES];
-    pose(bone,g,role,dir,x,y,z,speaking,step,swimming);
-    bool breath=role==ACT_ORANGE && g->mount.kind==RIDE_DIVE;
-    float pressure=breath?cheek_pressure(&g->mount):0;
-    bool wide=g->challenge && distant && g->distance>=10.5f;
-    // The dive camera orbits independently of the field zoom. Reserve
-    // the portrait mesh for the actual push-in toward Orange's face.
-    const uint8_t *model=wide?hero_wide:breath?(g->mount.portrait>.28f?hero_close:hero_mesh):
+    assert(instance<ACTORS);
+    FieldIdle *slot=instance<FIELD_IDLE_SLOTS?idle+instance:NULL;
+    bool standby=slot && role>ACT_COUNT && !speaking &&
+                 ((across_field && distant) || (crowded_field && g->distance>5.9f)) &&
+                 stance==STANCE_GROUND && !step && !g->direction && !g->npc_stride &&
+                 !g->seat && !g->challenge && !g->versus;
+    int stamp=standby?(int)(g->time*7.5f+instance*.23f):0;
+    bool reuse=standby && slot->role==role && slot->stamp==stamp &&
+               slot->distant==distant && slot->across_field==across_field &&
+               (!lips || slot->has_lips) &&
+               slot->x==x && slot->y==y && slot->z==z && fabsf(dir-slot->dir)<.033f;
+    if(!reuse) {
+        pose(bone,g,role,dir,x,y,z,speaking,step,stance);
+        if(slot)slot->role=standby?role:0;
+        if(standby) {
+            slot->stamp=stamp;
+            slot->distant=distant;slot->across_field=across_field;slot->has_lips=lips!=NULL;
+            slot->x=x;slot->y=y;slot->z=z;slot->dir=dir;
+        }
+    }
+    if(lips) {
+        // Q11 bind point shared with the diving bubble attachment. Keep
+        // the direction as well, so breaths follow glances and head dips.
+        if(reuse)memcpy(lips,slot->lips,sizeof(slot->lips));
+        else {
+            for(int k=0;k<3;k++) {
+                const float *h=bone[BONE_HEAD].m[k];
+                lips[k]=(transform(h,0,2954,465)-.5f)/SCALE;
+                lips[3+k]=h[2]*(2048.f/SCALE);
+            }
+            if(standby)memcpy(slot->lips,lips,sizeof(slot->lips));
+        }
+    }
+    bool breath=role==ACT_ORANGE && (g->mount.kind==RIDE_DIVE || g->underwater);
+    float pressure=g->underwater?1.f:breath?cheek_pressure(&g->mount):0;
+    bool wide=(!role && instance==ACTORS-1 && across_field) ||
+              (g->challenge && distant && g->distance>=10.5f);
+    // Dive and Sea Ruby close-ups move independently of the field zoom.
+    // The badge and the fingers around its rim use the same hand matrix.
+    bool presenting=!role && badge_reach>0 && g->area==NAVEL_GYM;
+    const uint8_t *model=presenting?hero_close:wide?hero_wide:breath?(g->mount.portrait>.28f || (g->challenge && g->distance<5.74f)?hero_close:hero_mesh):
                          g->distance<5.74f?hero_close:g->distance>13.f?hero_far:hero_mesh;
+    if(!role && fitting)model=hero_close;
+    if(!role && outfit) {
+        int lod=model==hero_close?0:model==hero_mesh?1:model==hero_far?2:3;
+        model=dressed_model[lod];
+    }
     unsigned mesh_bytes=0;
     if(role) {
         assert(role>0 && (role<ACT_COUNT || kit(role)));
@@ -943,18 +1419,25 @@ void actor_draw_step(const Game *g,int role,float x,float y,float z,float dir,bo
         model=costume(role,far,wide,across_field && !speaking,&mesh_bytes);
     }
     const Batch *batch=(const Batch *)model;
-    assert(instance<ACTORS);
     T3DMat4FP *matrices=transforms[instance++];
-    uint32_t ready=0;
+    uint32_t ready=reuse?UINT32_MAX:0;
+    unsigned cached=0;
     unsigned material=UINT32_MAX,current=SKINNED;
     int mood=face_override[role];
-    if(role==ACT_CROSS && g->cross_turn>0)mood=g->cross_turn<.59f?FACE_GLANCE:FACE_AUTO;
-    bool blink=mood<FACE_STRAINED && eyes_closed(g->time,role);
-    int frame=(g->shut || mood==FACE_CLOSED || mood==FACE_SMILE || mood>=FACE_STRAINED || blink)
-              ?PAGE_SHUT:speaking && sinf(g->time*16)>-.41f?PAGE_TALK:PAGE_OPEN;
+    bool blink=mood!=FACE_WINK && mood<FACE_WEARY && eyes_closed(g->time,role);
+    if(!role && mood==FACE_AUTO && cold_rest(g) && g->long_idle_mix>.5f) {
+        float t=COLD_SECONDS*g->long_idle;
+        if(t>.35f && t<COLD_SECONDS-.34f)mood=FACE_CHILLY;
+        if((t>.68f && t<1.29f) || (t>1.52f && t<1.99f))blink=true;
+    }
+    int frame=(g->shut || mood==FACE_CLOSED || mood==FACE_SMILE || mood>=FACE_WEARY || blink)
+              ?PAGE_SHUT:!breath && speaking && sinf(g->time*16)>-.41f?PAGE_TALK:PAGE_OPEN;
     int expr=frame|(mood<<2)|(breath?PAGE_BREATH:0);
     unsigned page_index=role?expression_page(role,expr,role==ACT_MOM && g->other_mom,model+mesh_bytes):0;
-    while (batch->vertices) {
+    const Batch *prop=!role && badge_reach>0?
+        (const Batch *)(presenting?sea_ruby:coral_eye):NULL;
+    while (batch->vertices || prop) {
+        if(!batch->vertices) {batch=prop;prop=NULL;}
         if(material!=batch->material) {
             material=batch->material;
             int flags=T3D_FLAG_SHADED|T3D_FLAG_DEPTH|T3D_FLAG_NO_LIGHT;
@@ -970,6 +1453,12 @@ void actor_draw_step(const Game *g,int role,float x,float y,float z,float dir,bo
                     if(!page && (breath || mood>FACE_CLOSED || frame==PAGE_TALK))player_expression(expr);
                     else {
                         if(!page)page=frame==PAGE_SHUT?1:g->sleepy?8:0;
+                        const uint8_t *fabric=outfit_page(page);
+                        if(fabric) {
+                            atlas_end();
+                            surface_t img=surface_make_linear((void *)fabric,FMT_RGBA16,FACE_W,FACE_H);
+                            rdpq_tex_upload(TILE0,&img,NULL);
+                        } else
                         atlas_upload(ATLAS_HERO+page,NULL);
                     }
                 }
@@ -1005,29 +1494,37 @@ void actor_draw_step(const Game *g,int role,float x,float y,float z,float dir,bo
             batch=next_batch(batch);
             continue;
         }
-        T3DVertPacked *buffer=scene_actor_vertices(n);
-        for(int i=0;i<batch->vertices;i++) {
-            const Point *p=&batch->v[i];
-            const Mat *a=&bone[p->joint&31];
-            int16_t *pos=t3d_vertbuffer_get_pos(buffer,i);
-            float u=p->x,v=p->y,w=p->z;
-            if(p->joint<32) {
-                pos[0]=transform(a->m[0],u,v,w);
-                pos[1]=transform(a->m[1],u,v,w);
-                pos[2]=transform(a->m[2],u,v,w);
-            } else {
-                const Mat *b=&bone[(p->joint>>5)&31];
-                float k=(p->joint>>10)*(1.f/64);
-                for(int j=0;j<3;j++) {
-                    float t=transform(a->m[j],u,v,w);
-                    pos[j]=t+(transform(b->m[j],u,v,w)-t)*k;
-                }
+        T3DVertPacked *buffer;
+        if(standby && cached+n<=FIELD_IDLE_VERTS) {
+            buffer=slot->verts+cached/2;
+            cached+=n;
+        } else {
+            if(standby) {
+                // An oversized new outfit simply goes back to live animation.
+                assert(!reuse);
+                slot->role=0;
+                standby=false;
             }
-            *t3d_vertbuffer_get_color(buffer,i)=(p->rgb<<8)|255;
-            int16_t *uv=t3d_vertbuffer_get_uv(buffer,i);
-            uv[0]=p->u;uv[1]=p->v;
+            buffer=scene_actor_vertices(n);
         }
-        data_cache_hit_writeback(buffer,n*16);
+        if(!reuse) {
+            const T3DVertPacked *src=(const T3DVertPacked *)batch->v;
+            int pairs=batch->vertices/2;
+            for(int i=0;i<pairs;i++) {
+                const int16_t *a=src[i].posA,*b=src[i].posB;
+                skin_vertex(buffer[i].posA,bone,src[i].normA,a[0],a[1],a[2]);
+                skin_vertex(buffer[i].posB,bone,src[i].normB,b[0],b[1],b[2]);
+                memcpy((uint8_t *)&buffer[i]+16,(const uint8_t *)&src[i]+16,16);
+            }
+            if(batch->vertices&1) {
+                const Point *p=&batch->v[pairs*2];
+                skin_vertex(buffer[pairs].posA,bone,p->joint,p->x,p->y,p->z);
+                buffer[pairs].rgbaA=(p->rgb<<8)|255;
+                buffer[pairs].stA[0]=p->u;
+                buffer[pairs].stA[1]=p->v;
+            }
+            data_cache_hit_writeback(buffer,n*16);
+        }
         t3d_vert_load(buffer,0,n);
         t3d_tri_draw_strip_and_sync(strip(batch),batch->indices);
         batch=next_batch(batch);

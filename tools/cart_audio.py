@@ -6,17 +6,17 @@ Run `make music` for the full ensemble build. Invoking this module directly
 stages the classic editor scores for comparison with their original bank.
 """
 from pathlib import Path
-from library import library
-from score_names import ONE_SHOTS, GBC_TRACKS as TRACKS
+from library import library, use_sdk_packages
+from audio.score_names import INTRO_CUES, ONE_SHOTS, GBC_TRACKS as TRACKS
 import sys
 from array import array
 from collections import defaultdict
 from math import ceil
 from struct import iter_unpack,unpack_from
-from soundfont import Sample,Zone,write_bank
+from audio.soundfont import Sample,Zone,write_bank
 
 BASE=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(BASE/'.sdk'/'synth'))
+use_sdk_packages('synth')
 import mido
 
 def ordered_events(src):
@@ -65,7 +65,10 @@ def merge(source,dest):
             assert msg.type in ('program_change','control_change','note_on','note_off','pitchwheel')
             assert msg.channel in (0,1,2,3,4,5,6,9)
             if msg.type=='control_change':
-                assert msg.control in (7,10,91,101,100,6,38) and tick==0
+                assert msg.control in (7,10,91,101,100,6,38)
+                if tick:
+                    assert source.stem in INTRO_CUES and msg.channel==0 and msg.control==10
+                    assert msg.channel in setup and all(ch!=msg.channel for ch,_ in held)
             elif msg.type=='pitchwheel':
                 assert msg.channel in setup and 'loopEnd' not in markers and msg.channel!=9
                 pitch[msg.channel]=msg.pitch

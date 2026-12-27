@@ -1,4 +1,4 @@
-"""Check the native wardrobe loader and actor renderer on the 4 MiB target.
+"""Check the native wardrobe loader and actor renderer on the 8 MiB target.
 
 Run make -f tests/wardrobe_view.mk Wardrobe.z64, then this script. Configure
 IW_CORE_DIR as for the other N64 tests. Set IW_REPLAY_DIR for screenshots.
@@ -15,7 +15,7 @@ def expected():
     listing=Path('src/coaches.inc').read_text()
     rows=re.findall(r'    \{(\d+),(\d+),(\d+),(\d+),(\d+)\}, // (\w+)',listing)
     owners=dict(re.findall(r'    \{(\d+),\d+,\d+,\d+\}, // (\w+)',listing))
-    assert len(rows)==116
+    assert len(rows)==int(re.search(r'COACH_COUNT=(\d+)',listing).group(1))
     result={}
     for i,(start,mesh,_,face,_,label) in enumerate(rows,1):
         value=0
@@ -34,6 +34,7 @@ def run():
     out=Path(os.environ['IW_REPLAY_DIR']) if os.getenv('IW_REPLAY_DIR') else None
     if out:out.mkdir(parents=True,exist_ok=True)
     current=None
+    first=None
     seen=set()
     n64.start(os.getenv('IW_ROM','Wardrobe.z64'))
     try:
@@ -46,10 +47,13 @@ def run():
                 for k in range(10)]
             if code!=0xa57 or current==(a,b,phase):continue
             current=a,b,phase
+            if first is None:first=a
             assert a!=b and 0<=phase<4,current
             for role,digest in ((a,lo|mid<<12|hi<<24),(b,lo2|mid2<<12|hi2<<24)):
                 name,want=records[role]
                 assert digest==want,(name,hex(digest),hex(want))
+                # On an odd-sized roster the final partner wraps to the first.
+                if len(records)%2 and role==b==first:continue
                 assert (role,phase) not in seen,current
                 seen.add((role,phase))
             if out:save_picture(out/f'{a:03d}-{b:03d}-{phase}.png',frame)
@@ -57,7 +61,7 @@ def run():
                 n=sum(bool(signature) for _,signature in records.values())
                 print(f'{len(records)} actors at four angles, {4*n} decoded pages matched their source models.')
                 return
-        save_picture(Path('build/wardrobe-failure.png'),frame)
+        if frame:save_picture((out or Path('build'))/'wardrobe-failure.png',frame)
         raise AssertionError(f'Native wardrobe test stalled at {current}')
     finally:
         n64.finish()

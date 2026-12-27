@@ -1,0 +1,59 @@
+ORANGE 64   /   ROSALIE'S MUPEN GUI
+Experimental build for RMG 0.9.2 on Windows x64
+
+Use IslandWalker64-RMG.z64 with RMG. For a console or ares, use the
+regular IslandWalker64.z64 from the standard playtest archive instead.
+The control guide in Playtest.txt applies to both builds.
+
+ONE-TIME SETUP FOR THIS ROM
+
+1. Extract the ROM. In RMG's game list, right-click IslandWalker64-RMG
+   and choose Edit Game Settings.
+2. In Game > Game, set Memory Size to 8 MB, Save Type to Flash RAM
+   and Transfer Pak to Yes. Leave the timing settings at their defaults.
+3. In Game > Core, check Override core settings. Set CPU Emulator to
+   Cached Interpreter. The dynamic recompiler can fail before the title.
+4. In Game > Plugins, select the paraLLEl video and paraLLEl RSP plugins.
+   Use RMG-Input and RMG-Audio. The video plugin needs Vulkan.
+5. Apply the settings. RMG keys game settings by the ROM's checksum.
+   Check them again after replacing the ROM with a new build.
+
+CONNECT ISLANDWALKER FOR GAME BOY COLOR
+
+Save in each game normally and close the emulators. Keep a backup of
+both saves together. Use a working copy of IslandWalker's 65,536-byte
+.sav in a writable folder. A trade updates BOTH files. Do not attach a
+file that another emulator or a cloud sync client might write at once.
+
+1. Open Settings > Input or Edit Game Input Settings for this game.
+   Choose the connected controller in port 1 and open Options.
+2. On the Controller tab, set Controller Pak to Transfer.
+3. On the Transfer Pak tab, set Gameboy ROM to your IslandWalker .gbc
+   and Gameboy save to the working .sav copy. The 131,072-byte .fla
+   belongs to Orange 64. Keep it in RMG's normal save location.
+4. Apply the settings and start the game from a cold boot. Open the
+   PC with Start, then Z. Save with L first. On the PC home page press
+   R for Transfer Pak, then A for Auto detect.
+5. The left side shows the Game Boy and the right side shows Orange 64.
+   L/R browses boxes. Select two occupied slots to review a trade.
+   To copy an entire box, press Z and choose an empty Orange 64 box.
+   A box import leaves the Game Boy save unchanged. Check the summary
+   and choose Yes only when ready.
+6. Wait for the completion message, then stop emulation normally. Back
+   up the new pair of saves before using the Game Boy file elsewhere.
+
+IF SOMETHING GOES WRONG
+
+No Pak found     Check both the per-game Transfer Pak switch and the
+                 controller's Transfer setting. Restart emulation.
+Wrong save       Check the full file paths. Both games need in-game
+                 saves. A save state or an older 32 KiB save won't work.
+Interrupted      Keep the exact same pair of files. Reconnect them and
+                 boot Orange 64 to use Recovery before playing either
+                 game. Never load a pre-trade state or restore just one
+                 side. Keep the originals if recovery cannot verify them.
+
+Testing used a private portable RMG profile, the RMG 0.9.2 core and
+plugins, scripted controller input and disposable save copies. Physical
+Transfer Pak testing is pending. No emulator, Game Boy ROM or save files
+are included.

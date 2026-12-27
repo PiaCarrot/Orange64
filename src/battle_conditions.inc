@@ -86,7 +86,8 @@ static bool stat_group(Battle *b,int s,unsigned mask,int delta) {
 static bool safeguard(const Battle *b,int from,int s) {
     return team(from)!=team(s) && b->team[team(s)].safeguard && ability(b,from)!=BD_INFILTRATOR;
 }
-static bool loud(const Battle *b) {
+static bool uproar_blocks_sleep(const Battle *b,int recipient_ability) {
+    if (recipient_ability==BD_SOUNDPROOF || recipient_ability==BD_CACOPHONY) return false;
     for (int s=0;s<POS;s++) if (alive(b,s) && b->effect[s].uproar) return true;
     return false;
 }
@@ -128,7 +129,7 @@ static bool status_blocked(const Battle *b,int from,int s,int status,bool bypass
         (ab==BD_LEAF_GUARD && local_weather(b,s)==BW_SUN)) return true;
     if (status&BS_SLEEP)
         return ab==BD_INSOMNIA || ab==BD_VITAL_SPIRIT || defended_by(b,from,s,BD_SWEET_VEIL) ||
-            (loud(b) && ab!=BD_SOUNDPROOF) || h==BAG_HELD_PREVENT_SLEEP ||
+            uproar_blocks_sleep(b,ab) || h==BAG_HELD_PREVENT_SLEEP ||
             (status_grounded(b,s) && b->terrain==BT_ELECTRIC);
     if (status&BS_POISON)
         return ab==BD_IMMUNITY || defended_by(b,from,s,BD_PASTEL_VEIL) || h==BAG_HELD_PREVENT_POISON ||

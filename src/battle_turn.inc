@@ -17,7 +17,8 @@ static int lead_slot(const Party *p,int start,int end) {
     for (int i=start;i<min_i(end,party_count(p));i++) if (valid_member(party_peek(p,i))) return i;
     return -1;
 }
-static bool open_battle(Battle *b,Party *enemy,bool doubles,const PartyMon *wild,const PartyMon *extra) {
+static bool open_battle(Battle *b,Party *enemy,bool doubles,const PartyMon *wild,
+                        const PartyMon *extra,uint8_t guest_class) {
     if (!b || !b->party || (b->phase!=BATTLE_IDLE && b->phase!=BATTLE_DONE)) return false;
     int split=enemy && doubles?b->trainer_split:0;
     int player=lead_slot(b->party,0,PARTY_CAPACITY);
@@ -25,7 +26,10 @@ static bool open_battle(Battle *b,Party *enemy,bool doubles,const PartyMon *wild
     if (player<0 || opponent<0 || enemy==b->party ||
         (!enemy && (!valid_member(wild) || (doubles && !valid_member(extra))))) return false;
     PartyMon a={0},d={0};
-    if (!enemy) {
+    if (guest_class) {
+        if (!enemy || !doubles || !valid_member(extra)) return false;
+        d=*extra;
+    } else if (!enemy) {
         a=*wild;
         if (doubles) d=*extra;
     }
@@ -36,6 +40,7 @@ static bool open_battle(Battle *b,Party *enemy,bool doubles,const PartyMon *wild
     b->doubles=doubles;
     b->wild=a;
     b->wild_partner=d;
+    b->guest_class=guest_class;
     send_out(b,WILD,opponent);
     if (doubles) {
         int next=enemy?replacement_slot(b,3):1;
@@ -43,7 +48,7 @@ static bool open_battle(Battle *b,Party *enemy,bool doubles,const PartyMon *wild
     }
     send_out(b,PLAYER,player);
     if (doubles) {
-        int next=replacement_slot(b,2);
+        int next=guest_class?BATTLE_GUEST_SLOT:replacement_slot(b,2);
         if (next>=0) send_out(b,2,next);
     }
     b->phase=BATTLE_EVENT;
@@ -57,13 +62,16 @@ static bool open_battle(Battle *b,Party *enemy,bool doubles,const PartyMon *wild
     return battle_advance(b);
 }
 bool battle_begin(Battle *b,const PartyMon *wild) {
-    return open_battle(b,NULL,false,wild,NULL);
+    return open_battle(b,NULL,false,wild,NULL,0);
 }
 bool battle_begin_double(Battle *b,const PartyMon *first,const PartyMon *second) {
-    return open_battle(b,NULL,true,first,second);
+    return open_battle(b,NULL,true,first,second,0);
 }
 bool battle_begin_trainer(Battle *b,Party *enemy,bool doubles) {
-    return enemy && open_battle(b,enemy,doubles,NULL,NULL);
+    return enemy && open_battle(b,enemy,doubles,NULL,NULL,0);
+}
+bool battle_begin_guest(Battle *b,Party *enemy,const PartyMon *ally,uint8_t guest_class) {
+    return guest_class && open_battle(b,enemy,true,NULL,ally,guest_class);
 }
 static bool reserved(const Battle *b,int slot) {
     for (int s=0;s<POS;s+=2)
@@ -71,7 +79,7 @@ static bool reserved(const Battle *b,int slot) {
             return true;
     return false;
 }
-bool battle_can_target(const Battle *b,BattleAction action,int slot,int target,uint16_t item,bool mega) {
+static bool can_target(const Battle *b,BattleAction action,int slot,int target,uint16_t item,bool mega,bool from_bag) {
     if (!b || !b->party || (mega && action!=BATTLE_MOVE)) return false;
     if (b->phase==BATTLE_LEARN_REQUIRED) {
         if (action!=BATTLE_LEARN || slot< -1 || slot>=FOUR) return false;
@@ -82,8 +90,12 @@ bool battle_can_target(const Battle *b,BattleAction action,int slot,int target,u
         party_read(raw,&m);
         return !bd_hm_move(m.move[slot]);
     }
-    if (b->phase==BATTLE_SWITCH_REQUIRED)
+    if (b->phase==BATTLE_SHIFT_OFFER)
+        return action==BATTLE_SWITCH && !item && (slot==-1 || available(b,PLAYER,slot));
+    if (b->phase==BATTLE_SWITCH_REQUIRED) {
+        if (action==BATTLE_RUN) return b->step==ASK_NEXT && !item;
         return action==BATTLE_SWITCH && available(b,PLAYER,slot);
+    }
     if(b->safari.active) {
         if(b->phase!=BATTLE_CHOICE || mega || target < -1 || target>WILD)return false;
         if(action==BATTLE_BALL)return b->safari.balls && (!item || item==BAG_SAFARI_BALL);
@@ -112,7 +124,7 @@ bool battle_can_target(const Battle *b,BattleAction action,int slot,int target,u
         return can_switch(b,s) && available(b,PLAYER,slot) && !reserved(b,slot);
     case BATTLE_RUN:return !b->trainer;
     case BATTLE_BALL:
-        return !b->tournament && !(pending && first->action==BATTLE_BALL) &&
+        return (!b->trainer || from_bag) && !b->tournament && !(pending && first->action==BATTLE_BALL) &&
                can_throw(b,item?item:BAG_POKE_BALL);
     case BATTLE_POTION:
         item=BAG_POTION; slot=b->index[s]; target=-1;
@@ -124,6 +136,9 @@ bool battle_can_target(const Battle *b,BattleAction action,int slot,int target,u
         return usable(b,s,slot,target,item);
     default:return false;
     }
+}
+bool battle_can_target(const Battle *b,BattleAction action,int slot,int target,uint16_t item,bool mega) {
+    return can_target(b,action,slot,target,item,mega,false);
 }
 bool battle_can_choose(const Battle *b,BattleAction action,int slot) {
     return battle_can_target(b,action,slot,-1,0,false);
@@ -143,6 +158,23 @@ static BattleChoice move_choice(const Battle *b,int s,int slot,int target,bool m
 }
 
 #include "battle_ai.inc"
+
+// ChoosePartnerBattleMove scores every legal attack against both enemies.
+// Yellow's four attacks all select one target. Use the same damage preview
+// as ordinary trainers and draw once amongst exact ties.
+static BattleChoice guest_move(Battle *b) {
+    uint8_t slots[FOUR],options[2*FOUR];
+    int n=available_moves(b,RIGHT,slots),best=-1,count=0;
+    for (int d=WILD;d<POS;d+=2) if (alive(b,d)) for (int i=0;i<n;i++) {
+        int damage=min_i(254,estimate(b,RIGHT,d,action_move(b,RIGHT,slots[i])));
+        if (damage<best) continue;
+        if (damage>best) {best=damage; count=0;}
+        options[count++]=d*FOUR+slots[i];
+    }
+    if (!count) return move_choice(b,RIGHT,NO_SLOT,-1,false);
+    int choice=options[pick(b,count)];
+    return move_choice(b,RIGHT,choice%FOUR,choice/FOUR,false);
+}
 
 static bool ordered_trainer(const Battle *b,int s) {
     // TrainerForcesPartyOrder ignores class zero and tournament battles.
@@ -192,14 +224,19 @@ static int speed_modifier(Battle *b,int s) {
     return last?-1:quick;
 }
 static void turn_order(Battle *b,uint8_t *result,bool moves) {
-    int rank[POS]={0},n=0;
+    int rank[POS]={0},speed[POS],n=0;
+    // SnapshotResidualOrder uses effective Speed in singles. In doubles,
+    // DoublesSpeedKey reverses even the residual order under Trick Room.
+    bool reverse=b->trick_room && (moves || b->doubles);
     memset(result,ABSENT,POS);
     for (int s=0;s<POS;s++) if (alive(b,s) && (!moves || (b->ready&bit(s)))) {
         if (moves) rank[s]=b->choice[s].priority*3+speed_modifier(b,s);
+        speed[s]=battle_speed(b,s,true);
         int j=n++;
         while (j) {
             int prior=result[j-1];
-            if (rank[prior]>rank[s] || (rank[prior]==rank[s] && speed_first(b,prior,s))) break;
+            if (rank[prior]>rank[s] || (rank[prior]==rank[s] &&
+                speed_first(b,speed[prior],speed[s],reverse))) break;
             result[j--]=prior;
         }
         result[j]=s;
@@ -208,8 +245,13 @@ static void turn_order(Battle *b,uint8_t *result,bool moves) {
 }
 static void start_turn(Battle *b) {
     b->turn++;
+    b->switched=false;
     b->move=b->item=0;
     b->cursor=b->pending=0;
+    if (b->guest_class && alive(b,RIGHT)) {
+        b->choice[RIGHT]=guest_move(b);
+        b->ready|=bit(RIGHT);
+    }
     // DoublesTurnStart clears every slot before either trainer can
     // preview Assurance or another move that reads turn damage history.
     for (int s=0;s<POS;s++) if (alive(b,s)) {
@@ -222,7 +264,8 @@ static void start_turn(Battle *b) {
         if (team(s)) {
             opposing_choice(b,s);
             b->ready|=bit(s);
-        } else if (b->choice[s].action==BATTLE_MOVE && (b->ready&bit(s))) b->escapes=0;
+        } else if (b->choice[s].action==BATTLE_MOVE && (b->ready&bit(s)) &&
+                   !(s==PLAYER && b->choice[RIGHT].action==BATTLE_RUN)) b->escapes=0;
         b->slot[s]=b->choice[s].slot;
         // ParsePlayerAction / ParseEnemyAction end Rage when a different
         // command is selected, before a faster opponent can build it.
@@ -236,7 +279,8 @@ static void start_turn(Battle *b) {
     b->count=0;
     for (int s=0;s<POS;s++)
         if ((b->ready&bit(s)) && b->choice[s].mega) b->order[b->count++]=s;
-    if (b->count==2 && !speed_first(b,b->order[0],b->order[1])) {
+    if (b->count==2 && !speed_first(b,battle_speed(b,b->order[0],true),
+        battle_speed(b,b->order[1],true),b->doubles && b->trick_room)) {
         int tmp=b->order[0];
         b->order[0]=b->order[1];
         b->order[1]=tmp;
@@ -244,8 +288,34 @@ static void start_turn(Battle *b) {
     b->step=MEGA;
     b->phase=BATTLE_EVENT;
 }
-bool battle_choose_target(Battle *b,BattleAction action,int slot,int target,uint16_t item,bool mega) {
-    if (!battle_can_target(b,action,slot,target,item,mega)) return false;
+// DoublesChooseAction commits a Bag use or switch before the next menu.
+// The queued port still permits undo up to confirmation of the second
+// command, then resolves the committed action before Run or Poke Doll.
+static bool after_partner(const Battle *b,int s) {
+    if (s!=RIGHT) return false;
+    int action=b->choice[PLAYER].action;
+    return action==BATTLE_SWITCH || action==BATTLE_ITEM || action==BATTLE_POTION || action==BATTLE_BALL;
+}
+static bool escape_blocked(const Battle *b,int s) {
+    return b->fixed_trap || self_trap(b,s) || held_by_foe(b,s);
+}
+// The battle menu shows why Run is unavailable and returns to the same
+// chooser, keeping the partner's pending choice and all turn timers.
+static bool deny_run(Battle *b,int s) {
+    b->acting=b->target=s;
+    b->move=b->item=0;
+    b->phase=BATTLE_EVENT;
+    b->step=RETURN_TO_MENU;
+    emit(b,BE_NO_ESCAPE,s,0,0);
+    return battle_advance(b);
+}
+bool battle_menu_run(Battle *b) {
+    if (!b || b->phase!=BATTLE_CHOICE) return false;
+    return b->trainer?deny_run(b,b->chooser):battle_choose(b,BATTLE_RUN,0);
+}
+static void try_escape(Battle *b,int s);
+static bool choose_target(Battle *b,BattleAction action,int slot,int target,uint16_t item,bool mega,int row) {
+    if (!can_target(b,action,slot,target,item,mega,row>=0)) return false;
     int s=b->chooser;
     if (b->safari.active) safari_choose(b,action);
     else if (action==BATTLE_LEARN) {
@@ -255,14 +325,36 @@ bool battle_choose_target(Battle *b,BattleAction action,int slot,int target,uint
         b->phase=BATTLE_EVENT;
         b->acting=s;
         b->move=0;
-        if (action==BATTLE_BALL) start_throw(b,s,item?item:BAG_POKE_BALL);
+        if (action==BATTLE_BALL) start_throw(b,s,item?item:BAG_POKE_BALL,row);
         else { b->result=BATTLE_WON; b->step=DONE; }
+    } else if (b->phase==BATTLE_SHIFT_OFFER) {
+        // EnemySwitch has already selected and loaded the opponent. Show
+        // its send-out before the optional recall, including last-mon text.
+        b->phase=BATTLE_EVENT;
+        b->step=slot<0?REPLACE:SHIFT_RECALL;
+        if (slot>=0) b->replacement=slot;
+        emit(b,BE_SEND,WILD,0,0);
+        sync_gas(b);
     } else if (b->phase==BATTLE_SWITCH_REQUIRED) {
         b->phase=BATTLE_EVENT;
-        replace(b,s,slot,b->passed);
-        b->passed=false;
-        b->step=REPLACE;
+        if (action==BATTLE_RUN) try_escape(b,s);
+        else {
+            replace(b,s,slot,b->passed);
+            b->passed=false;
+            b->step=REPLACE;
+        }
+    } else if (action==BATTLE_RUN && escape_blocked(b,s)) {
+        return deny_run(b,s);
     } else {
+        // DoublesChooseAction resolves Run in the menu, before either
+        // Mega Evolution. A failed Speed roll spends only this command.
+        if (b->doubles && action==BATTLE_RUN && !after_partner(b,s)) {
+            if (b->ready && b->choice[PLAYER].action==BATTLE_MOVE) b->escapes=0;
+            b->acting=b->target=s;
+            b->phase=BATTLE_EVENT;
+            try_escape(b,s);
+            if (b->result==BATTLE_FLED) return battle_advance(b);
+        }
         if (action==BATTLE_MOVE) {
             uint8_t slots[FOUR];
             if (!available_moves(b,s,slots)) slot=NO_SLOT;
@@ -270,18 +362,53 @@ bool battle_choose_target(Battle *b,BattleAction action,int slot,int target,uint
         } else {
             if (action==BATTLE_POTION) { item=BAG_POTION; slot=b->index[s]; target=-1; }
             if (action==BATTLE_BALL && !item) item=BAG_POKE_BALL;
-            b->choice[s]=(BattleChoice){.action=action,.slot=slot,.item=item,.target=target,
-                .priority=action==BATTLE_RUN?12:action==BATTLE_SWITCH?8:9};
+            b->choice[s]=(BattleChoice){.action=action,.slot=slot,.item=item,.target=target,.bag_row=row,
+                .priority=action==BATTLE_SWITCH?8:9};
+            if (action==BATTLE_RUN || item==BAG_POKE_DOLL) {
+                // Priority 7 follows switches (8) and Bag actions (9).
+                if (after_partner(b,s)) b->choice[s].priority=7;
+                else if (action==BATTLE_RUN) b->choice[s].priority=12;
+                else if (b->doubles) {
+                    b->acting=b->target=s;
+                    b->move=0;
+                    b->item=item;
+                    b->action=action;
+                    b->phase=BATTLE_EVENT;
+                    b->step=RETURN_TO_MENU;
+                    use_item(b,s,b->choice+s);
+                    return battle_advance(b);
+                }
+            }
         }
         b->ready|=bit(s);
         int next=first_in(living(b,PLAYER)&~b->ready);
-        if (next>=0 && action!=BATTLE_RUN && item!=BAG_POKE_DOLL) {
+        if (next>=0 && !guest_lane(b,next) && item!=BAG_POKE_DOLL) {
             b->chooser=next;
+            if (action==BATTLE_RUN) {
+                b->step=RETURN_TO_MENU;
+                return battle_advance(b);
+            }
             return true;
         }
         start_turn(b);
     }
     return battle_advance(b);
+}
+bool battle_choose_target(Battle *b,BattleAction action,int slot,int target,uint16_t item,bool mega) {
+    return choose_target(b,action,slot,target,item,mega,-1);
+}
+bool battle_choose_item(Battle *b,uint16_t item,int row,int slot,int move) {
+    const BagItem *data=bag_item(item);
+    if (!data || !b || b->safari.active || b->phase!=BATTLE_CHOICE || b->chooser>=POS ||
+        !b->bag || bag_id(b->bag,data->pocket,row)!=item) return false;
+    int other=partner(b->chooser);
+    const BattleChoice *first=b->choice+other;
+    // Two matching stacks in a pocket don't let both partners reserve
+    // the last unit of the same stack. The other row is still selectable.
+    if ((b->ready&bit(other)) && first->action==BATTLE_ITEM && first->item==item &&
+        first->bag_row==row && bag_stack(b->bag,data->pocket,row)<2) return false;
+    BattleAction action=data->pocket==BAG_BALLS?BATTLE_BALL:BATTLE_ITEM;
+    return choose_target(b,action,slot,move,item,false,row);
 }
 bool battle_choose(Battle *b,BattleAction action,int slot) {
     return battle_choose_target(b,action,slot,-1,0,false);
@@ -289,24 +416,39 @@ bool battle_choose(Battle *b,BattleAction action,int slot) {
 bool battle_undo(Battle *b) {
     if (!b || b->phase!=BATTLE_CHOICE || !b->ready) return false;
     int s=first_in(b->ready&living(b,PLAYER));
-    if (s<0) return false;
+    if (s<0 || b->choice[s].action==BATTLE_RUN) return false;
     b->choice[s]=(BattleChoice){0};
     b->ready&=~bit(s);
     b->chooser=s;
     return true;
 }
 static bool escape(Battle *b,int s) {
-    if (self_trap(b,s) || held_by_foe(b,s)) return false;
-    if (ability(b,s)==BD_RUN_AWAY || typed(b,s,BD_GHOST) || held(b,s)==BAG_HELD_ESCAPE) return true;
-    int ours=stat(b,s,SPE,false),theirs=stat(b,foe(b,s),SPE,false);
-    if (ours>=theirs || theirs<4) return true;
-    int limit=ours*32/(theirs/4)+30*b->escapes++;
-    return byte_roll(b)<=limit;
+    if (escape_blocked(b,s)) return false;
+    if (ability(b,s)==BD_RUN_AWAY || typed(b,s,BD_GHOST)) return true;
+    if (held(b,s)==BAG_HELD_ESCAPE) {
+        item_note(b,s,b->mon[s].item,"helped it escape!");
+        return true;
+    }
+    int ours=battle_speed(b,s,false),theirs=battle_speed(b,foe(b,s),false);
+    // TryToRunAwayFromBattle passes only the low byte to hDivisor.
+    int divisor=(theirs/4)&255,attempts=b->escapes++;
+    if (ours>=theirs || !divisor) return true;
+    int limit=ours*32/divisor+30*attempts;
+    return limit>255 || byte_roll(b)<=limit;
+}
+static void try_escape(Battle *b,int s) {
+    b->action=BATTLE_RUN;
+    b->move=b->item=0;
+    if (escape(b,s)) {
+        b->step=DONE;
+        b->result=BATTLE_FLED;
+        emit(b,BE_FLED,s,0,0);
+    } else emit(b,BE_NO_ESCAPE,s,0,0);
 }
 // TryEnemyFlee runs at the start of the wild monster's own action.
 // A faster sleep or trapping move can still prevent that same escape.
 static bool wild_flee(Battle *b,int s) {
-    if (b->trainer || b->doubles || b->wild_mega || !team(s) ||
+    if (b->trainer || b->doubles || b->wild_mega || b->fixed_trap || !team(s) ||
         (b->mon[s].status&(BS_FREEZE|BS_SLEEP)) || self_trap(b,s) || held_by_foe(b,s))
         return false;
     if (b->roaming) return true;
@@ -354,16 +496,13 @@ static void next_action(Battle *b) {
             } else begin_move(b,s);
             break;
         case BATTLE_RUN:
-            if (escape(b,s)) {
-                b->step=DONE;
-                b->result=BATTLE_FLED;
-                emit(b,BE_FLED,s,0,0);
-            } else emit(b,BE_NO_ESCAPE,s,0,0);
+            // In doubles the menu already resolved this failed attempt.
+            if (!b->doubles || after_partner(b,s)) try_escape(b,s);
             break;
-        case BATTLE_BALL:start_throw(b,s,c->item);break;
+        case BATTLE_BALL:start_throw(b,s,c->item,c->bag_row);break;
         case BATTLE_POTION: case BATTLE_ITEM:
             if (team(s)) apply_trainer_item(b,s);
-            else use_item(b,s,c->slot,c->target,c->item);
+            else use_item(b,s,c);
             break;
         default:break;
         }
@@ -382,14 +521,20 @@ static void ask_choice(Battle *b) {
     b->ready=0;
     b->chooser=first_in(living(b,PLAYER));
 }
-static void enter_next(Battle *b) {
-    int s=first_in(b->entered);
-    if (s<0) return;
-    for (int i=s+1;i<POS;i++) if ((b->entered&bit(i)) &&
-        stat(b,i,SPE,false)>stat(b,s,SPE,false)) s=i;
+static void enter_position(Battle *b,int s) {
     b->entered&=~bit(s);
     b->acting=b->target=s;
     entrance(b,s);
+}
+static void enter_next(Battle *b) {
+    int s=first_in(b->entered);
+    if (s<0) return;
+    int best=battle_speed(b,s,true);
+    for (int i=s+1;i<POS;i++) if (b->entered&bit(i)) {
+        int speed=battle_speed(b,i,true);
+        if (b->doubles && b->trick_room?speed<best:speed>best) {s=i;best=speed;}
+    }
+    enter_position(b,s);
 }
 // PivotPursuit spends an opponent's still-pending action on the departing
 // battler. Move it to the front of the remaining queue, keeping the pending
@@ -413,6 +558,7 @@ static bool intercept_pivot(Battle *b) {
     return false;
 }
 static int random_replacement(Battle *b,int s) {
+    if (guest_lane(b,s)) return -1;
     uint8_t slots[PARTY_CAPACITY];
     int n=0;
     for (int i=0;i<party_count(side_party(b,s));i++) {
@@ -424,8 +570,14 @@ static int random_replacement(Battle *b,int s) {
 // Forced displacement and Baton Pass interrupt an action. Regular KO
 // replacements wait until the end of the turn, including any residuals.
 static void replacements(Battle *b) {
-    if (b->entered) {
-        enter_next(b);
+    // DoublesReplaceFainted fills every vacant position before Spikes
+    // and entrance abilities. Mid-turn pivots still enter immediately.
+    bool batch=b->doubles && b->saved_step==CHOOSE;
+    if (b->entered && !batch) {
+        // In Shift, PlayerSwitch finishes the player's entry before
+        // LoadEnemyPartyMonForEntrance applies the opponent's hazards.
+        if (!b->doubles && b->entered==(bit(PLAYER)|bit(WILD))) enter_position(b,PLAYER);
+        else enter_next(b);
         b->resume=REPLACE;
         b->step=CHECK_FAINT;
         return;
@@ -445,8 +597,22 @@ static void replacements(Battle *b) {
         }
         b->acting=b->target=s;
         b->passed=b->passed && requested && !automatic && b->choice[s].move==BD_BATON_PASS;
-        if (!team(s) && !automatic) {
+        // CheckWhetherToAskSwitch / IngrainCheckWhetherToAskSwitch. The
+        // previous foe's traps have ended, so only the user's own effects
+        // can prevent this change. A pivot or double KO already chose once.
+        if (defeated && s==WILD && b->shift_style && b->trainer && !b->doubles &&
+            b->turn && !b->switched && alive(b,PLAYER) && can_switch(b,PLAYER)) {
+            load_replacement(b,s,slot,false);
+            b->entry_hp=b->mon[s].hp;
+            b->chooser=PLAYER;
+            b->phase=BATTLE_SHIFT_OFFER;
+            b->event=(BattleEvent){0};
+        } else if (!team(s) && !automatic) {
             b->chooser=s;
+            // core.asm: AskUseNextPokemon. DoublesPlayerSendIn and living
+            // pivots always go straight to the noncancelable party picker.
+            if (defeated && !b->trainer && !b->doubles && !b->boss_weakened && alive(b,WILD))
+                b->step=ASK_NEXT;
             b->phase=BATTLE_SWITCH_REQUIRED;
             b->event=(BattleEvent){0};
         } else {
@@ -455,7 +621,9 @@ static void replacements(Battle *b) {
         }
         return;
     }
-    b->step=b->saved_step;
+    // ENTRY applies the complete group in speed order, then checks for
+    // hazard KOs before handing the next turn back to the player.
+    b->step=b->entered?ENTRY:b->saved_step;
 }
 static void step_battle(Battle *b) {
     int s=b->acting,d=b->target;
@@ -533,6 +701,29 @@ static void step_battle(Battle *b) {
     case LEVEL:grow(b);break;
     case LEARN:learn(b);break;
     case REPLACE:replacements(b);break;
+    case ASK_NEXT:
+        // Only a failed escape returns here, after the failure message.
+        // Force the replacement without taking a turn or offering a retry.
+        b->step=REPLACE;
+        b->phase=BATTLE_SWITCH_REQUIRED;
+        b->event=(BattleEvent){0};
+        break;
+    case RETURN_TO_MENU:
+        b->phase=BATTLE_CHOICE;
+        b->event=(BattleEvent){0};
+        break;
+    case SHIFT_RECALL:
+        b->acting=b->target=PLAYER;
+        b->step=SHIFT_SEND;
+        emit(b,BE_RECALL,PLAYER,0,0);
+        break;
+    case SHIFT_SEND:
+        // EnemySwitch resets participation before sending the chosen
+        // member. The recalled lead never fought this new opponent.
+        b->reward_mask[WILD]=0;
+        replace(b,PLAYER,b->replacement,false);
+        b->step=REPLACE;
+        break;
     case RECALL:
         replace(b,s,b->replacement,false);
         b->step=REPLACE;
@@ -545,6 +736,12 @@ static void step_battle(Battle *b) {
         b->saved_step=CHOOSE;
         break;
     case DONE:
+        // EndBattle, WinTrainerBattle and ordinary escapes explicitly
+        // trigger Natural Cure. Regenerator only runs on switching out.
+        if (b->result==BATTLE_WON || b->result==BATTLE_LOST || b->boss_weakened ||
+            (b->result==BATTLE_FLED && !b->move && !b->item))
+            for (int i=PLAYER;i<POS;i+=2)
+                if (alive(b,i) && ability(b,i)==BD_NATURAL_CURE) clear_status(b,i);
         sync_all(b);
         if (b->tournament) tournament_items(b,true);
         else restore_items(b);
@@ -572,7 +769,8 @@ bool battle_advance(Battle *b) {
         int step=b->step;
         step_battle(b);
         if (step==SEND || step==ENTRY || step==MEGA || step==END_MOVE ||
-            step==CHECK_FAINT || step==REPLACE || step==RESIDUAL || step==END_ACTION)
+            step==CHECK_FAINT || (step==REPLACE && b->phase!=BATTLE_SHIFT_OFFER) ||
+            step==SHIFT_SEND || step==RESIDUAL || step==END_ACTION)
             sync_gas(b);
         if (b->cue_count) apply_mirror_herbs(b);
         if (b->phase!=BATTLE_DONE && b->step!=FINISHED) sync_all(b);

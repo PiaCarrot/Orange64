@@ -17,10 +17,10 @@ static void setup(Adventure *a,const Game *g) {
     *p=(Progression){.back=a->mode,.restore_song=g->cue};
     // CheckEvolutionRain reads the actual map weather, never Rain Dance
     // or a pending clock preview. Buildings and Altering Cave are sheltered.
-    unsigned sky=a->mode==PLAY_FIELD && g->area!=ALTERING_CAVE?field_weather(g):SKY_AUTO;
+    unsigned sky=a->mode==PLAY_FIELD && !cave_area(g->area)?field_weather(g):SKY_AUTO;
     p->context=(GrowthContext){.bag=&a->bag,.coins=a->rewards.coins,
         .period=island_period(&g->clock),.landmark=encounter_landmark(g->area),
-        .rain=sky==SKY_RAIN || sky==SKY_STORM};
+        .rain=sky==SKY_RAIN || sky==SKY_STORM,.inverse=a->menu.inverse};
 }
 
 const PartyMon *progression_member(const Adventure *a) {
@@ -40,6 +40,7 @@ static void finish(Adventure *a,Game *g) {
 }
 static void offer(Adventure *a,Game *g);
 static void advance_member(Adventure *a,Game *g);
+static void named(Adventure *a,Game *g);
 
 static void moves(Adventure *a,Game *g,unsigned from) {
     Progression *p=&a->growth;
@@ -119,10 +120,22 @@ static void advance_member(Adventure *a,Game *g) {
     finish(a,g);
 }
 
+uint8_t progression_cap(const Adventure *a) {
+    return bag_level_cap(a->menu.level_limits,island_badges(&a->islands));
+}
 void progression_prepare(Adventure *a) {
+    Battle *b=&a->duel.battle;
+    b->shift_style=!a->menu.set_style;
+    b->inverse=a->menu.inverse;
+    b->level_cap=progression_cap(a);
     Progression *p=&a->growth;
     p->old_count=party_count(&a->party);
     for(int i=0;i<p->old_count;i++)p->level[i]=a->party.slot[i].bytes[PM_LEVEL];
+}
+
+static void after_registration(Adventure *a,Game *g) {
+    if(a->menu.skip_nicknames)named(a,g);
+    else prompt(&a->growth,GROW_NAME);
 }
 
 void progression_after(Adventure *a,Game *g) {
@@ -147,8 +160,15 @@ void progression_after(Adventure *a,Game *g) {
         p->caught=true;
         p->boxed=b->boxed;
         p->source=party_species(progression_member(a));
+        // CheckCaughtMon precedes SetSeenAndCaughtMon. The shared family
+        // row may already exist even on the first catch of this exact form.
+        bool entry=a->dex && !dex_registered(&a->book,p->source,true);
+        p->new_form=entry && dex_known(&a->book,bd_base_species(p->source),true);
         dex_see(&a->book,p->source,true);
-        prompt(p,GROW_NAME);
+        if(entry) {
+            prompt(p,GROW_ENTRY);
+            g->cry=p->source;
+        } else after_registration(a,g);
     } else advance_member(a,g);
 }
 
@@ -164,6 +184,8 @@ bool progression_item(Adventure *a,Game *g,uint16_t id) {
     p->bag=true;
     if(it->effect==BAG_FX_EVO_STONE) {
         p->context.item=id;
+        if(a->pack.pocket==it->pocket && pack_item(&a->pack)==id)
+            p->context.item_row=a->pack.row[it->pocket]+1;
         p->target=growth_evolution(&a->party,slot,&p->context);
         if(!p->target || !bag_quantity(&a->bag,id))return false;
         begin_sequence(p,g,GROW_LOOK);
@@ -246,7 +268,7 @@ static void typing(Adventure *a,Game *g,MenuInput k) {
     }
 }
 
-void progression_update(Adventure *a,Game *g,MenuInput k,float dt) {
+void progression_update(Adventure *a,Game *g,Controls c,MenuInput k,float dt) {
     Progression *p=&a->growth;
     float before=p->elapsed;
     p->elapsed+=dt;
@@ -255,6 +277,17 @@ void progression_update(Adventure *a,Game *g,MenuInput k,float dt) {
     if(p->screen==GROW_NAME || p->screen==GROW_OFFER || p->screen==GROW_SKIP) {
         if(k.x || k.y)p->choice^=1;
         answer=k.ok&&!p->choice;
+    }
+    if(p->screen==GROW_ENTRY) {
+        p->yaw+=dt*c.orbit*2.24f;
+        if(next && p->elapsed>=.20f) {
+            g->sfx=SFX_READ_TEXT_2;
+            after_registration(a,g);
+        } else if(k.z) {
+            p->imperial=!p->imperial;
+            g->sfx=SFX_CHANGE_DEX_MODE;
+        } else if(c.team)g->cry=p->source;
+        return;
     }
     if(next && p->screen!=GROW_CHANGE && p->screen!=GROW_EMERGE)g->sfx=SFX_READ_TEXT_2;
     switch(p->screen) {
@@ -304,7 +337,12 @@ void progression_update(Adventure *a,Game *g,MenuInput k,float dt) {
             g->cry=p->source;
         }
         break;
-    case GROW_HATCHED:if(next)prompt(p,GROW_NAME);break;
+    case GROW_HATCHED:
+        if(next) {
+            if(a->menu.skip_nicknames)advance_member(a,g);
+            else prompt(p,GROW_NAME);
+        }
+        break;
     case GROW_NAME:
         if(next) {
             p->name[0]=0;

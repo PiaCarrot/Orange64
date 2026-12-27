@@ -9,7 +9,7 @@ layouts = [('Route49North', 16, 28, 0, 0), ('Route49', 20, 24, 1, 28),
            ('ValenciaIsland', 24, 24, 21, 30)]
 terrain = dict(WALL='#', HEADBUTT_TREE='T', GRASS_FLOOR='.', TALL_GRASS='g',
                FLOOR='=', SAND=':', WATER='~', PUDDLE=',', WHIRLPOOL='w',
-               HOP_RIGHT='>', HOP_DOWN='v', HOP_DOWN_RIGHT='v', CUT_TREE='c',
+               HOP_RIGHT='>', HOP_DOWN='v', HOP_DOWN_RIGHT=']', CUT_TREE='c',
                ROCK='#', UP_WALL='#', WARP_CARPET_LEFT='=', DOOR='H')
 
 def source(path):

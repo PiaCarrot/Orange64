@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from battle_sprites import ROOT
-from mesh_io import encode, mesh_batches
+from formats.mesh_io import encode, mesh_batches
 from stadium_audio import read_rom, u32, yay0
 
 SPECIES = dict(enumerate("""
@@ -78,15 +78,26 @@ def gs_segment(rom,base,index):
     return rom[base+offset:base+offset+size]
 
 
+class ModelFiles:
+    """Lossless source fragments from keep_models.py's Full-Poly archive."""
+    def __init__(self, folder):
+        self.folder=folder
+
+    def read(self, species, ext):
+        bank='Stadium' if species<152 else 'Stadium-2'
+        source,=(self.folder/bank).glob(f'{species:03}-*.{ext}')
+        return source.read_bytes()
+
+
 def gs_fragment(rom, species):
     # Stadium 2 separates animation tracks from the geometry fragment.
     # Rebase its four local array offsets into the same in-memory image
     # as the original face tracks and display lists.
     index=species+1
-    raw=gs_segment(rom,0x27ed000,index)
+    raw=rom.read(species,'model') if isinstance(rom,ModelFiles) else gs_segment(rom,0x27ed000,index)
     data=bytearray(yay0(raw,24) if raw[:8]==b'PERS-SZP' else raw)
     root=((u32(data,44)<<16)+unpack_from('>h',data,50)[0])&0xfffff
-    archive=gs_segment(rom,0x2d7d000,index)
+    archive=rom.read(species,'motion') if isinstance(rom,ModelFiles) else gs_segment(rom,0x2d7d000,index)
     table=ptr(data,root+12)
     bases=[]
     for i in range(1,u32(archive,12)+1):
@@ -163,9 +174,13 @@ STRIDES = {
 
 def move_table(rom, species):
     if species>=152:
-        records = gs_segment(rom,0x1718000,species)
+        records = rom.read(species,'moves') if isinstance(rom,ModelFiles) else gs_segment(rom,0x1718000,species)
         assert len(records)==0x1530
         return [records[i:i+20] for i in range(0,20*270,20)],251
+    if isinstance(rom,ModelFiles):
+        rows=rom.read(species,'moves')
+        assert len(rows)==0xb90
+        return [rows[i:i+16] for i in range(0,0xb90,16)],165
     base={0:0x70d3a0, 2:0x70e6b0}[rom[63]] + (species-1)*0xb90
     return [rom[base+i:base+i+16] for i in range(0,0xb90,16)],165
 
@@ -253,9 +268,12 @@ def fragment(rom, species):
     if species>=152:
         data=gs_fragment(rom,species)
     else:
-        base = {0: 0x920000, 2: 0x919000}[rom[63]]
-        assert u32(rom, base + 12) == 215
-        entry=gs_segment(rom,base,species)
+        if isinstance(rom,ModelFiles):
+            entry=rom.read(species,'model')
+        else:
+            base = {0: 0x920000, 2: 0x919000}[rom[63]]
+            assert u32(rom, base + 12) == 215
+            entry=gs_segment(rom,base,species)
         # Starmie's fragment is stored verbatim in the US cartridge.
         data = yay0(entry, 24) if entry[:8] == b'PERS-SZP' else entry
     assert data[8:16] == b'FRAGMENT'
@@ -870,32 +888,6 @@ def pack_texture(image):
     return (((r>>3)<<11)|((g>>3)<<6)|((b>>3)<<1)|(a>>7)).astype('>u2').tobytes()
 
 
-def valencia_bellsprout(slot, image):
-    # IslandWalker gfx/pokemon/forms/bellsprout_valencia/normal.gbcpal,
-    # little-endian RGB555 middle inks 0x06B5 and 0x01DC. Match the orange
-    # head and olive lips/leaves in front.png. Preserve the eye and throat.
-    olive = (173,173,8)
-    orange = (231,115,0)
-    data = image.load()
-    for y in range(image.height):
-        for x in range(image.width):
-            r,g,b,a = data[x,y]
-            if slot in (1,2) and min(r,g)>b+22:
-                rgb = tuple(round(c*min(r,g)/255) for c in orange)
-            elif slot == 9:
-                rgb = tuple(round(c*g/238) for c in olive)
-            elif slot in (7,8):
-                shade = r/255
-                highlight = max(0,g-164)*.4
-                rgb = tuple(min(255,round(c*shade+highlight)) for c in olive)
-            elif slot == 0:
-                rgb = (round(r*.75),round(g*.53),round(b*.33))
-            else:
-                continue
-            data[x,y] = (*rgb,a)
-    return image
-
-
 def fit_pages(model,slots,budget):
     """Keep the eyes, markings and mouth sharp within one doubles slot."""
     sizes,weights = {},{}
@@ -1301,9 +1293,10 @@ def encode_model(model, recolor):
                 for alt in (False,True):
                     model.colors.append(lambda k,img,f=form,a=alt:recolor(species,f,a,k,img))
     elif recolor and species in SPECIES:
+        if species==43:
+            from creatures.stadium_valencia import split_fronds
+            split_fronds(model)
         def painter(i,alternate):
-            if i==476 and not alternate:
-                return valencia_bellsprout
             return lambda k,img: recolor(species,i,alternate,k,img)
         model.colors.append(painter(species,True))
         for form in FORMS.get(species,()):
@@ -1354,16 +1347,21 @@ def encode_model(model, recolor):
 
 def cartridge_bank(packed, *, shadowed=()):
     """Finalize a Stadium, Mega or Battle Revolution model collection."""
-    from monster_codec import pack_bank
-    from monster_compact import compact_bank
+    from formats.monster_codec import pack_bank
+    from formats.monster_compact import compact_bank
     from monster_motion import pack_bank as encode_motion
-    return encode_motion(compact_bank(pack_bank(packed,compact_page),shadowed=shadowed))
+    from texture_pages import rebuild as encode_pages
+    compact=compact_bank(pack_bank(packed,compact_page),shadowed=shadowed)
+    # Keep the same per-page read budget as the standalone indexed banks.
+    standalone=encode_pages(compact,Counter())
+    return encode_motion(encode_pages(standalone,Counter(),compact=True))
 
 
 def bank(models,recolor=None,pbr=False,*,shadowed=()):
     # Keep a direct, two-byte lookup per IslandWalker ID on the cartridge.
     # The renderer loads only one aligned row at a time, even for doubles.
-    assert len(models)<=255
+    from formats.monster_compact import MAX_RIGS, read_alias, write_alias
+    assert len(models)<=MAX_RIGS
     lookup=16*(1+len(models))
     packed=bytearray(lookup+2*560)
     pack_into('>4sHHII',packed,0,b'IWM1',len(models),560,lookup,3)
@@ -1373,8 +1371,8 @@ def bank(models,recolor=None,pbr=False,*,shadowed=()):
         species=model.species
         iw=species if pbr else island_species(species)
         def register(i,color):
-            assert color<copies and not packed[lookup+2*i]
-            pack_into('>BB',packed,lookup+2*i,j+1,color)
+            assert 0<i<560 and color<copies and not read_alias(packed,lookup+2*i)[0]
+            write_alias(packed,lookup+2*i,j+1,color)
         register(iw,0)
         if not pbr and species in PARTNERS:
             register(PARTNERS[species],0)
@@ -1388,9 +1386,9 @@ def bank(models,recolor=None,pbr=False,*,shadowed=()):
 
 
 if __name__ == '__main__':
-    from wingull import ARCHIVE, Wingull
+    from creatures.wingull import ARCHIVE, Wingull
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('cartridge',type=Path)
+    parser.add_argument('cartridge',type=Path,help='Supplied Stadium ZIP or the preserved Full-Poly directory')
     parser.add_argument('--stadium2',type=Path,help='Supplied Stadium 2 (USA) ZIP, by default beside Stadium 1')
     parser.add_argument('--wingull',type=Path,help='Supplied Wingull ZIP, by default beside the cartridge')
     parser.add_argument('--atlas',type=Path)
@@ -1399,24 +1397,31 @@ if __name__ == '__main__':
     parser.add_argument('--output',type=Path,default=ROOT/'filesystem/monsters.bin')
     parser.add_argument('--check',action='store_true')
     args = parser.parse_args()
-    wingull = args.wingull or args.cartridge.with_name(ARCHIVE)
+    preserved=args.cartridge.is_dir()
+    wingull=args.wingull or (args.cartridge/'Wingull/278-original.zip' if preserved else
+                            args.cartridge.with_name(ARCHIVE))
     if not wingull.is_file():
         parser.error(f'Specify the supplied Battle Revolution archive using --wingull "{ARCHIVE}"')
-    johto = args.stadium2 or args.cartridge.with_name(GS_ARCHIVE)
-    if not johto.is_file():
-        parser.error(f'Specify the supplied Stadium 2 archive using --stadium2 "{GS_ARCHIVE}"')
-    rom = read_rom(args.cartridge)
-    gs = read_stadium2(johto)
+    if preserved:
+        if args.stadium2:
+            parser.error('Full-Poly already supplies the Stadium 2 fragments')
+        rom=gs=ModelFiles(args.cartridge)
+    else:
+        johto = args.stadium2 or args.cartridge.with_name(GS_ARCHIVE)
+        if not johto.is_file():
+            parser.error(f'Specify the supplied Stadium 2 archive using --stadium2 "{GS_ARCHIVE}"')
+        rom = read_rom(args.cartridge)
+        gs = read_stadium2(johto)
     roster = [Model(rom if species<152 else gs,species) for species in SPECIES]
     if args.atlas:
         atlas(args.atlas,roster)
     roster.append(Wingull(wingull))
     shiny = None
-    if (ROOT/'tools/stadium_shiny.py').exists():
-        from stadium_shiny import variant as shiny
+    if (ROOT/'tools/creatures/stadium_shiny.py').exists():
+        from creatures.stadium_shiny import variant as shiny
     # The shipped loader resolves standalone Megas before this bank.
     # Only elide aliases actually present in the matching Mega collection.
-    from monster_compact import bank_species
+    from formats.monster_compact import bank_species
     shadowed=() if args.standalone else bank_species(args.mega_bank.read_bytes())
     packed = bank(roster,shiny,shadowed=shadowed)
     if args.check:

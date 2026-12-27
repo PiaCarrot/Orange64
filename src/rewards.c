@@ -1,6 +1,7 @@
 #include "rewards.h"
 #include "care.h"
 #include "trainers.h"
+#include "world.h"
 
 void rewards_init(Rewards *r) {
     if (r) *r = (Rewards){.money=REWARD_START_MONEY};
@@ -56,11 +57,19 @@ uint32_t rewards_whiteout(Rewards *r, const Party *p, unsigned badges) {
     return amount;
 }
 
+uint32_t rewards_bank_limit(const Rewards *r, bool deposit) {
+    if (!r) return 0;
+    uint32_t from = deposit ? r->money : r->mom;
+    uint32_t to = deposit ? r->mom : r->money;
+    if (to >= REWARD_MAX_MONEY) return 0;
+    uint32_t room = REWARD_MAX_MONEY - to;
+    return room < from ? room : from;
+}
+
 bool rewards_bank(Rewards *r, bool deposit, uint32_t amount) {
-    if (!r || !amount || amount > REWARD_MAX_MONEY) return false;
+    if (!amount || amount > rewards_bank_limit(r, deposit)) return false;
     uint32_t *from = deposit ? &r->money : &r->mom;
     uint32_t *to = deposit ? &r->mom : &r->money;
-    if (*from < amount || *to > REWARD_MAX_MONEY-amount) return false;
     *from -= amount;
     *to += amount;
     return true;
@@ -77,8 +86,9 @@ RewardTrade rewards_buy(Rewards *r, Bag *bag, uint16_t item, unsigned n) {
     else {
         r->money -= sale.price;
         sale.status = REWARD_TRADED;
-        if (item == BAG_POKE_BALL && n >= 10) {
-            if (bag_add(bag, BAG_PREMIER_BALL, n/10)) sale.bonus = n/10;
+        unsigned bonus = rewards_premier_bonus(item, n);
+        if (bonus) {
+            if (bag_add(bag, BAG_PREMIER_BALL, bonus)) sale.bonus = bonus;
             else sale.status = REWARD_BONUS_FULL;
         }
     }
@@ -141,6 +151,18 @@ static const Slot tree[] = {
     {BAG_BLK_APRICORN,24}, {BAG_RED_APRICORN,24}, {BAG_BLU_APRICORN,24},
     {BAG_YLW_APRICORN,24}, {BAG_GRN_APRICORN,24}, {BAG_WHT_APRICORN,24}, {BAG_PNK_APRICORN,24}
 };
+// engine/events/checkforhiddenitems.asm, .LoadAlteringCaveRockItems and
+// .BambooTreeItems. Keep the order for Super Luck's lower-of-two roll.
+static const Slot cave_rock[] = {
+    {BAG_HUGE_DIAMOND,1}, {BAG_MOON_STONE,2}, {BAG_STAR_PIECE,14}, {BAG_ETHER,20},
+    {BAG_RED_SHARD,25}, {BAG_GREEN_SHARD,25}, {BAG_BLUE_SHARD,25}, {BAG_YELLOW_SHARD,25},
+    {BAG_REVIVE,51}, {BAG_STARDUST,64}
+};
+static const Slot bamboo[] = {
+    {BAG_SPIDER_SILK,3}, {BAG_MIRACLE_SEED,3}, {BAG_GOLD_LEAF,6}, {BAG_SILVER_LEAF,12},
+    {BAG_BIG_BAMBOO,24}, {BAG_TINY_BAMBOO,24}, {BAG_BIG_BAMBOO,24},
+    {BAG_TINY_BAMBOO,48}, {BAG_BIG_BAMBOO,24}, {BAG_TINY_BAMBOO,24}
+};
 
 static uint16_t sample(const Slot *list, unsigned count, const Party *p, uint32_t *seed) {
     unsigned n = care_field_roll(p, seed);
@@ -182,6 +204,20 @@ RewardFind rewards_rock(Bag *bag, const Party *p, uint32_t *seed) {
 RewardFind rewards_tree(Bag *bag, const Party *p, uint32_t *seed) {
     if (!bag || !seed) return (RewardFind){0};
     return collect(bag, sample(tree, sizeof tree/sizeof *tree, p, seed));
+}
+
+RewardFind rewards_obstacle(Bag *bag,const Party *p,int area,bool headbutt,uint32_t *seed) {
+    if (!bag || !seed) return (RewardFind){0};
+    if (!headbutt) {
+        if (area!=ALTERING_CAVE) return rewards_rock(bag,p,seed);
+        return collect(bag,sample(cave_rock,sizeof cave_rock/sizeof *cave_rock,p,seed));
+    }
+    if (area==MIKAN || area==THICKET)
+        return collect(bag,sample(bamboo,sizeof bamboo/sizeof *bamboo,p,seed));
+    if (area!=GRAPEFRUITS) return rewards_tree(bag,p,seed);
+    // The orchard replaces only the final Apricorn slot.
+    uint16_t item=sample(tree,sizeof tree/sizeof *tree,p,seed);
+    return collect(bag,item==BAG_PNK_APRICORN?BAG_GREPA_BERRY:item);
 }
 
 RewardFind rewards_fruit(Rewards *r, Bag *bag, unsigned id) {

@@ -3,9 +3,9 @@ import hashlib
 import json
 from pathlib import Path
 
-from ensemble_bank import unpack_bank
+from audio.ensemble_bank import unpack_bank
 from ensemble_scores import ARRANGEMENTS, TRACKS, mido
-from score_names import ONE_SHOTS
+from audio.score_names import INTRO_CUES, ONE_SHOTS
 
 
 def instruments(bank_path):
@@ -28,7 +28,9 @@ def instruments(bank_path):
 def inspect(path, voices):
     song = mido.MidiFile(path)
     assert song.type == 0 and song.ticks_per_beat == 480
-    assert path.stat().st_size < 32768
+    # Ho-Oh keeps both performances with their distinct tempo maps.
+    # The hardware reader still uses one 1 KiB page per score.
+    assert path.stat().st_size < (48 if path.stem == 'Ho-Oh' else 32)*1024
     note_count = ticks = clock = held_peak = 0
     tempo = 500000
     voices_peak = 0
@@ -59,7 +61,11 @@ def inspect(path, voices):
             programs[ch] = (128 if ch == 9 else 0, m.program)
             setup[ch] = {'program': m.program}
         elif m.type == 'control_change':
-            assert not clock and m.control in (7,10,91,101,100,6,38)
+            if clock:
+                assert path.stem in INTRO_CUES and m.channel==0 and m.control==10
+                assert 'CC10' in setup[ch] and all(chan!=ch for chan,_ in active)
+                continue
+            assert m.control in (7,10,91,101,100,6,38)
             assert f'CC{m.control}' not in setup[ch]
             if m.control in (101,100):
                 assert m.value==0

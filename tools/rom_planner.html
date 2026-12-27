@@ -1,0 +1,493 @@
+<!doctype html>
+<!-- Orange 64 cartridge planner -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Orange 64 · Cartridge planner</title>
+<style>
+:root{--ink:#173135;--muted:#526968;--teal:#006c60;--pale:#e5f2ec;--gold:#ffb053;--edge:#dbe1da;--bad:#ad351d;--paper:#faf9f4;--mono:Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#103537;color:#fff;border-bottom:4px solid var(--gold)}
+.page{max-width:1180px;margin:auto;padding:0 28px}
+.brand,.split,.key,.actions,.step,.hero,.switch,.readout{display:flex;align-items:center;gap:12px}
+.split,.readout{justify-content:space-between}.brand{padding:24px 0;font-weight:750;font-size:20px;letter-spacing:-.6px}
+.brand span{color:#a0c6bd;font-weight:500;letter-spacing:0;font-size:14px;border-left:1px solid #507476;padding-left:14px;margin-left:3px}
+.tag{font:600 12px var(--mono);letter-spacing:.08em;text-transform:uppercase}.tag,.meta{color:var(--muted)}
+header .tag{color:#c4dbd5}.hero{flex-wrap:wrap;justify-content:space-between;align-items:flex-end;padding:15px 0 23px}
+h1,h2,p{margin:0}h1{font-size:clamp(26px,3.5vw,41px);letter-spacing:-.04em;line-height:1.1}
+h2{font-size:22px;letter-spacing:-.035em}.hero p{color:#b2d2cb;margin-top:9px}
+#saving{display:inline-block;font-weight:600;color:#ffca88;font-size:15px}
+.space{font-size:34px;letter-spacing:-.035em;line-height:1.2;font-weight:700}
+.bar{display:flex;gap:0;overflow:hidden;border-radius:5px;background:#365b5b;height:17px;margin:5px 0 12px}
+.bar span{transition:width .15s ease}.bar span+span{box-shadow:inset 2px 0 #123538}
+.key{font-size:14px;color:#d4e7e1;gap:14px 26px;flex-wrap:wrap;padding-bottom:24px}
+.key span{display:flex;align-items:center;gap:7px}.key i{display:inline-block;width:10px;height:10px;border-radius:3px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;padding:28px 0}
+section,aside{min-width:0}aside{align-self:start;position:sticky;top:18px}
+.card{background:#fff;border:1px solid var(--edge);border-radius:14px;overflow:hidden}
+.sheet{padding:20px 22px}.switch{border-bottom:1px solid var(--edge);gap:22px;padding:0 22px;flex-wrap:wrap}
+button,input{font:inherit;color:inherit;font-variant-numeric:tabular-nums}
+button{cursor:pointer;line-height:1.3;background:none;border:0;padding:0}button:disabled{cursor:default;opacity:.35}
+button:focus-visible,input:focus-visible{outline:3px solid #f19428;outline-offset:2px}
+.switch button{font-size:15px;font-weight:600;border-bottom:3px solid transparent;padding:17px 0 14px;color:var(--muted)}
+.switch button[aria-pressed=true]{border-color:var(--teal);color:var(--teal)}
+.caption{font-size:14px;color:var(--muted);padding:14px 22px}.scroll{overflow:auto}
+table{border-collapse:collapse;text-align:right;width:100%;font-size:14px}
+th,td{white-space:nowrap;padding:11px 12px}tr{border-bottom:1px solid #e9ece6}tr:last-child{border:0}
+td:first-child,th:first-child{text-align:left;padding-left:22px}td:first-child{font-weight:600}
+td:last-child,th:last-child{padding-right:22px}th{background:#f3f6f1;color:var(--muted);font-weight:550;font-size:13px}
+tbody tr:hover{background:#f7faf5}tr.chosen{background:#eef8f3}
+.track{width:95px;background:#e3efea;height:8px;border-radius:2px;display:inline-block;vertical-align:middle;text-align:left;overflow:hidden}
+.track i{height:100%;display:block;background:#43a28a}
+.step{justify-content:end;gap:2px}.step button{border-radius:6px;background:var(--pale);color:var(--teal);font-size:19px;width:28px;height:28px}
+.step input{appearance:textfield;-moz-appearance:textfield;width:38px;border:0;background:none;text-align:center;font-weight:650}
+.step input::-webkit-inner-spin-button{appearance:none}
+.link{color:var(--teal);font-size:14px;font-weight:600}.link:hover{text-decoration:underline}
+.readout{gap:5px;margin:14px 0}.readout small{display:block;color:var(--muted)}
+.readout strong{font-weight:600;white-space:nowrap}.readout input{border:1px solid #bbcec8;border-radius:6px;width:85px;padding:5px 7px;text-align:right}
+.rule{height:1px;background:var(--edge);margin:19px 0}.balance{font-size:29px;color:var(--teal);letter-spacing:-1px;font-weight:700;margin:3px 0}
+.bad{color:var(--bad)!important}.good{color:var(--teal)}
+#estimate{font-size:14px;color:var(--muted)}.usage{margin:14px 0 8px;height:9px;background:var(--pale);border-radius:2px;display:flex;overflow:hidden}
+#live{background:var(--teal)}#proposal{background:var(--gold)}
+.help{font-size:13px;color:var(--muted)}.help code{font-family:var(--mono);color:var(--ink)}
+.constraints{padding:19px 22px;background:#f5f6ef;border-top:1px solid var(--edge);font-size:14px}
+.constraints p+p{margin-top:9px}.constraints .tag{margin-bottom:11px}
+#limits{padding:17px 22px;font-size:14px;line-height:1.55}
+#limits p{margin-top:6px}.fine{padding:10px 0 24px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.fine code{font-family:var(--mono);font-size:12px}.fine summary{cursor:pointer}
+.scenario{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:0 22px 16px}
+[hidden],.scenario[hidden],.switch[hidden],.lookup[hidden]{display:none}
+.scenario button{padding:8px 12px;border-radius:6px;font-size:14px;font-weight:600;color:var(--teal);background:var(--pale)}
+.scenario button:last-child{background:var(--teal);color:#fff}
+.scenario button:hover{box-shadow:inset 0 0 0 2px #5eb4a1}
+.note{display:block;color:var(--muted);font-size:12px;white-space:normal;font-weight:400;margin-top:3px}
+.inputs td:first-child{white-space:normal;min-width:105px}
+.inputs td:nth-child(3){color:var(--teal);font-weight:650}
+.inputs td:last-child{width:120px}
+.density{padding:15px 22px 13px;border-bottom:1px solid var(--edge);font-size:14px}
+.density input{width:100%;margin:10px 0 4px;accent-color:var(--teal)}
+.density label,.density output{font-weight:650}
+.census td:nth-child(3){white-space:normal;text-align:left;min-width:135px}
+.census th:nth-child(3){text-align:left}
+.census td{vertical-align:top;overflow-wrap:anywhere}
+.lookup{display:flex;align-items:center;gap:9px;padding:0 22px 16px;flex-wrap:wrap}
+.lookup input,.lookup select{min-width:0;border:1px solid #bfd0cc;font:inherit;font-size:14px;background:white;color:var(--ink);padding:8px;border-radius:6px}
+.lookup input{flex:1 1 155px}.lookup select{max-width:100%}
+.mapKey{display:flex;align-items:baseline;gap:5px 9px;flex-wrap:wrap;font-size:13px}
+.mapKey+.mapKey{margin-top:4px}.mapKey span{min-width:0}
+.mapKey code,.mapKey small{color:var(--muted);font:12px var(--mono)}
+.census summary{cursor:pointer;color:var(--teal)}.census details[open] summary{margin-bottom:8px}
+.mapKey .hit{font-weight:650;color:var(--teal)}
+.mapKey .assigned{font-size:11px;padding:2px 5px;border-radius:4px;background:var(--pale);color:var(--teal)}
+.survey{padding:10px 14px;margin:0 22px 14px;border-left:3px solid var(--teal);background:#f2f7f4;font-size:13px}
+.survey span{display:block;margin:3px 0;color:var(--muted)}
+@media(max-width:580px){.survey{margin:0 12px 12px}}
+#areaCost{margin:8px 0;font-size:13px}
+@media(max-width:580px){.lookup{padding:0 12px 12px}.lookup input{max-width:100%}.mapKey{font-size:12px}.census td:nth-child(2){max-width:110px;padding-left:10px}.census td[data-code]::before{content:attr(data-code) " ";color:var(--muted);font:12px var(--mono)}}
+.census td:first-child{font:13px var(--mono);color:var(--muted)}
+.census td:nth-child(2){font-weight:600;text-align:left;white-space:normal}
+.census th:nth-child(2){text-align:left}
+@media(max-width:1000px){.track{width:53px}.page{padding:0 18px}main{gap:14px;grid-template-columns:minmax(0,1fr) 300px}}
+@media(max-width:870px){main{display:flex;flex-direction:column-reverse}aside{position:static;width:100%}.key{gap:8px 16px}.sheet,.constraints{padding:16px 18px}.hero{padding-top:6px;gap:18px}.readout{margin:10px 0}.brand{padding:20px 0}.switch{gap:15px;padding:0 16px}.switch button{font-size:14px}.tag{font-size:11px}.brand span{display:none}.caption{padding:12px 16px}td:first-child,th:first-child{padding-left:14px}.step button{height:32px;width:32px}}
+@media(max-width:580px){.bar-col{display:none}.page{padding:0 12px}td,th{padding:9px 6px}td:last-child,th:last-child{padding-right:10px}.switch{gap:13px}table{font-size:13px}.hero p{font-size:14px}.space{font-size:29px}.key{font-size:13px}.step input{width:31px}.step button{width:29px}.scroll:focus{outline-offset:-2px}}
+@media(max-width:580px){.switch{gap:0;justify-content:space-between;padding:0 10px}.switch button{font-size:12px}.density,.scenario{padding-left:14px;padding-right:14px}.inputs td:nth-child(2),.inputs th:nth-child(2),.census td:first-child:not([colspan]),.census th:first-child{display:none}.inputs td{padding:10px 4px}.inputs td:first-child{padding-left:12px}.inputs td:last-child{padding-right:10px}.note{font-size:11px}.inputs td:last-child{width:auto}.scenario button{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.bar span{transition:none}}
+</style></head>
+<body>
+<header><div class="page">
+<div class="split">
+<div class="brand"><svg width="32" height="34" viewBox="0 0 36 38" role="img" aria-label="Orange"><path d="M18 11Q16 1 4 2Q6 12 18 11Z" fill="#88d99e"/><path d="M19 11Q22 -1 34 2Q30 11 19 11Z" fill="#42b994"/><ellipse cx="18" cy="23" rx="15" ry="14" fill="#ffad47"/><path d="M8 23Q8 16 15 14" stroke="#ffdf9a" stroke-width="3" fill="none" stroke-linecap="round"/></svg>Orange 64 <span>Development tools</span></div>
+<div id="capacity" class="tag"></div></div>
+<div class="hero"><div><h1>Cartridge planner</h1><p id="summary"></p></div><div><div class="space" id="free"></div><span id="saving"></span></div></div>
+<div class="bar" aria-hidden="true" id="chart"></div><div class="key" id="legend"></div>
+</div></header>
+<div class="page"><main>
+<section class="card"><div class="switch" role="group" aria-label="Choose a table">
+<button data-tab="3" hidden>Plan</button><button data-tab="0" aria-pressed="true">Terrain</button><button data-tab="1" aria-pressed="false">Models</button><button data-tab="4" hidden>Landmarks</button><button data-tab="2" aria-pressed="false">ROM</button>
+</div>
+<div class="caption" id="intro"></div>
+<div id="scenario" class="scenario" hidden><button id="kantoOnly">Kanto only</button><button id="sample">Try campaign example</button></div>
+<div class="survey" id="projection" hidden></div>
+<div class="lookup" id="locator" hidden>
+<select id="scope" aria-label="Choose region or source"><option value="field">Orange 64</option><option value="gbc">IslandWalker GBC</option><option value="kanto">Red Kanto</option></select>
+<input id="lookup" type="search" aria-label="Find a map or landmark" placeholder="Map name, slot or landmark ID">
+<span class="help" id="resultCount" role="status"></span></div>
+<div class="scroll" tabindex="0"><table aria-describedby="intro"><thead id="heads"></thead><tbody id="body"></tbody></table></div>
+<div class="density" id="densityPanel" hidden><div class="split"><label for="density">Kanto terrain cost per block</label><output id="factor" for="density"></output></div>
+<input type="range" min="60" max="160" step="5" value="100" id="density">
+<p class="help" id="method"></p></div>
+<div id="limits" class="help"></div>
+</section>
+<aside class="card"><div class="sheet">
+<div class="split"><h2>Growth estimate</h2><button id="reset" class="link">Reset</button></div>
+<div class="readout"><span>Terrain <small id="landCount"></small></span><strong id="land"></strong></div>
+<div class="readout"><span>New rigs <small id="rigCount"></small></span><strong id="rigs"></strong></div>
+<div class="readout"><label for="extra">Other content <small>In MiB</small></label><input id="extra" type="number" min="0" max="256" step="0.25" value="0"></div>
+<div class="rule"></div>
+<div id="estimate" aria-live="polite"><div id="balance" class="balance"></div><span id="footprint"></span></div>
+<div class="usage" aria-hidden="true"><span id="live"></span><span id="proposal"></span></div>
+<p class="help">Green shows the current game. Gold shows your additions. Include new scripts, buildings, scenery, Fly pages, audio and alignment in Other content.</p>
+</div>
+<div class="constraints">
+<div class="tag">Before expanding</div><p id="advice"></p><p id="areaCost" hidden></p>
+<p class="help">Changes here stay in this page. Run <code>make budget</code> after building to get exact numbers.</p>
+</div></aside>
+</main>
+<details class="fine"><summary>Source and measurement</summary>
+<p>Sizes come from the cartridge directory. The terrain spans include their 16-byte index entries. Each new rig uses its bank’s median payload plus one directory entry. Save storage and runtime memory have separate limits.</p><code id="hash"></code></details>
+</div><noscript>Enable JavaScript to use this local planner.</noscript>
+<script>
+"use strict";
+const data=/*ROM_DATA*/null;
+const id=x=>document.getElementById(x);
+function item(tag,parent,content,style) {
+    const e=document.createElement(tag);
+    if(content!==undefined)e.textContent=content;
+    if(style)e.className=style;
+    parent.appendChild(e);
+    return e;
+}
+const MiB=1048576;
+const fmt=n=>n.toLocaleString("en-US"), size=n=>(n/MiB).toFixed(2)+" MiB";
+const signed=n=>n>0?"+"+fmt(n):n<0?"−"+fmt(-n):"0";
+const norm=n=>Math.min(999,Math.max(0,Math.floor(Number(n)||0)));
+
+if(!data) {
+    document.body.textContent="Generate this report with tools/check_rom.py and its --planner option.";
+} else {
+    const {current,previous,total,districts,rigs,limits,counts}=data;
+    const free=current.Available;
+    const assets=Object.keys(current).filter(k=>!["Used","Available"].includes(k));
+    const sum=(xs,f)=>xs.reduce((out,x,i)=>out+f(x,i),0);
+    const list=assets.slice().sort((a,b)=>current[b]-current[a]);
+    const names={monsters:"Stadium",pbr:"PBR",forms:"Regional & later",mega:"Mega"};
+    const grouped=[
+        ["Creatures",sum(assets.slice(0,4),k=>current[k]),"#ffb053"],
+        ["Maps",current["Map pages"],"#72d4b6"],
+        ["Audio",current.Cries+current["Move and field sounds"]+current["MIDI and instruments"],"#8fb7fa"]
+    ];
+    grouped.push(["Other",current.Used-sum(grouped,row=>row[1]),"#e0c0fe"],["Free",free,"#547678"]);
+    id("capacity").textContent=total/MiB+" MiB  /  N64";
+    id("free").textContent=size(free)+" free";
+    id("hash").textContent="SHA-256  "+data.hash;
+    id("summary").textContent=size(current.Used)+" used  ·  "+districts.length+" districts  ·  "+sum(rigs,r=>r.count)+" unique rigs";
+    if(previous) {
+        const saved=previous.Used-current.Used;
+        id("saving").textContent=size(Math.abs(saved))+(saved>=0?" saved":" added")+" since comparison build";
+    }
+    for(const [label,bytes,color] of grouped) {
+        const segment=item("span",id("chart"));
+        segment.style.width=100*bytes/total+"%";
+        segment.style.background=color;
+        const entry=item("span",id("legend"));
+        item("i",entry).style.background=color;
+        entry.append(label+"  "+size(bytes));
+        entry.title=fmt(bytes)+" bytes";
+    }
+    const survey=data.kanto, catalog=data.catalog;
+    const unit=(n,word,plural=word+"s")=>fmt(n)+" "+(n===1?word:plural);
+    const like=(name)=>districts.find(d=>d.name===name);
+    const projects=survey ? [
+        {name:"Kanto", note:unit(survey.maps,"map")+" · "+unit(catalog.kanto_labels,"landmark"), size:survey.size, max:1, example:1},
+        {name:"League arenas",note:"Navel Gym per arena",ref:like("Navel Gym"),example:3},
+        {name:"Southern islands",note:"Moro district per island",ref:like("Moro"),example:3},
+        {name:"Northern mountain",note:"Mt. Navel per section",ref:like("Mt Navel"),example:8},
+        {name:"Other routes",note:"Sunburst district per group",ref:like("Sunburst"),example:4}
+    ].filter(p=>p.ref||p.size) : [];
+    let tab=survey?3:0;
+    if(survey) {
+        for(const btn of document.querySelectorAll('[data-tab="3"],[data-tab="4"]'))btn.hidden=false;
+        id("method").textContent="100% uses "+fmt(survey.sample)+" blocks across today’s outdoor districts. The estimate includes coastal margins. It excludes buildings, interiors and Fly pages.";
+    }
+    for(const r of [...districts,...rigs,...projects])r.qty=0;
+    if(survey)projects[0].qty=1;
+    const projected=p=>p.ref?p.ref.size:Math.round(p.size*Number(id("density").value)/100);
+    function recalculate() {
+        const land=sum(districts,row=>row.qty*row.size)+sum(projects,p=>p.qty*projected(p));
+        const actors=sum(rigs,row=>row.qty*row.typical);
+        const other=Math.round(Math.min(256,Math.max(0,Number(id("extra").value)||0))*MiB);
+        const delta=land+actors+other;
+        const remaining=free-delta;
+        const count=sum(districts,row=>row.qty)+sum(projects,p=>p.ref?p.qty:0);
+        const sections=survey && projects[0].qty?survey.maps:0;
+        id("landCount").textContent=[sections?unit(sections,"Kanto map"):"",count||!sections?unit(count,"district equivalent"):""].filter(Boolean).join(" + ");
+        id("rigCount").textContent=unit(sum(rigs,row=>row.qty),"additional model");
+        if(survey) {
+            const percent=Number(id("density").value);
+            id("factor").textContent=percent+"% · "+fmt(Math.round(projected(projects[0])/survey.blocks))+" B";
+            if(tab===3)for(const p of projects)if(p.total) {
+                p.price.textContent=(projected(p)/MiB).toFixed(2);
+                p.total.textContent=(projected(p)*p.qty/MiB).toFixed(2);
+            }
+        }
+        id("land").textContent=size(land);
+        id("rigs").textContent=size(actors);
+        id("footprint").textContent=size(delta)+" planned  ·  "+size(current.Used+delta)+" total";
+        id("balance").textContent=size(Math.abs(remaining))+(remaining<0?" over capacity":" left");
+        id("balance").classList.toggle("bad",remaining<0);
+        id("live").style.width=100*current.Used/total+"%";
+        id("proposal").style.width=100*Math.min(delta,free)/total+"%";
+        const warnings=[];
+        if(survey) {
+            const areas=d=>limits.fields.filter(f=>f.district===districts.indexOf(d)).length;
+            const used=limits.areas+sections+sum(districts,d=>areas(d)*d.qty)+
+                sum(projects,p=>p.ref?areas(p.ref)*p.qty:0);
+            const remainingAreas=limits.area_limit-used;
+            const line=id("areaCost");
+            line.hidden=!(sections || count);
+            line.classList.toggle("bad",remainingAreas<0);
+            line.textContent=used+" / "+limits.area_limit+" field IDs, "+fmt(Math.abs(remainingAreas))+
+                (remainingAreas<0?" over the limit.":" remaining.")+
+                (sections?" Kanto’s "+catalog.kanto_labels+" landmarks already have GBC IDs.":"")+
+                (count?" District examples use their current area counts.":"");
+            if(remainingAreas<0)warnings.push("This estimate would exceed the field ID limit.");
+        }
+        if(limits && count>limits.district_limit-limits.districts)warnings.push("These additions need more district snapshots than this save format supports.");
+        if(!survey && limits && sections+count>limits.area_limit-limits.areas)warnings.push("This would exceed field IDs with one or more areas per district.");
+        for(const r of rigs)if(r.count+r.qty>r.limit)warnings.push(names[r.name]+" needs "+unit(r.count+r.qty-r.limit,"more lookup entry","more lookup entries")+".");
+        if(remaining<0) {
+            const gap=128*MiB-current.Used-delta;
+            warnings.push("The proposal exceeds the "+total/MiB+" MiB build.");
+            if(total<128*MiB)warnings.push(gap<0?"Even 128 MiB would fall short by "+size(-gap)+".":"The experimental 128 MiB RMG build would leave "+size(gap)+". Check emulator support first.");
+        }
+        id("advice").textContent=warnings.join(" ")||(sections?
+            "Kanto includes "+fmt(survey.blocks)+" outdoor blocks. The northern range and southern islands are separate estimates.":
+            "Use + to test additions. Several areas can share a district. Keep a margin for new code, text and assets.");
+        id("advice").classList.toggle("bad",warnings.length>0);
+    }
+    function quantity(row,model,name) {
+        const step=item("div",item("td",row),undefined,"step");
+        const minus=item("button",step,"−");
+        const box=item("input",step);
+        const maximum=model.max||999;
+        box.type="number"; box.min="0"; box.max=String(maximum);box.step="1";box.value=model.qty;
+        const plus=item("button",step,"+");
+        box.setAttribute("aria-label",name+" quantity");
+        plus.setAttribute("aria-label","Add "+name);
+        minus.setAttribute("aria-label","Remove "+name);
+        function update(v,rewrite=true) {
+            model.qty=Math.min(maximum,norm(v));
+            if(rewrite)box.value=model.qty;
+            minus.disabled=model.qty===0;
+            plus.disabled=model.qty===maximum;
+            row.classList.toggle("chosen",model.qty>0);
+            recalculate();
+        }
+        minus.onclick=()=>update(model.qty-1);
+        plus.onclick=()=>update(model.qty+1);
+        box.oninput=()=>update(box.value,false);
+        box.onchange=()=>update(box.value);
+        update(model.qty);
+    }
+    const findKey=v=>String(v).toLowerCase().replace(/[^a-z0-9]/g,"");
+    const hex=n=>n.toString(16).padStart(4,"0").toUpperCase();
+    function census(intro,body,headings) {
+        const scope=id("scope").value, field=scope==="field", kanto=scope==="kanto";
+        const query=findKey(id("lookup").value).replace(/^0x(?=[\da-f]{4}$)/,"");
+        const byId=/^\d{1,3}$/.test(query), bySlot=/^[\da-f]{4}$/.test(query);
+        const groups=new Map(), legacy=new Map(), spawns=new Map();
+        function add(map,code,value) {
+            if(!map.has(code))map.set(code,[]);
+            map.get(code).push(value);
+        }
+        for(const [code,script] of Object.entries(catalog.legacy))add(legacy,script,code);
+        for(const [point,code] of Object.entries(catalog.spawns))add(spawns,code,point);
+        const slot=id("projection"), forecast=catalog.projection;
+        slot.hidden=field || kanto || !forecast;
+        if(!slot.hidden && !slot.childElementCount) {
+            item("strong",slot,"All GBC headers · "+forecast.fields+" / "+limits.area_limit+
+                 " field IDs · "+forecast.rooms+" / "+limits.room_limit+" room IDs");
+            item("span",slot,"Orange 64 already assigns "+forecast.assigned+" headers. Giving each other header a slot, with gates and interiors as rooms, leaves "+
+                (limits.area_limit-forecast.fields)+" field and "+(limits.room_limit-forecast.rooms)+" room IDs. This includes Kanto.");
+        }
+        const assigned=new Map(), types=new Map();
+        for(const [index,f] of limits.fields.entries())assigned.set(f.source,"Area #"+index);
+        for(const [index,source] of (limits.room_maps||[]).entries())assigned.set(source,"Room #"+index);
+        for(const [type,slots] of Object.entries(catalog.environments))
+            for(const key of slots)types.set(key,type.toLowerCase());
+        if(field)for(const [index,f] of limits.fields.entries()) {
+            const group=catalog.headers[f.landmark]||{};
+            const script=Object.keys(group).find(k=>group[k]===f.source);
+            add(groups,f.landmark,{...f,index,script,key:f.source});
+        }
+        else for(const [code,headers] of Object.entries(catalog.headers)) {
+            for(const [name,key] of Object.entries(headers)) {
+                const blocks=catalog.kanto_blocks[name];
+                const old=(legacy.get(name)||[]).map(x=>parseInt(x,16));
+                const tag=assigned.get(key)||assigned.get(old.find(k=>assigned.has(k)));
+                if(!kanto || blocks)add(groups,+code,{name,key,blocks,tag});
+            }
+        }
+        if(field)intro.textContent=unit(limits.areas,"field area")+" share "+unit(groups.size-Number(groups.has(0)),"named landmark")+
+            ". Each ordinary Fly landing requires its own visit. Area numbers start at zero. GBC map slots are in hex.";
+        else if(kanto)intro.textContent=unit(survey.maps,"Kanto section")+" use "+unit(groups.size,"existing GBC landmark")+
+            ". The block counts come from the Red Kanto group. Old map slots are listed once with their new addresses.";
+        else intro.textContent=unit(catalog.slots,"map slot")+" cover "+unit(catalog.maps,"distinct header")+" and "+
+            unit(Object.keys(catalog.legacy).length,"legacy alias","legacy aliases")+". The GBC map uses the entrance for special locations. Map keys show group and map in hex.";
+        headings(["ID","GBC location",field?"Field areas":"Source maps",field?"Fly":kanto?"Blocks":"Maps"]);
+        let found=0;
+        for(const [code,rows] of [...groups].sort((a,b)=>a[0]-b[0])) {
+            const number=String(code).padStart(2,"0");
+            const symbol=catalog.ids[code];
+            const joined=limits.fields.find(f=>f.landmark===code);
+            const label=!code?"Special":joined?joined.label:symbol.slice(9).toLowerCase()
+                .replace(/_/g," ").replace(/\b[a-z]/g,c=>c.toUpperCase()).replace(/^Mt /,"Mt. ");
+            const landing=spawns.get(code)||[];
+            const matches=s=>findKey(s).includes(query);
+            const all=byId?code===Number(query):!query || [symbol,label,...landing].some(matches);
+            const hits=rows.filter(r=>{
+                if(all || byId)return all;
+                if(r.tag && findKey(r.tag)===query)return true;
+                if(matches(r.name) || (r.script && matches(r.script)))return true;
+                if(!bySlot || !r.key)return false;
+                return matches(hex(r.key)) || (legacy.get(field?r.script:r.name)||[]).some(matches);
+            });
+            if(!hits.length)continue;
+            found++;
+            const row=item("tr",body);
+            item("td",row,number);
+            const loc=item("td",row,label);
+            loc.title=symbol;loc.dataset.code=number;
+            if(!field)for(const point of landing)item("small",loc,point.replace(/^SPAWN_/,"").replace(/_/g," ")+" spawn","note");
+            const list=item("td",row);
+            if(field)for(const r of rows) {
+                const key=item("div",list,undefined,"mapKey");
+                item("code",key,"#"+String(r.index).padStart(2,"0"));
+                const name=item("span",key,r.name);
+                if(!all && hits.includes(r))name.className="hit";
+                item("small",key,r.key?"GBC "+hex(r.key):"N64 only");
+            } else {
+                const maps=hits.concat(rows.filter(r=>!hits.includes(r)));
+                const host=maps.length>5?item("details",list):list;
+                if(host!==list)item("summary",host,unit(maps.length,"map")+(all?"":" · "+unit(hits.length,"match","matches")));
+                if(host!==list && !all)host.open=true;
+                for(const r of maps) {
+                    const key=item("div",host,undefined,"mapKey");
+                    item("code",key,hex(r.key));
+                    const name=item("span",key,r.name);
+                    if(!all && hits.includes(r))name.className="hit";
+                    for(const alias of legacy.get(r.name)||[])item("small",key,"also "+alias);
+                    if(!kanto)item("small",key,types.get(r.key));
+                    if(r.tag)item("small",key,r.tag,"assigned");
+                    if(kanto && maps.length>1)item("small",key,unit(r.blocks,"block"));
+                }
+            }
+            const value=field?rows.filter(r=>r.fly).length:kanto?sum(rows,r=>r.blocks):rows.length;
+            item("td",row,fmt(value));
+        }
+        id("resultCount").textContent=found+" / "+groups.size+" locations";
+        if(!found)item("td",item("tr",body),"No matching locations").colSpan=4;
+    }
+    function render() {
+        for(const btn of document.querySelectorAll("[data-tab]"))btn.setAttribute("aria-pressed",String(+btn.dataset.tab===tab));
+        const intro=id("intro"),body=id("body"),head=id("heads"),limitsBox=id("limits");
+        head.replaceChildren(); body.replaceChildren(); limitsBox.replaceChildren();
+        id("locator").hidden=tab!==4;
+        id("projection").hidden=true;
+        id("scenario").hidden=id("densityPanel").hidden=tab!==3;
+        body.closest("table").className=tab===3?"inputs":tab===4?"census":"";
+        const title=item("tr",head);
+        function headings(names) {
+            for(const label of names)item("th",title,label,label==="Scale"?"bar-col":"").scope="col";
+        }
+        if(tab===3) {
+            intro.textContent="Estimate the remaining journey. Kanto uses the GBC map sizes. The other rows use current districts as examples.";
+            headings(["Region","MiB each","MiB","Count"]);
+            for(const p of projects) {
+                const row=item("tr",body);
+                const label=item("td",row,p.name);
+                item("small",label,p.note,"note");
+                p.price=item("td",row);
+                p.total=item("td",row);
+                quantity(row,p,p.name);
+            }
+        } else if(tab===4) {
+            census(intro,body,headings);
+        } else if(tab===0) {
+            intro.textContent="Add terrain based on a district. Sizes include its land data, near textures and distant pages.";
+            headings(["District","Sectors","KiB","Scale","Add"]);
+            const largest=Math.max(...districts.map(d=>d.size));
+            for(const d of districts) {
+                const row=item("tr",body);
+                item("td",row,d.name);
+                item("td",row,fmt(d.count));
+                item("td",row,(d.size/1024).toFixed(1)).title=fmt(d.size)+" bytes";
+                const track=item("span",item("td",row,undefined,"bar-col"),undefined,"track");
+                item("i",track).style.width=100*d.size/largest+"%";
+                quantity(row,d,d.name);
+            }
+        } else if(tab===1) {
+            intro.textContent="Add one new model at the bank’s median size. Shared forms can use an existing rig.";
+            headings(["Bank","Slots","KiB each","Add"]);
+            for(const r of rigs) {
+                const row=item("tr",body);
+                item("td",row,names[r.name]);
+                item("td",row,r.count+" / "+r.limit);
+                item("td",row,(r.typical/1024).toFixed(1));
+                quantity(row,r,names[r.name]+" rig");
+            }
+        } else {
+            intro.textContent=previous?"Packed size by group. Negative changes free space compared with the earlier build.":"Packed size by group, including program data and alignment.";
+            headings(["Group","Bytes",previous?"Change (B)":"% of ROM"]);
+            const keys=list.concat(previous?Object.keys(previous).filter(k=>!(k in current)):[]);
+            for(const k of keys.concat(["Used","Available"])) {
+                const row=item("tr",body),bytes=current[k]||0;
+                item("td",row,k);
+                item("td",row,fmt(bytes));
+                if(previous) {
+                    const change=bytes-(previous[k]||0);
+                    item("td",row,signed(change),(k==="Available"?-change:change)<0?"good":"");
+                } else item("td",row,(bytes/total*100).toFixed(2)+"%");
+            }
+        }
+        if(limits) {
+            item("div",limitsBox,"Limits in this build","tag");
+            if(tab===3) {
+                item("p",limitsBox,"The campaign example assumes two more gyms and a Champion arena, three southern islands, eight mountain sections, four more route groups and 3 MiB for other content. Both presets replace your entries.");
+                const k=catalog.kanto;
+                item("p",limitsBox,"Kanto includes "+k.towns.maps+" towns, "+k.routes.maps+" routes, "+k.safari.maps+" Safari Zone maps and "+k.other.maps+" other areas. The indoor maps still need their own budget.");
+            }
+            if(tab===4)item("p",limitsBox,"The GBC source has "+catalog.maps+" distinct map headers using "+catalog.assigned+" of "+catalog.defined+" defined locations. It lists "+catalog.flypoints+" Fly spawns. The N64 field currently offers "+limits.fields.filter(f=>f.fly).length+" outdoor targets, plus secret clearings.");
+            const room=[unit(limits.area_limit-limits.areas,"area ID")];
+            if(Number.isInteger(limits.room_limit))room.push(unit(limits.room_limit-limits.rooms,"room ID"));
+            if(Number.isInteger(limits.district_limit))room.push(unit(limits.district_limit-limits.districts,"district snapshot"));
+            room.push(unit(limits.air-data.air,"flight page"));
+            const reserve=limits.world_space-limits.world_bytes;
+            item("p",limitsBox,room.join(", ")+" remain."+(Number.isFinite(reserve)?" Expanded saves leave "+fmt(reserve)+" bytes in the first sector.":""));
+            if(tab===0) {
+                const keys=["event_limit","props","woods","palms"];
+                ["event","prop","tree","palm"].forEach((label,k)=>{
+                    const max=Math.max(...counts.map(r=>r[k]));
+                    const d=counts.findIndex(r=>r[k]===max);
+                    const left=limits[keys[k]]-max;
+                    item("p",limitsBox,districts[d].name+" has "+left+" "+label+" slot"+(left===1?"":"s")+" left.");
+                });
+            }
+            if(tab===1)item("p",limitsBox,"Slot totals use the existing lookup tables, keeping assigned aliases. A model also needs to fit a "+fmt(limits.model)+"-byte runtime slot. New species need their own game data.");
+        }
+        recalculate();
+    }
+    for(const btn of document.querySelectorAll("[data-tab]"))btn.onclick=()=>{tab=Number(btn.dataset.tab);render()};
+    function preset(kind) {
+        id("extra").value=kind===2?3:0;
+        id("density").value=100;
+        for(const row of [...districts,...rigs,...projects])row.qty=0;
+        if(kind===1)projects[0].qty=1;
+        if(kind===2)for(const p of projects)p.qty=p.example;
+        render();
+    }
+    id("lookup").oninput=render;
+    id("scope").onchange=render;
+    id("reset").onclick=()=>{id("scope").value="field";id("lookup").value="";preset(0)};
+    id("kantoOnly").onclick=()=>preset(1);
+    id("sample").onclick=()=>preset(2);
+    id("density").oninput=recalculate;
+    id("extra").oninput=recalculate;
+    id("extra").onchange=()=>{id("extra").value=Math.min(256,Math.max(0,Number(id("extra").value)||0));recalculate()};
+    render();
+}
+</script>
+</body>
+</html>

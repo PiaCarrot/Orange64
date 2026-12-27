@@ -3,8 +3,9 @@ import argparse
 from pathlib import Path
 import re
 
-from battle_data import FIELD_MAPS, array, flatten, table
+from battle_data import DIVE_MAPS, FIELD_MAPS, array, flatten, table
 from battle_registry import PROJECT, Registry, constants, fixed, tokens
+from landmarks import check_locations, symbols
 from rivals import parse_stories
 
 
@@ -17,7 +18,9 @@ def fish(r, out):
     data = r.read("data/wild/fish")
     times = list(tokens(data.split("TimeFishGroups:")[1], "dbwbw"))
     rows = []
-    for chance, *rods in list(tokens(data, "fishgroup"))[:4]:
+    groups = list(tokens(data, "fishgroup"))
+    carp = next(i for i,g in enumerate(groups) if g[1] == ".Magikarp_Old")
+    for chance, *rods in (*groups[:4], groups[carp]):
         assert chance == "50 percent + 1"
         entries = []
         for j, rod in enumerate(rods):
@@ -37,8 +40,26 @@ def fish(r, out):
             entries.append(array(slots))
         assert len(entries) == 3
         rows.append("{\n        " + ",\n        ".join(entries) + "\n    }")
-    assert len(rows) == 4
+    assert len(rows) == 5
     table(out, "FishSlot fish_slots[][3][4]", rows)
+
+
+def met_locations(r, out):
+    # Caught data retains the index into Landmarks, not the area or the
+    # current trainer's destination. Keep even the routes outside the build.
+    lines = r.read("data/maps/landmarks")
+    entries = list(tokens(lines, "landmark"))
+    names = dict(re.findall(r'(?m)^(\w+):\s+db\s+"([^@"]+)@', lines))
+    def display(key):
+        name = names[key].replace("<BSP>", " ").title()
+        return (name.replace("'S ", "'s ").replace("Mt.Moon", "Mt. Moon")
+                .replace("No.4", "No. 4").replace("Interpol Hq", "Interpol HQ")
+                .replace("#Ball", r"Pok\303\251 Ball"))
+    labels = ['"Unknown"'] + [f'"{display(row[2])}"' for row in entries[1:]]
+    check_locations(r.source)
+    if len(labels) != len(symbols(r.source)):
+        raise ValueError('A location name is missing from the IslandWalker landmark table')
+    table(out, "char *const met_names[]", labels, 4)
 
 
 def triggers(r, out):
@@ -65,7 +86,9 @@ def triggers(r, out):
                     tree_species.add(name)
                 cutoff += int(weight)
                 slots.append(array(["BD_"+name, level, cutoff]))
-            assert len(slots) == 5 and cutoff == 100, (tag, slots)
+            # Navel has three tree species and the two underwater rock
+            # maps have only two slots. The last limit always ends a roll.
+            assert 0 < len(slots) <= 5 and cutoff == 100, (tag, slots)
             sets.append(array(slots))
             used[label] = len(sets)
         return used[label]
@@ -76,12 +99,16 @@ def triggers(r, out):
     rows = []
     for key, area, script in FIELD_MAPS:
         record = metadata[script]
-        fishing = fish_ids[record[7]]
-        assert 1 <= fishing <= 4
+        fishing = 5 if record[7] == "FISHGROUP_MAGIKARP" else fish_ids[record[7]]
+        assert 0 <= fishing <= 5
         fields = [landmarks[record[3]], fishing]
         fields += [group(tbl.get(area), i == 0) for i, tbl in enumerate(targets)]
         rows.append(f"[{key}] = " + array(fields))
     table(out, "FieldArea field_areas[AREAS]", rows)
+    rocks = [f"[{key}] = {group(targets[1][area], False)}"
+             for key, area in DIVE_MAPS if area in targets[1]]
+    table(out, "uint8_t submerged_rocks[AREAS]", rocks)
+    out.append(f"enum {{ DIVE_LANDMARK={landmarks['LANDMARK_UNDERWATER']} }};\n")
     table(out, "FieldSlot field_slots[][5]", sets)
 
     asleep = r.read("data/wild/treemons_asleep")
@@ -93,6 +120,39 @@ def triggers(r, out):
     table(out, "TreeSleep tree_sleep[]", [array(["BD_"+key, mask]) for key, mask in sleepers.items()])
     turns = fixed(r.read("constants/battle_constants"), "TREEMON_SLEEP_TURNS")
     out.append(f"enum {{ TREE_SLEEP_TURNS={turns} }};\n")
+
+
+def dive_sites(r, out):
+    # Surface callbacks give the negative of these underwater offsets.
+    # Item bits keep GBC ball order followed by the two hidden treasures.
+    # Rocks have only temporary state and follow the five permanent bits.
+    rows = []
+    for area, name, x, z in (("ROUTE56_WEST","Route56West",0,0),
+                            ("GRAPEFRUITS","SevenGrapefruits",22,-2),
+                            ("ROUTE58","Route58",18,4)):
+        above = r.read("maps/" + name)
+        below = r.read("maps/" + name + "Underwater")
+        for src, dx, dz in ((above,-x,-z), (below,x,z)):
+            [row] = tokens(src, "divemap")
+            assert list(map(int, row[1:] or (0,0))) == [dx,dz]
+        for obj in tokens(below, "object_event"):
+            script = body(below, obj[11])
+            if obj[9] == "OBJECTTYPE_ITEMBALL":
+                [[item]] = tokens(script, "itemball")
+                assert item in r.items
+                item = "BAG_" + item
+            else:
+                assert obj[3] == "SPRITEMOVEDATA_SMASHABLE_ROCK" and "jumpstd SmashRockScript" in script
+                item = 0
+            rows.append(array([area, *obj[:2], 0, item]))
+        for i, j, kind, label in tokens(below, "bg_event"):
+            [[item, _]] = tokens(body(below, label), "hiddenitem")
+            assert kind == "BGEVENT_ITEM" and item in r.items
+            rows.append(array([area, i, j, 1, "BAG_" + item]))
+    assert len(rows) == 10 and all(("BAG_" in row) == (i < 5) for i,row in enumerate(rows))
+    out.append("const DiveSite dive_sites[DIVE_SITES] = {")
+    out.extend(f"    {row}," for row in rows)
+    out.append("};\n")
 
 
 def trainers(r, out):
@@ -118,7 +178,8 @@ def trainers(r, out):
             if move.startswith("STANDING_"):
                 face = ("DOWN", "UP", "LEFT", "RIGHT").index(move[9:])
             else:
-                spin = 1 + ("SPINRANDOM_SLOW", "SPINRANDOM_FAST", "SPINCLOCKWISE").index(move)
+                spin = 1 + ("SPINRANDOM_SLOW", "SPINRANDOM_FAST", "SPINCLOCKWISE",
+                            "RUN_SQUARE", "RUN_LEFT_RIGHT", "SPINCOUNTERCLOCKWISE").index(move)
             periods = fields[7]
             mask = 15 if periods == "-1" else sum(1 << r.times.index(t.strip()) for t in periods.split("|"))
             sight, label = fields[10:12]
@@ -130,7 +191,8 @@ def trainers(r, out):
         if first < len(rows):
             ranges.append(f"[{key if key != 'ENCOUNTER_MIKAN_GYM' else 'AREAS'}] = " +
                           array([first, len(rows)-first]))
-    assert len(rows) == 25
+    # encounter.c checks the exact active count against CH_ORDINARY.
+    assert 68 <= len(rows) <= 516
     table(out, "EncounterTrainer field_trainers[]", rows)
     table(out, "FieldRange field_ranges[AREAS+1]", ranges)
     rows = []
@@ -139,19 +201,24 @@ def trainers(r, out):
         ("TRACEY", "TRACEY1", "TRACEY_1", "TangeloIsland"),
         ("CROSS", "CROSS1", "CROSS_1", "TangeloJungle"),
         ("CISSY", "CISSY", "CISSY1", "MikanGym"),
+        ("BROCK", "BROCK", "BROCK1", "CrystalCaveB1F"),
+        ("PRIMA", "LORELEI1", "LORELEI_1", "Route55"),
+        ("FUKUHARA_TRACEY", "TRACEY1", "TRACEY_2", "FukuharaNo41F"),
+        ("NAVEL_CROSS", "CROSS1", "CROSS_MT_NAVEL", "MtNavel2F"),
+        ("DANNY", "DANNY", "DANNY1", "NavelGym"),
     ):
         normal = (cls, trainer)
         assert targets[normal] == script
         alternate = cls, trainer+"_CM"
         change = targets.get(alternate) == script
-        assert change == (name in ("CROSS", "CISSY"))
+        assert change == (name not in ("GRUNT", "TRACEY", "BROCK"))
         rows.append(f"[ENCOUNTER_{name}] = " + array([ids[normal], ids[alternate if change else normal]]))
-    table(out, "uint8_t story_trainers[ENCOUNTER_STORIES][2]", rows)
+    table(out, "uint16_t story_trainers[ENCOUNTER_STORIES][2]", rows)
 
 
 def extract(r):
     out = [r.banner.replace("battle_data.py", "encounters.py")]
-    for emit in (fish, triggers, trainers):
+    for emit in (fish, triggers, trainers, dive_sites, met_locations):
         emit(r, out)
     return "\n".join(out).encode("ascii")
 

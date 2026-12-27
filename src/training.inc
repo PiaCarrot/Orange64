@@ -88,7 +88,10 @@ static void training_commit(Adventure *a,Game *g,PartyMon *raw,unsigned move) {
     if(done) {
         party_reconcile(&a->party);
         g->sfx=SFX_ITEM;
-        training_home(r);
+        if(r->direct && r->menu==TRAIN_CAP) {
+            r->action=0;
+            a->notice="Training complete! Thank you for the cap. I think James would like it.";
+        } else training_home(r);
     } else {
         if(!a->notice)a->notice="That won't work.";
         r->action=0;
@@ -96,7 +99,9 @@ static void training_commit(Adventure *a,Game *g,PartyMon *raw,unsigned move) {
 }
 static void training(Adventure *a,Game *g,MenuInput k) {
     Records *r=&a->records;
-    if(!a->practice.field_test || !party_count(&a->party)) {
+    // A street appointment only grants access to the Bottle Cap page.
+    bool appointment=r->direct && r->menu==TRAIN_CAP;
+    if((!a->practice.field_test && !appointment) || !party_count(&a->party)) {
         exit_screen(a,g);
         return;
     }
@@ -105,11 +110,11 @@ static void training(Adventure *a,Game *g,MenuInput k) {
             r->action=(r->menu==TRAIN_REMIND || r->menu==TRAIN_TUTOR) &&
                        r->source>=0?RECORD_REPLACE:0;
         else if(r->action==RECORD_REPLACE)r->action=0;
-        else if(r->menu)training_home(r);
+        else if(r->menu && !appointment)training_home(r);
         else exit_screen(a,g);
         return;
     }
-    if(k.x && !r->menu)r->selection=cycle(r->selection,k.x,a->party.count);
+    if(k.x && (!r->menu || (appointment && !r->action)))r->selection=cycle(r->selection,k.x,a->party.count);
     PartyMon *raw=party_at(&a->party,r->selection);
     TrainingList list=training_options(a);
     if(!list.count) {
@@ -131,7 +136,7 @@ static void training(Adventure *a,Game *g,MenuInput k) {
         return;
     }
     scroll(r,list.count,TRAIN_ROWS);
-    r->row=cycle(r->row,k.y+(r->menu?k.x*TRAIN_ROWS:0),list.count);
+    r->row=cycle(r->row,k.y+(r->menu && !appointment?k.x*TRAIN_ROWS:0),list.count);
     scroll(r,list.count,TRAIN_ROWS);
     if(!k.ok)return;
     g->sfx=SFX_CHOOSE_PC_OPTION;

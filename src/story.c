@@ -3,6 +3,7 @@
 #include "encounter.h"
 #include "island_text.h"
 #include "challengers.h"
+#include "growth.h"
 #include <stdio.h>
 #include <assert.h>
 #include <math.h>
@@ -22,6 +23,15 @@ static int advance(const char **s) {
 #include "story_font.inc"
     };
     unsigned ch=(unsigned char)*(*s)++;
+    if(ch=='$')return 9;
+    if(ch==0xe2) {
+        const unsigned char *p=(const unsigned char *)*s;
+        if(p[0]==0x99 && (p[1]==0x80 || p[1]==0x82)) {
+            *s+=2;
+            return p[1]==0x80?9:10;
+        }
+        if(p[0]==0x80 && p[1]==0xa6) {*s+=2;return 3*body['.'-32];}
+    }
     if(ch==0xc3 && (unsigned char)**s==0xa9) {(*s)++;ch=127;}
     return body[ch>=32 && ch<=127?ch-32:'?'-32];
 }
@@ -30,6 +40,12 @@ int story_width(const char *s) {
     int w=0;
     while(*s)w+=advance(&s);
     return w;
+}
+
+static bool badge_page(const Story *s) {
+    return s->line==LINE_COUNT && s->page_number==1 &&
+           (s->talk_line==ISLE_PlayerReceivedCoralEyeBadgeText ||
+            s->talk_line==ISLE_NavelGymDanny_Badge);
 }
 
 void story_page(Story *s) {
@@ -55,12 +71,16 @@ void story_page(Story *s) {
         if(*src=='\n')src++;
     }
     s->offset=(int)(src-s->text);
-    s->repeat=.235f;
+    s->shown[0]=s->shown[1]=0;
+    s->reveal=0;
+    // Finish raising the badge as the battle fades back to the map,
+    // then hold it for another .85 s with the receipt still on screen.
+    s->repeat=badge_page(s)?1.f/1.19f+.85f:.235f;
 }
 
-static void say(Adventure *a,LineId id) {
+static void say_for(Adventure *a,LineId id,uint16_t species) {
     Story *s=&a->story;
-    const BdSpecies *mon=bd_species(s->preview?s->preview:a->starter);
+    const BdSpecies *mon=bd_species(species);
     const char *in=story_text(id);
     char *out=s->text;
     while(*in) {
@@ -88,6 +108,9 @@ static void say(Adventure *a,LineId id) {
     if(id==LINE_MOM_DOLL)s->ask=ASK_DOLL;
     if(id==LINE_HOPE)s->ask=ASK_HOPE;
     if(id==LINE_IVY_SPEECH_2) {s->ask=ASK_NAME;s->choice=1;}
+}
+static void say(Adventure *a,LineId id) {
+    say_for(a,id,a->story.preview?a->story.preview:a->starter);
 }
 
 int story_options(Question ask) {
@@ -161,7 +184,7 @@ static void enter(Adventure *a,Game *g,int room,float x,float z,float dir) {
     s->hero=player(x,z,dir,ACT_ORANGE);
     s->host=s->helper=(StoryActor){0};
     s->chair=(Chair){0};
-    s->elapsed=s->pose=s->look=s->yaw=0;
+    s->elapsed=s->badge=s->look=s->yaw=0;
     s->room_reveal=room==ROOM_HOME_2F && x==3?0:3;
     s->focus=s->length=s->preview=0;
     s->fade=.34f;
@@ -283,6 +306,7 @@ static void type_name(Adventure *a,Game *g,MenuInput key) {
     if(key.back) {
         g->sfx=SFX_READ_TEXT_2;
         if(n)s->name[n-1]=0;
+        else if(north_typed(a,g,false))return;
         else {
             s->ask=s->naming?ASK_YES:ASK_NAME;
             s->choice=s->naming?0:1;
@@ -291,6 +315,8 @@ static void type_name(Adventure *a,Game *g,MenuInput key) {
         while(n && s->name[n-1]==' ')s->name[--n]=0;
         if(!n)return;
         g->sfx=SFX_READ_TEXT_2;
+        if(north_typed(a,g,true))return;
+        if(s->script==GIFT_NAME) {island_receive(a,g,s->name);return;}
         if(s->naming)party_set_nickname(party_at(&a->party,0),s->name);
         else memcpy(a->name,s->name,n+1);
         s->ask=ASK_NONE;s->line=LINE_NONE;
@@ -400,9 +426,13 @@ static void answer(Adventure *a,Game *g,int choice) {
             say(a,LINE_RECEIVED_STARTER);g->sfx=SFX_CAUGHT_MON;
         }
         break;
-    case LINE_RECEIVED_STARTER:say(a,LINE_NICKNAME);break;
+    case LINE_RECEIVED_STARTER:
+        if(a->menu.skip_nicknames)after_name(a,g);
+        else say(a,LINE_NICKNAME);
+        break;
     case LINE_NICKNAME:case LINE_NICKNAME_PIKACHU:case LINE_NICKNAME_EEVEE:case LINE_NICKNAME_DRATINI:
         if(yes)keyboard(s,true);
+        else if(s->script==GIFT_NAME)island_receive(a,g,NULL);
         else after_name(a,g);
         break;
     case LINE_TOUR_1:
@@ -431,6 +461,7 @@ static void answer(Adventure *a,Game *g,int choice) {
     case LINE_TOUR_11:face(s);say(a,LINE_TOUR_12);break;
     case LINE_TOUR_6:case LINE_TOUR_8:case LINE_TOUR_13:say(a,LINE_RECEIVED_ALT);g->sfx=SFX_CAUGHT_MON;break;
     case LINE_RECEIVED_ALT:
+        if(a->menu.skip_nicknames) {after_name(a,g);break;}
         say(a,a->starter==BD_DRATINI_PARTNER?LINE_NICKNAME_DRATINI:
               a->starter==BD_PIKACHU_PARTNER?LINE_NICKNAME_PIKACHU:LINE_NICKNAME_EEVEE);
         break;
@@ -480,6 +511,28 @@ static void answer(Adventure *a,Game *g,int choice) {
     }
 }
 
+bool story_printing(const Story *s) {
+    return s->page[0][s->shown[0]] || s->page[1][s->shown[1]];
+}
+
+// Reveal glyphs within the pre-wrapped lines. The first button press
+// finishes printing. Only the next press can accept a choice or turn a page.
+static bool print_dialogue(Story *s,unsigned rate,bool skip,float dt) {
+    if(!rate || !story_printing(s))return false;
+    s->reveal+=dt*text_per_second(rate);
+    for(int row=0;row<2;row++) {
+        const char *p=s->page[row]+s->shown[row];
+        while(*p && (skip || s->reveal>=1)) {
+            advance(&p);
+            if(!skip)s->reveal-=1;
+        }
+        s->shown[row]=(uint8_t)(p-s->page[row]);
+        if(*p)break;
+    }
+    if(!story_printing(s))s->repeat=fmaxf(.19f,s->repeat);
+    return true;
+}
+
 static void dialogue(Adventure *a,Game *g,Controls c,MenuInput k,float dt) {
     Story *s=&a->story;
     if(s->line==LINE_COUNT && s->wait>0) {island_wait(a,g,dt);return;}
@@ -494,6 +547,8 @@ static void dialogue(Adventure *a,Game *g,Controls c,MenuInput k,float dt) {
     }
     if(s->ask==ASK_KEYBOARD) {type_name(a,g,k);return;}
     s->repeat-=dt;
+    if(print_dialogue(s,a->menu.text_rate,k.ok || k.back || c.fast,dt))return;
+    if(s->repeat>0 && badge_page(s))return;
     if(s->text[s->offset] || !s->ask) {
         if(k.ok || k.back || (c.fast && s->repeat<=0)) {
             if(s->text[s->offset]) {story_page(s);g->sfx=SFX_READ_TEXT_2;}
@@ -628,6 +683,14 @@ static int occupant(const Story *s,int x,int z) {
     for(int i=0;i<s->visitors;i++)if(x==roundf(s->visitor[i].x) && z==roundf(s->visitor[i].z))return 3+i;
     return 0;
 }
+// The appliance object numbers are also purchase bits in Curio Shop.
+// Match their original downstairs positions before handling ordinary
+// furniture. The fan sits on the solid dining table.
+static int home_purchase(const Adventure *a,int x,int z) {
+    for(int i=0;i<5;i++)
+        if(home_appliances[i].x==x && home_appliances[i].z==z && curio_purchased(a,i+2))return i+2;
+    return 0;
+}
 static int interaction(const Adventure *a,int x,int z) {
     const Story *s=&a->story;
     int hit=occupant(s,x,z);
@@ -647,6 +710,7 @@ static int interaction(const Adventure *a,int x,int z) {
         if(hit)return !a->mom?LINE_MOM_HELLO:
                       (a->islands.flags&IS_CISSY)?LINE_MOM_FIRST_BADGE:
                       a->starter?LINE_MOM_STARTER:LINE_MOM_DEFAULT;
+        if(home_purchase(a,x,z))return LINE_COUNT+1;
         if(z==1 && x>=0 && x<=2)return LINE_HOME_STOVE+x;
         if(z==1 && x==6)return LINE_HOME_TV;
         break;
@@ -762,6 +826,22 @@ static void inspect(Adventure *a,Game *g) {
     }
     g->sfx=SFX_READ_TEXT_2;
     if(island_room(s->room)) {island_inspect(a,g,x,z);return;}
+    if(id==LINE_FAITH && (a->north.gear&(NORTH_PHONE|NORTH_FAITH))==NORTH_PHONE) {
+        ask(a,ISLE_FaithOfferNumberText,N_FAITH);
+        return;
+    }
+    if(s->room==ROOM_HOME_1F && id==LINE_COUNT+1) {
+        s->object=home_purchase(a,x,z);
+        caption(a,NULL,"Which PokÃ©mon will use this appliance?",HOME_APPLIANCE,false);
+        s->options=0;
+        for(int i=0;i<party_count(&a->party);i++) {
+            char name[PARTY_NAME_SIZE];
+            party_name(party_at(&a->party,i),name);
+            option(s,name,i+1);
+        }
+        option(s,"Cancel",0);
+        return;
+    }
     if(id>=LINE_TAKE_CHARMANDER && id<=LINE_TAKE_BULBASAUR) {
         s->preview=starters[x-11];s->yaw=0;g->cry=s->preview;
     }
@@ -826,8 +906,14 @@ static bool chair_step(Story *s,Controls c,float dt) {
     int cx=roundf(p->x),cz=roundf(p->z);
     for(int z=cz-1;z<=cz+1;z++)for(int x=cx-1;x<=cx+1;x++) {
         int facing=indoor_chair(s->room,x,z);
-        if(!facing || !indoor_walkable(s->room,x,z) || occupant(s,x,z) || island_prop(s,x,z))continue;
+        if(!facing || occupant(s,x,z) || island_prop(s,x,z))continue;
         float u=x-p->x,v=z-p->z,d=u*u+v*v;
+        if(!indoor_walkable(s->room,x,z)) {
+            // The two Center couch cells are solid in the source. Settle
+            // from the open east side only, never across an armrest.
+            if(x || !clinic(s->room) || c.right>-.76f*len || fabsf(v)>.409f)continue;
+            if(!best)nearest=.936f*.936f;
+        }
         if(d>nearest || u*c.right-v*c.up<.68f*len*sqrtf(d))continue;
         nearest=d;best=1+z*indoor_width(s->room)+x;
         bx=x;bz=z;seat=facing;
@@ -853,7 +939,10 @@ static bool chair_step(Story *s,Controls c,float dt) {
     return true;
 }
 
-static bool open_space(const Story *s,float x,float z) {
+#include "radio_walk.inc"
+
+static bool open_space(const Adventure *a,float x,float z) {
+    const Story *s=&a->story;
     // Apply physical collision even for a very light or glancing push.
     int cx=roundf(x),cz=roundf(z);
     if(indoor_chair(s->room,cx,cz)) {
@@ -863,12 +952,16 @@ static bool open_space(const Story *s,float x,float z) {
     const float r=.19f;
     for(int j=floorf(z+.5f-r);j<=floorf(z+.5f+r);j++)
         for(int i=floorf(x+.5f-r);i<=floorf(x+.5f+r);i++)
-            if(!indoor_walkable(s->room,i,j) || occupant(s,i,j) || island_prop(s,i,j))return false;
+            if(!indoor_walkable(s->room,i,j) || occupant(s,i,j) || island_prop(s,i,j) ||
+               (s->room==ROOM_HOME_1F && home_purchase(a,i,j)) ||
+               (s->room==ROOM_RADIO_LOBBY && i==11 && j==10 && !(radio_layout(a)&RADIO_STAIRS)) ||
+               (s->room==ROOM_CURIO_SHOP && i==9 && j>=8 && !curio_purchased(a,9)))return false;
     return true;
 }
 static void inside(Adventure *a,Game *g,Controls c,float dt) {
     Story *s=&a->story;
     if(island_room(s->room)) {
+        if(radio_spin(s,g,dt))return;
         bool landing=s->jump>0;
         if(gym_jump(s,g,dt))return;
         if(s->period!=island_period(&g->clock) && s->chair.state==SEAT_FREE)island_cast(a,g);
@@ -878,7 +971,9 @@ static void inside(Adventure *a,Game *g,Controls c,float dt) {
         if(landing && gym_jump(s,g,0))return;
     }
     if(c.reset) {records_open(a,g);return;}
-    if(c.start || c.team || c.bag) {
+    if(c.start) {start_open(a,g);return;}
+    if(c.shortcut && s->chair.state==SEAT_FREE) {registered_use(a,g);return;}
+    if(c.team || c.bag) {
         pack_open(&a->pack,NULL,c.bag || !a->party.count);
         g->sound=OPEN;
         return;
@@ -901,18 +996,22 @@ static void inside(Adventure *a,Game *g,Controls c,float dt) {
         if(len<.56f)speed=fminf(2.f,speed);
         float delta=speed*dt/len;
         dir=atan2f(c.right,-c.up);
-        if(open_space(s,x+c.right*delta,z))x+=c.right*delta;
-        if(open_space(s,x,z-c.up*delta))z-=c.up*delta;
+        if(open_space(a,x+c.right*delta,z))x+=c.right*delta;
+        if(open_space(a,x,z-c.up*delta))z-=c.up*delta;
     }
     walk(p,x,z,INDOORS,dt);
     if(len>STICK_CENTER)p->dir=turn(p->dir,dir,dt);
     int u=roundf(x),v=roundf(z);
     const IndoorWarp *warp=indoor_warp(s->room,u,v);
     if(island_room(s->room)) {
-        if(!warp || (len<STICK_CENTER && (warp->target==ROOM_OUTSIDE || v==indoor_height(s->room)-1)))
+        // A teleport pad on the southern edge is still a pad. It stays
+        // latched after arrival until we step off, even on stick release.
+        if(!warp || (len<STICK_CENTER && (warp->target==ROOM_OUTSIDE ||
+           (v==indoor_height(s->room)-1 && indoor_collision(s->room,u,v)!=IN_WARP_PANEL))))
             s->door_lock=false;
         if(!s->door_lock && island_warp(a,g,warp,c))return;
-        gym_jump(s,g,0);
+        if(s->room==ROOM_RADIO_B1)radio_spin(s,g,0);
+        else gym_jump(s,g,0);
         return;
     }
     if(!warp)s->door_lock=false;
@@ -1048,7 +1147,11 @@ static bool field_door(Adventure *a,Game *g,int i) {
 
 bool story_field(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
     Story *s=&a->story;
-    if(g->climb) {climb_step(s,g,dt);return true;}
+    if(g->climb) {
+        if(g->sailing)cascade_step(s,g,dt);
+        else climb_step(s,g,dt);
+        return true;
+    }
     if(s->line) {
         if(g->dialog>=0)update(g,(Controls){0},dt);
         else g->time+=dt;
@@ -1071,6 +1174,7 @@ bool story_field(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
             g->gaze=cross_ease(t,.07f,.35f)*(1-cross_ease(t,.54f,.88f));
         }
         dialogue(a,g,c,key,dt);
+        if(!s->line)s->field_pick=0;
         return true;
     }
     g->guest=0;g->npc_stride=0;
@@ -1085,7 +1189,7 @@ bool story_field(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
         StoryActor m=player(93.5f,141.5f,DOWN,ACT_PRIMA);
         cast_guest(g,&m,false);
     }
-    if(g->clock.editing || g->dialog>=0 || g->hop)return false;
+    if(g->clock.editing || g->dialog>=0 || g->hop || ice_moving(g))return false;
     if(g->map) {
         if(c.action && !a->quick && g->selection!=VALENCIA) {
             if(!a->starter)a->notice="Meet Professor Ivy before leaving Valencia.";
@@ -1095,7 +1199,7 @@ bool story_field(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
         }
         return false;
     }
-    if(!g->map && c.action && dig_prompt(a,g))return true;
+    if(c.action && (dig_prompt(a,g) || tree_prompt(a,g)))return true;
     if(field_district)return island_field_input(a,g,c,dt);
     if(!c.action)return false;
     if(g->guest==ACT_CROSS && near_cross(g)) {meet(a,g,ACT_CROSS);g->sfx=SFX_READ_TEXT_2;return true;}
@@ -1105,9 +1209,6 @@ bool story_field(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
     int i=g->nearby;
     if(i<0)return false;
     if(field_door(a,g,i))return true;
-    if(spots[i].type==TREE && !a->starter) {
-        a->notice="A small tree is blocking the path.";return true;
-    }
     return false;
 }
 
@@ -1131,7 +1232,7 @@ bool story_crossing(Adventure *a,Game *g,float old_x,float old_z) {
         g->x=fmaxf(g->x,126.15f);
         g->z=fmaxf(g->z,ROUTE_Z+.3f);
         g->sailing=tile(g->x,g->z)=='~';g->title_time=0;
-        g->area=area_at(g->x,g->z);g->visited|=1u<<g->area;g->speed=g->stride=0;
+        g->area=area_at(g->x,g->z);field_visit(&g->visited,g->area);g->speed=g->stride=0;
         say(a,LINE_GATE_BLOCKED);
         return true;
     }
@@ -1144,7 +1245,7 @@ bool story_crossing(Adventure *a,Game *g,float old_x,float old_z) {
     if(a->mission && !a->prima && (g->x<91 || g->z<ROUTE_Z)) {
         g->x=fmaxf(old_x,91.24f);g->z=fmaxf(old_z,ROUTE_Z+.3f);
         g->sailing=tile(g->x,g->z)=='~';g->title_time=g->speed=g->stride=0;
-        g->area=area_at(g->x,g->z);g->visited|=1u<<g->area;
+        g->area=area_at(g->x,g->z);field_visit(&g->visited,g->area);
         a->notice="Someone is waiting on the west trail.";
         return true;
     }
@@ -1175,24 +1276,17 @@ void story_update(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
             // Only the title's Z shortcut starts with the travel kit.
             // Tangelo still supplies the story's Lapras and HM03.
             adventure_gift(a,g,BD_LAPRAS_PARTNER);
-            adventure_gift(a,g,BD_PIDGEOT);
+            if(!adventure_gift(a,g,BD_PIDGEOT)) {
+                party_set_item(&a->party.slot[a->party.count-1],BD_PIDGEOTITE);
+                bag_add(&a->bag,BAG_MEGA_CHARM,1);
+            }
             bag_add(&a->bag,BAG_SKATEBOARD,1);
-            bag_add(&a->bag,BAG_HM_SURF,1);
-            bag_add(&a->bag,BAG_HM_FLY,1);
-            bag_add(&a->bag,BAG_HM_DIVE,1);
+            bag_add(&a->bag,BAG_BAMBOO_ROD,1);
+            adventure_test_hms(&a->bag);
             s->downstairs=true;
             s->wingull=true;
         } else if(key.start || key.ok) {
-            a->mode=PLAY_TIMELINE;s->choice=0;g->sound=OPEN;
-        }
-        return;
-    }
-    if(a->mode==PLAY_TIMELINE) {
-        if(key.x || key.y)s->choice^=1;
-        if(key.back || key.ok || key.start)g->sfx=SFX_READ_TEXT_2;
-        if(key.back)a->mode=PLAY_TITLE;
-        else if(key.ok || key.start) {
-            a->mega=s->choice;
+            g->sound=OPEN;
             begin_lesson(a,g);
         }
         return;
@@ -1236,4 +1330,10 @@ void story_update(Adventure *a,Game *g,Controls c,MenuInput key,float dt) {
     if(a->mode==PLAY_BATTLE && a->transition>0)return;
     float talk=(s->line && s->focus && !s->length)?1:0;
     s->look+=(talk-s->look)*fminf(1,dt*5);
+    // Advance only on this actual handoff. Retrying the TM with a full
+    // pocket never replays the badge.
+    if(s->room==ROOM_MIKAN_GYM && s->line==LINE_COUNT &&
+       s->talk_line==ISLE_PlayerReceivedCoralEyeBadgeText)
+        s->badge=fminf(1,s->badge+dt*1.19f);
+    else if(s->badge>0)s->badge=fmaxf(0,s->badge-dt*2.06f);
 }

@@ -131,10 +131,12 @@ static Pt tandem_board(Pt *feet,float dir,bool gold) {
     float lift=gold?.046f:.024f;
     *feet=deck(t,0,lift,gold?.702f:.69f);
     Pt stance=deck(t,0,lift,gold?-.841f:-.445f);
-    if(game->speed>.1f)for(int j=-1;j<=1;j+=2) {
+    if(game->climb)cascade_spray(.52f);
+    else if(game->speed>.1f)for(int j=-1;j<=1;j+=2) {
+        float sea=crystal_level(ax,az);
         float foam=game->ride*(.12f+.1f*wave_sin(11*clock_s+1.82f*j)+.35f*fmaxf(0,j*game->bank));
         gradient(local(j*.45f,-.063f,.69f),local(j*.66f,-.074f+foam*.40f,-.19f),
-            local(j*(1.0f+foam),.03f-ay,-1.74f),local(j*.44f,.02f-ay,-1.09f),0xf5ffef,0x84dce9);
+            local(j*(1.0f+foam),sea+.03f-ay,-1.74f),local(j*.44f,sea+.02f-ay,-1.09f),0xf5ffef,0x84dce9);
         tri(local(j*.56f,-.05f,-.12f),local(j*(.69f+foam),.051f+foam,-.51f),
             local(j*(.84f+foam),-.084f,-.9f),0xe6ffff);
     }

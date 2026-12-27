@@ -2,22 +2,28 @@
 from pathlib import Path
 import argparse,re
 from archipelago import commands,ROOT,REGIONS
-from coach_wardrobe import LOCAL_KITS
+from characters.coach_wardrobe import LOCAL_KITS
+from world import eastern_maps
+from world import kinnow
+from world import kinnow_rooms
 
 ROLES={
-    'LASS':'LASS TWIN COOLTRAINER_F WALKING_SWIMMER_GIRL SIGHTSEER PC_GIRL DAISY',
-    'AIDE':'AIDE NURSE RECEPTIONIST LINK_RECEPTIONIST CLERK OFFICER_F OFFICER_F_BORED',
-    'YOUNGSTER':'YOUNGSTER BUG_CATCHER BUG_MANIAC SENTA',
-    'FISHER':'ELDER FISHER FISHING_GURU POKEFAN_M GENTLEMAN GRAMPS SAILOR',
+    'LASS':'LASS_NAVEL RANGI LASS TWIN COOLTRAINER_F WALKING_SWIMMER_GIRL SIGHTSEER PC_GIRL DAISY ROCKET_GIRL CASSIDY YELLOW',
+    'AIDE':'AIDE NURSE RECEPTIONIST LINK_RECEPTIONIST CLERK OFFICER_F OFFICER_F_BORED SCIENTIST NAMBA QUACKENPOKER',
+    'YOUNGSTER':'BOARDER YOUNGSTER BUG_CATCHER BUG_MANIAC SENTA GAMEBOY_KID',
+    'FISHER':'ELDER FISHER FISHING_GURU POKEFAN_M GENTLEMAN GRAMPS SAILOR BLACK_BELT SAGE',
     'MOM':'GRANNY POKEFAN_F BEAUTY',
-    'TRAVELER':'TRACEY LINK_TRAINER OFFICER GYM_GUIDE WALKING_SWIMMER_GUY PC_GUY COOLTRAINER_M',
-    'PRIMA':'CISSY',
-    'ORANGE':'MON_ICON SLOWPOKE FAIRY POKEDEX TANGELO_JUNGLE_SCENE', # positions occupied by a prop/creature
+    'TRAVELER':'TRACEY LINK_TRAINER OFFICER GYM_GUIDE WALKING_SWIMMER_GUY PC_GUY COOLTRAINER_M ROCKER ROCKET BUTCH LOOKER MATEO BROCK',
+    'PRIMA':'CISSY', 'CROSS':'RIVAL',
+    'ORANGE':('MON_ICON SLOWPOKE FAIRY POKEDEX TANGELO_JUNGLE_SCENE BIRD INCUBATOR_MAGIKARP '
+              'POKE_BALL GOLD_TROPHY BIG_ONIX ROTOM_OVEN ROTOM_WASHER ROTOM_FRIDGE ROTOM_FAN ROTOM_MOWER'), # positions occupied by a prop/creature
 }
 # Keep the story role and save IDs untouched. Only the renderer needs the
 # costume. Resolve the canonical classes by their source names so that
 # sprite labels cannot drift when the trainer directory changes.
 COSTUMES={
+    'DANNY':'DANNY','RANGI':'LOCAL_DAISY','DIVER_MALE_SWIM':'DIVER_MALE',
+    'LASS_NAVEL':'LASS_NAVEL','BOARDER':'BOARDER',
     'NURSE':'LOCAL_NURSE','CLERK':'LOCAL_CLERK',
     'OFFICER_F':'LOCAL_JENNY','OFFICER_F_BORED':'LOCAL_JENNY',
     'SENTA':'LOCAL_SENTA','GYM_GUIDE':'LOCAL_GYM_GUIDE',
@@ -30,64 +36,134 @@ COSTUMES={
     'BUG_CATCHER':'BUG_CATCHER','BUG_MANIAC':'BUG_CATCHER','SIGHTSEER':'BUG_CATCHER_F',
     'SAILOR':'SAILOR','TWIN':'TWINS','GENTLEMAN':'GENTLEMAN','POKEFAN_M':'POKEFANM',
     'POKEFAN_F':'POKEFANF','KIMONO_GIRL':'KIMONO_GIRL','BLACK_BELT':'BLACKBELT_T',
-    'PC_GIRL':'PICNICKER','PC_GUY':'SUPER_NERD',
+    'PC_GIRL':'PICNICKER','PC_GUY':'SUPER_NERD','GAMEBOY_KID':'SCHOOLBOY',
+    'ROCKER':'GUITARIST','ROCKET':'GRUNTM','ROCKET_GIRL':'GRUNTF','NAMBA':'LOCAL_NAMBA',
+    'QUACKENPOKER':'LOCAL_QUACKENPOKER','MATEO':'LOCAL_MATEO','FISHING_GURU':'FISHER',
+    'LOOKER':'LOOKER','YELLOW':'YELLOW','BROCK':'BROCK','TEACHER':'TEACHER',
+    'SCIENTIST':'SCIENTIST','BUTCH':'BUTCH','CASSIDY':'CASSIDY','SAGE':'SAGE',
+    'SUPER_NERD':'SUPER_NERD','LORELEI':'LORELEI1','FISHER':'FISHER',
 }
+# src/story.h counts host, helper and eleven visitors. Non-human
+# objects share a separate one-based bit mask. Check each time period
+# before emitting C, without relying on debug assertions or quest flags.
+PERIODS=('MORN','DAY','NITE','EVE')
+ACTOR_SLOTS=13
+PROP_BITS=32
+ROLE={sprite:role for role,sprites in ROLES.items() for sprite in sprites.split()}
+
+def period_mask(room,i,spec):
+    if spec=='-1':return 15
+    mask=0
+    for value in spec.split('|'):
+        name=value.strip()
+        if name not in PERIODS:
+            raise ValueError(f'{room} object {i} has unknown time period {name!r}')
+        mask|=1<<PERIODS.index(name)
+    return mask
+
+def check_object(room,i,x,z):
+    if not (1<=i<=255 and 0<=x<=255 and 0<=z<=255):
+        raise ValueError(f'{room} object {i} at ({x}, {z}) needs ID 1..255 and coordinates 0..255')
+
+def resident(slots,room,i,x,z,sprite,direction,periods):
+    check_object(room,i,x,z)
+    if sprite not in ROLE:
+        raise ValueError(f'{room} object {i} has no resident role for {sprite!r}')
+    role='ORANGE' if room=='ROOM_ROUTE_52_CENTER' and i==3 else ROLE[sprite]
+    if role=='ORANGE':
+        if i>=PROP_BITS:
+            raise ValueError(f'{room} prop {i} exceeds the one-based object mask (IDs 1..{PROP_BITS-1})')
+    else:
+        for bit,period in enumerate(PERIODS):
+            if not periods&(1<<bit):continue
+            key=(room,period)
+            slots[key]=slots.get(key,0)+1
+            if slots[key]>ACTOR_SLOTS:
+                raise ValueError(f'{room} object {i} needs {slots[key]} actors during {period} (limit {ACTOR_SLOTS})')
+    face=['DOWN','UP','LEFT','RIGHT'].index(direction)
+    return f'    {{{room},{x},{z},{i},ACT_{role},{face},{periods}}},'
+
 def outfits(source,rooms):
     labels=re.findall(r', // (\w+)',(ROOT/'src/trainer_themes.inc').read_text())
-    assert len(labels)==107
+    if len(labels)!=107:
+        raise ValueError(f'Expected 107 imported outfit names in src/trainer_themes.inc, found {len(labels)}')
     labels+=['LOCAL_'+s for s in LOCAL_KITS]
     out=['// Generated by tools/residents.py. Zero retains the story actor.',
          'static const uint8_t room_outfits[ROOM_COUNT][16]={']
+    def costume(key,i,label):
+        if not 0<i<16:
+            raise ValueError(f'{key} object {i} exceeds the outfit table (IDs 1..15)')
+        if label not in labels or not 0<labels.index(label)<128:
+            raise ValueError(f'{key} object {i} has no usable outfit ID for {label!r} (expected 1..127)')
+        out.append(f'    [{key}][{i}]={labels.index(label)}, // {label}')
     def row(key,i,kind):
         label=COSTUMES.get(kind)
         if kind.startswith('LOCAL_'):label=kind
         if key=='ROOM_TANGELO_NORTH_HOUSE' and kind=='OFFICER':label='LOCAL_JENNY'
         if key=='ROOM_ROUTE_52_CENTER' and i==3:return
         if key=='ROOM_MIKAN_GYM' and i==2:label='LOCAL_GYM_GUIDE'
-        if not label:return
-        assert 0<i<16 and 0<labels.index(label)<128,(key,i,label)
-        out.append(f'    [{key}][{i}]={labels.index(label)}, // {label}')
+        if label:costume(key,i,label)
     for room,name in rooms[6:]:
         src=f'maps/{name}.asm'
-        rows=[r[2] for r in commands(source,src,'object_event')]
-        rows.extend(r[0] for r in commands(source,src,'person_event'))
+        rows=[r[2] for r in eastern_maps.commands(source,name,'object_event')]
+        rows.extend(r[0] for r in eastern_maps.commands(source,name,'person_event'))
         for i,sprite in enumerate(rows,1):
             row(room,i,re.sub(r'^SPRITE_','',sprite))
+    for key,people in kinnow_rooms.PEOPLE.items():
+        for i,(_,_,kind,_) in enumerate(people,1):
+            row('ROOM_KINNOW_'+key,i,kind)
     row('ROOM_HANGAR',1,'LOCAL_DESK')
     row('ROOM_HANGAR',2,'LOCAL_MECHANIC')
     out+=['};','static const uint8_t shore_outfits[AREAS][16]={']
+    # These citizens belong to the new port layout. Bind costumes to
+    # named people so arranging their street positions cannot swap roles.
+    city={"James's father":'GENTLEMAN','Skater':'BOARDER','Courier':'CYAN_F',
+          'Office worker':'LOCAL_GYM_GUIDE','Deckhand':'SAILOR','Sightseer':'SIGHTSEERF',
+          'Harbourmaster':'SAILOR','Visitor':'SIGHTSEERM','Youngster':'SCHOOLBOY'}
+    assert city.keys()=={p[3] for p in kinnow.PEOPLE}
     for region in REGIONS:
+        if region.key=='KINNOW':
+            for i,(_,_,_,name) in enumerate(kinnow.PEOPLE,1):
+                costume(region.key,i,city[name])
+            continue
         src=f'maps/{region.name}.asm'
         for i,r in enumerate(commands(source,src,'object_event'),1):
+            if region.key=='ROUTE56_EAST' and i==1:continue
             row(region.key,i,re.sub(r'^SPRITE_','',r[2]))
     out+=['};','']
     return '\n'.join(out)
 
 def emit(source):
-    roles={key:name for name,group in ROLES.items()for key in group.split()}
+    slots={}
     out=['// Generated by tools/residents.py. Stable one-based script indices.','static const Resident residents[]={']
     rooms=re.findall(r'\[(ROOM_\w+)\] = \{\w+, (\w+)Warps,', (ROOT/'src/indoors.c').read_text())
-    assert rooms[-1]==('ROOM_HANGAR','BlimpHangar')
-    rooms=rooms[:-1] # the terminal uses custom scripts and placements
-    assert len(rooms)==33
+    if not rooms or rooms[-1]!=('ROOM_HANGAR','BlimpHangar'):
+        raise ValueError('Expected the terminal as the last warp table in src/indoors.c')
+    rooms=[r for r in rooms[:-1] if r[1] not in kinnow_rooms.NAMES.values()]
+    if len(rooms)!=52+len(eastern_maps.ROOMS):
+        raise ValueError(f'Found {len(rooms)} imported room warp tables, expected {52+len(eastern_maps.ROOMS)}')
     for room,name in rooms[6:]:
-        src=f'maps/{name}.asm'
-        rows=list(commands(source,src,'object_event'))
-        for sprite,z,x,*fields in commands(source,src,'person_event'):
+        rows=list(eastern_maps.commands(source,name,'object_event'))
+        for sprite,z,x,*fields in eastern_maps.commands(source,name,'person_event'):
             rows.append([x,z,sprite,*fields])
         for i,row in enumerate(rows,1):
             x,z,kind,motion=row[:4]
             sprite=re.sub(r'^SPRITE_','',kind)
-            role=roles[sprite]
+            if sprite=='CABLE_CAR':continue  # one animated assembly on the platform
             direction=next((k for k in ('RIGHT','LEFT','UP')if motion.endswith(k)),'DOWN')
-            periods=15 if row[7]=='-1' else sum(1<<['MORN','DAY','NITE','EVE'].index(t.strip()) for t in row[7].split('|'))
-            if name=='Route52Pokecenter1F' and i==3:role='ORANGE'
-            face=['DOWN','UP','LEFT','RIGHT'].index(direction)
-            out.append(f'    {{{room},{int(x)},{int(z)},{i},ACT_{role},{face},{periods}}},')
+            periods=period_mask(room,i,row[7])
+            out.append(resident(slots,room,i,int(x),int(z),sprite,direction,periods))
+    for key,people in kinnow_rooms.PEOPLE.items():
+        for i,(x,z,sprite,direction) in enumerate(people,1):
+            out.append(resident(slots,'ROOM_KINNOW_'+key,i,x,z,sprite,direction,15))
     out+=['};','static const Furnishing furnishings[]={']
     for room,name in rooms[6:]:
-        for i,(x,z,*_) in enumerate(commands(source,f'maps/{name}.asm','bg_event'),1):
+        for i,(x,z,*_) in enumerate(eastern_maps.commands(source,name,'bg_event'),1):
+            check_object(room,i,int(x),int(z))
             out.append(f'    {{{room},{int(x)},{int(z)},{i}}},')
+    for key,x,z,i in kinnow_rooms.displays():
+        check_object('ROOM_KINNOW_'+key,i,x,z)
+        out.append(f'    {{ROOM_KINNOW_{key},{x},{z},{i}}},')
     out+=['};','static const struct {uint16_t item,block;} berry_colors[]={']
     blocks={'Green':'GRASSY_BLOCK','Red':'FIERY_BLOCK','Blue':'CHILLY_BLOCK','Pink':'LOVELY_BLOCK','Yellow':'ZAPPY_BLOCK'}
     seen=set()
@@ -107,7 +183,10 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('source',type=Path);p.add_argument('--check',action='store_true')
     args=p.parse_args()
-    data,dress=emit(args.source)
+    try:
+        data,dress=emit(args.source)
+    except ValueError as exc:
+        p.error(str(exc))
     for name,text in [('residents',data),('resident_outfits',dress)]:
         path=ROOT/f'src/{name}.inc'
         if args.check:assert text==path.read_text(),path

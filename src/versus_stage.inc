@@ -44,6 +44,39 @@ static void versus_backdrop(float t,float impact) {
     rdpq_mode_zbuf(true,true);
 }
 
+// The Trainer Card uses the same live face, hands and badge props as
+// the two ceremonies. Keep the field pose and camera completely separate.
+void scene_card(const Game *g,const Adventure *a,surface_t *surface) {
+    bool daylight=full_daylight;
+    full_daylight=true;
+    begin_stage(g,surface,P(0,1.20f,0),0,0,2.5f,42,false);
+    rdpq_mode_zbuf(false,false);
+    rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
+    t3d_state_set_drawflags(T3D_FLAG_SHADED|T3D_FLAG_DEPTH|T3D_FLAG_NO_LIGHT);
+    Color sky=a->female?0xf68b38:0x6a5bb5;
+    Color sea=a->female?0xffda7b:0xd3acfe;
+    gradient(faceoff_at(0,0),faceoff_at(320,0),faceoff_at(0,213),faceoff_at(320,213),sky,sea);
+    for(int j=0;j<7;j++) {
+        float y=21+j*35;
+        Color shade=color_mix(sky,sea,48+28*j);
+        quad(faceoff_at(0,y),faceoff_at(230,y-70),faceoff_at(0,y+9),faceoff_at(230,y-61),shade);
+    }
+    submit();
+    rdpq_mode_zbuf(true,true);
+    actors_begin();
+    unsigned n=a->menu.badge;
+    bool show=a->menu.page==START_BADGES && (n==0?(a->islands.flags&IS_CISSY)!=0:
+                                              n==1 && (a->islands.east&EAST_DANNY));
+    Game frame={.time=a->seconds,.distance=4,.dialog=-1,.area=n?NAVEL_GYM:MIKAN};
+    actor_expression(ACT_ORANGE,show?FACE_JOY:FACE_WARM);
+    if(show)actor_badge(1);
+    float depth=show?2.95f:2.89f;
+    float px=show?103:81;
+    actor_draw(&frame,ACT_ORANGE,(px-160)*depth/312.6f,-.129f,2.5f-depth,show?.19f:.48f,false,false);
+    finish_display();
+    full_daylight=daylight;
+}
+
 static void versus_stage(const Game *g,const Adventure *a,surface_t *surface,float t) {
     const Trainer *trainer=a->duel.trainer;
     bool pair=trainer->partner_class!=0;
@@ -55,7 +88,7 @@ static void versus_stage(const Game *g,const Adventure *a,surface_t *surface,flo
     actors_begin();
     Game frame={.time=t,.challenge=true,.versus=true,.distance=5,.dialog=-1};
     for(int i=0;i<(pair?3:2);i++) {
-        int role=i?actor_trainer(i==1?trainer->class_id:trainer->partner_class):ACT_ORANGE;
+        int role=i?actor_opponent(trainer,i!=1):ACT_ORANGE;
         float side=i?-1:1,age=t-(i==2?.13f:0);
         float scale=actor_match_scale(role);
         float entry=ease(age,DUEL_VS_CUT,1.11f);

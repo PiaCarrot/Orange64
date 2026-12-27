@@ -80,8 +80,10 @@ typedef struct {
     Pack *pack;
     float clock, elapsed, duration, victory_until;
     RewardPayout prize;
-    uint8_t ending, challenger;
+    uint8_t ending;
+    uint16_t challenger;
     MoveFx fx;
+    float low_hp_timer;
     float fx_offset; // negative through the windup, positive during the hit
     uint8_t overlay_sfx;
     FxPoint anchor[4];
@@ -93,7 +95,7 @@ typedef struct {
     struct Story *last_mon; // Map-script lastmonmsg, consumed on the final replacement.
     uint16_t previous[4], ball;
     uint8_t target, targets, attacker, slide, incoming;
-    bool mega, aiming, forfeit, practice, showcase, details;
+    bool mega, aiming, forfeit, practice, showcase, details, skip_scene;
     unsigned serial;
     uint8_t motion[4], command, move, demo, song, sfx, ambush;
     bool choosing, declining, sent, visible[4], finished,ordering,wide,layered;
@@ -128,7 +130,7 @@ static inline float duel_safari_flight(const Duel *d) {
     return d->battle.event.detail==BATTLE_ROCK?16*MEGA_FRAME:30*MEGA_FRAME;
 }
 static inline bool duel_deflect(const Duel *d) {
-    return !d->demo && d->battle.wild_mega && !d->battle.boss_weakened;
+    return !d->demo && (d->battle.trainer || (d->battle.wild_mega && !d->battle.boss_weakened));
 }
 static inline float duel_fx_time(const Duel *d) {
     return d->elapsed+d->fx_offset;
@@ -144,12 +146,16 @@ unsigned duel_trainer_music(const Trainer *tr,bool victory);
 unsigned duel_special_music(uint16_t species,unsigned fallback);
 bool duel_start(Duel *d,Pack *p,const Game *g,const char *name,const PartyMon *wild,uint32_t seed);
 bool duel_trainer(Duel *d,Pack *p,const Game *g,const char *name,const Trainer *tr,Party *enemy,uint32_t seed);
+bool duel_paired(Duel *d,Pack *p,const Game *g,const char *name,const Trainer *tr,Party *enemy,
+                 uint32_t seed,const PartyMon *ally,uint8_t guest_class);
 bool duel_safari(Duel *d,Pack *p,const Game *g,const char *name,const PartyMon *wild,uint32_t seed);
 bool duel_wild_pair(Duel *d,Pack *p,const Game *g,const char *name,const PartyMon *wild,const PartyMon *ally,uint32_t seed);
 const PartyMon *duel_member(const Duel *d,int side);
 // Visual height in decimetres, without touching the registry or save.
 unsigned duel_stature(uint16_t id);
 DuelSize duel_size(uint16_t id);
+typedef enum { DUEL_REEF, DUEL_SWIM, DUEL_HOVER } DuelFooting;
+DuelFooting duel_footing(uint16_t id);
 void duel_arrange(Duel *d);
 void duel_position(const Duel *d,int side,float *x,float *z);
 int duel_owner(const Duel *d,int slot);

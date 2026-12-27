@@ -8,7 +8,7 @@ static bool egg(const PartyMon *m) {
 }
 
 static unsigned held(const PartyMon *m) {
-    return m ? m->index[2*PM_ITEM] | (m->index[2*PM_ITEM+1] << 8) : 0;
+    return party_item(m);
 }
 
 static unsigned ability(const PartyMon *m) {

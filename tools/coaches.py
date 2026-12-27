@@ -9,18 +9,19 @@ from math import sin
 import re
 from struct import pack, pack_into
 
-from cast import Model, light, channels
-from coach_wardrobe import KITS, FIELD, STORY_TRAINERS, LOCAL_KITS, FEATURED
-from coach_body import SKIN, BONE, body as clothes
-from coach_parts import DATA, PEOPLE
-from coach_heads import head
-from coach_distance import sideline_mesh, wardrobe_mesh
-from mesh_io import mesh_batches
+from characters.cast import Model, light, channels
+from characters.coach_wardrobe import KITS, FIELD, STORY_TRAINERS, LOCAL_KITS, FEATURED
+from characters.coach_body import SKIN, BONE, body as clothes
+from characters.coach_parts import DATA, PEOPLE
+from characters.coach_heads import head
+from characters.coach_distance import sideline_mesh, wardrobe_mesh
+from formats.mesh_io import mesh_batches
 from rig import BASE
-from monster_codec import lz4
+from formats.monster_compact import _lz4 as lz4
 from pack_ground import expand_lz4
+from formats.coach_stream import filter_mesh, expand_coach
 
-# Nonempty kits with face zero have their own pages after the mesh.
+# Nonempty kits with face zero use the independent portrait directory.
 UNIQUE={
     **FEATURED,
     'RED':('Red',102),'BLUE':('Blue',105),
@@ -117,16 +118,25 @@ def check_mesh(blob):
     return sum(map(len,groups.values()))
 
 
+def pack_coach(raw, fabric=0):
+    mesh = len(raw)-fabric
+    packet = lz4(filter_mesh(raw, mesh))
+    if expand_coach(packet, mesh, fabric) != raw:
+        raise ValueError("trainer packet did not round-trip")
+    return packet
+
+
 def build():
     order=re.findall(r', // (\w+)', (BASE/'src/trainer_themes.inc').read_text())
     base=len(order)-1
-    assert base==106 and len(LOCAL_KITS)+base+len(DATA)<=127
+    assert base==106 and len(LOCAL_KITS)+base<128 and len(LOCAL_KITS)+base+len(DATA)<=255
     order+=['LOCAL_'+key for key in LOCAL_KITS]
     bank=bytearray(16)
     classes={}
     assets={}
     heights=[]
     portraits={}
+    surfaces={}
     rows=['// Generated from the IslandWalker trainer class order by tools/coaches.py.',
           'typedef struct {uint32_t at;uint16_t bytes,packed;uint8_t face,scale;} CoachAsset;',
           'static const CoachAsset coach_asset[]={ {0},']
@@ -140,24 +150,30 @@ def build():
                 mesh_batches(mesh,stats=stats)
                 assert len(mesh)%16==0 and not any(mesh[stats['end']:])
                 heights.append((check_mesh(mesh[:stats['end']]),name))
-                packed=lz4(mesh)
+                packed=pack_coach(mesh)
                 assert len(mesh)+len(packed)+32<=32560
-                assert expand_lz4(packed,len(mesh))==mesh
                 assets[key]=(len(bank),len(mesh),len(packed),0,scale)
                 bank.extend(packed)
                 bank.extend(bytes(-len(bank)%16))
-                # Read any face or garment independently. The 64x32
-                # surfaces expand directly into their cache slot on the N64.
-                sizes=[]
+                # Identical 64x32 surfaces can be shared across costumes.
+                # Store the absolute 16-byte line and byte count minus one
+                # so fetching a blink or garment still needs a single DMA.
+                descriptors=[]
                 for page in range(4):
                     raw=pages[4096*page:4096*(page+1)]
+                    if raw in surfaces:
+                        descriptors.append(surfaces[raw])
+                        continue
                     block=lz4(raw)
                     if len(block)>=len(raw):block=raw
                     else:assert expand_lz4(block,len(raw))==raw
-                    sizes.append(len(block))
+                    assert len(bank)<1<<24 and len(bank)%16==0
+                    desc=(len(bank)//16<<12)|(len(block)-1)
+                    descriptors.append(desc)
+                    surfaces[raw]=desc
                     bank.extend(block)
                     bank.extend(bytes(-len(block)%16))
-                portraits[assets[key][0]]=tuple(sizes)
+                portraits[assets[key][0]]=tuple(descriptors)
             row=assets[key]
         elif i in FIELD:
             row=(0,0,0,FIELD[i],0)
@@ -179,9 +195,8 @@ def build():
                 assert len(tex)==4096
                 mesh=bytes(buf)+bytes(-len(buf)%16)
                 raw=mesh+bytes(tex)
-                packed=lz4(raw)
+                packed=pack_coach(raw,4096)
                 assert len(packed)+len(raw)+32<=32560
-                assert expand_lz4(packed,len(raw))==raw
                 assets[k]=(start,len(mesh),len(packed),face,k.scale)
                 bank.extend(packed)
                 bank.extend(bytes(-len(bank)%16))
@@ -197,11 +212,10 @@ def build():
         full=(BASE/'art'/'trainers'/(key+'.model')).read_bytes()
         original=mesh_batches(full)
         mesh=wardrobe_mesh(original,key)
-        assert not face and 0<check_mesh(mesh)<sum(map(len,original.values()))
+        assert not face and 0<check_mesh(mesh)<=320<sum(map(len,original.values())),key
         raw=mesh+bytes(-len(mesh)%16)
-        packed=lz4(raw)
+        packed=pack_coach(raw)
         assert near+len(raw)+len(packed)+32<=32560
-        assert expand_lz4(packed,len(raw))==raw
         rows.append('    {%d,%d,%d,%d}, // %s'%(start,len(bank),len(raw),len(packed),key))
         bank.extend(packed)
         bank.extend(bytes(-len(bank)%16))
@@ -214,25 +228,26 @@ def build():
         start,near,used,face,_=classes[i]
         if not near or not face or start in distant:continue
         distant.add(start)
-        full=expand_lz4(bank[start:start+used],near+4096)
+        full=expand_coach(bank[start:start+used],near,4096)
         mesh=sideline_mesh(mesh_batches(full),goal=240)
         assert 0<check_mesh(mesh)<sum(map(len,mesh_batches(full).values()))
         raw=mesh+bytes(-len(mesh)%16)+full[near:]
-        packed=lz4(raw)
+        packed=pack_coach(raw,4096)
         assert len(raw)+len(packed)+32<=32560
-        assert expand_lz4(packed,len(raw))==raw
         rows.append('    {%d,%d,%d,%d}, // %s'%(start,len(bank),len(raw)-4096,len(packed),order[i]))
         bank.extend(packed)
         bank.extend(bytes(-len(bank)%16))
-    pack_into('>4sHHII',bank,0,b'IWTC',len(order)-1,len(assets),len(bank),4)
+    pack_into('>4sHHII',bank,0,b'IWTC',len(order)-1,len(assets),len(bank),5)
     rows.extend(['};','enum { COACH_BANK_BYTES=%d, COACH_COUNT=%d, TRAINER_CLASS_COUNT=%d };'%
                  (len(bank),len(order)-1,base)])
-    rows.append('static const uint16_t coach_pages[COACH_COUNT+1][4]={')
+    rows.append('static const uint32_t coach_pages[COACH_COUNT+1][4]={')
     for index,(start,*_) in classes.items():
         if start in portraits:
             rows.append('    [%d]={%d,%d,%d,%d},'%(index,*portraits[start]))
     rows.append('};')
-    rows.append('enum { COACH_CISSY=%d };'%order.index('CISSY'))
+    for name in ('CISSY','DANNY','LOOKER','BUTCH','CASSIDY','BUTCHCASSIDY','SCIENTIST',
+                 'LOCAL_NAMBA','LOCAL_QUACKENPOKER'):
+        rows.append('enum { COACH_%s=%d };'%(name,order.index(name)))
     for role,(key,name,scale) in STORY_TRAINERS.items():
         assert FIELD[order.index(key)]==role
         rows.append('enum { COACH_%s=%d };'%(name.upper(),order.index(key)))

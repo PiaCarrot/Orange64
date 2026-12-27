@@ -12,7 +12,7 @@ import re
 import struct
 import sys
 
-from monster_codec import lz4
+from formats.monster_codec import lz4
 from pack_ground import expand_lz4
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -178,7 +178,7 @@ def sound_names(source, selected):
 
 def pack_sounds(folder, lookup):
     import effects
-    import sound_blocks
+    from audio import sound_blocks
     # Use a direct index with one aligned directory line per source ID.
     sounds = {}
     for key,name in lookup.items():

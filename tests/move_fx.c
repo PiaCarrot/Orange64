@@ -11,7 +11,7 @@ typedef struct {
     const uint8_t *data;
     unsigned move, bytes, frames, tiles, actor, target;
 } Reference;
-extern int decompress_lz4_full_inplace(const uint8_t *,size_t,uint8_t *,size_t);
+#include "block_lz4.h"
 static FILE *art;
 static unsigned intervals, pairs, peak, core_frames;
 static unsigned u16(const uint8_t *p) {return (p[0]<<8)|p[1];}

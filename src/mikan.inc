@@ -1,8 +1,18 @@
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
+static Color bamboo_tint(int u,int v,Color tint) {
+    // The last four bamboo blocks appear on both sides of the crossing.
+    // Shade the Thicket's copy from the same vertex in Mikan coordinates.
+    if(field_district==DIST_THICKET &&
+       (unsigned)(u-CANE_SOUTH_X+14)<16 && (unsigned)(v-CANE_SOUTH_Z)<4) {
+        u-=CANE_SHIFT_X;v-=CANE_SHIFT_Z;
+    } else if(!bamboo_walk(u,v))return tint;
+    return shade(tint,185+(seed(u,v)&63));
+}
+
 // Near the bathhouse the shore exporter paints the path up the middle
 // of a narrow sand bank. Sink just that bank into the water pass, keep
 // both beaches, and let the wooden deck carry the feet and contact shade.
-#pragma GCC push_options
-#pragma GCC optimize ("Os")
 static bool bridge_bank(int u,int v) {
     if(!has_spring_bridge())return false;
     SpringBridge b=spring_bridge();

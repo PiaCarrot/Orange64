@@ -1,7 +1,7 @@
 """Visit all 134 form pairs and 418 side-by-side palettes with the public Practice controls.
 
-IW_DRAM=4 /usr/bin/python3 tests/form_view.py build/gallery-captures/Forms
-IW_DRAM=4 IW_INSPECT=1 /usr/bin/python3 tests/form_view.py build/gallery-captures/Forms
+IW_DRAM=8 /usr/bin/python3 tests/form_view.py build/gallery-captures/Forms
+IW_DRAM=8 IW_INSPECT=1 /usr/bin/python3 tests/form_view.py build/gallery-captures/Forms
 """
 import os
 from pathlib import Path

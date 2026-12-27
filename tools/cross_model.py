@@ -8,9 +8,9 @@ import argparse
 from math import cos, sin, tau
 
 import numpy as np
-from cast import Model, light
+from characters.cast import Model, light
 from convert_explorer import face_uv, rgba5551
-from mesh_io import mesh_batches
+from formats.mesh_io import mesh_batches
 from rig import weighted, weights
 from rival_models import Fit, LIGHT, OUT, order_faces, q555
 from trainers import gather, grey, reduce_piece
@@ -268,8 +268,8 @@ class Cross(Fit):
 
 
 if __name__=='__main__':
-    from monster_codec import lz4
-    from coach_distance import sideline_mesh
+    from formats.monster_codec import lz4
+    from characters.coach_distance import sideline_mesh
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check',action='store_true')
     args=parser.parse_args()

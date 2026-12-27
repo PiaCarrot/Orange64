@@ -79,44 +79,7 @@ static bool read_fx(unsigned start,void *dest,unsigned size) {
 // DMA lands at the back of the field loan. Allow libdragon's in-place
 // margin and PI rounding in addition to the expanded frame bank.
 // No decompression or storage allocation takes place during playback.
-#ifdef __mips__
-extern int decompress_lz4_full_inplace(const uint8_t *,size_t,uint8_t *,size_t);
-#else
-// Also used for the original art in tests/move_fx.c. The runtime uses libdragon.
-int decompress_lz4_full_inplace(const uint8_t *src,size_t length,uint8_t *out,size_t raw) {
-    size_t i=0,j=0;
-    while(i<length) {
-        unsigned flags=src[i++];
-        size_t size=flags>>4;
-        if(size==15) {
-            unsigned x;
-            do {
-                if(i==length)return -1;
-                x=src[i++];size+=x;
-            } while(x==255);
-        }
-        if(size>length-i || size>raw-j)return -1;
-        memmove(out+j,src+i,size);
-        i+=size;j+=size;
-        if(i==length)return (int)j;
-        if(length-i<2)return -1;
-        unsigned dist=src[i]|(src[i+1]<<8);
-        i+=2;
-        if(!dist || dist>j)return -1;
-        size=(flags&15)+4;
-        if(size==19) {
-            unsigned x;
-            do {
-                if(i==length)return -1;
-                x=src[i++];size+=x;
-            } while(x==255);
-        }
-        if(size>raw-j)return -1;
-        while(size--) { out[j]=out[j-dist]; j++; }
-    }
-    return -1;
-}
-#endif
+#include "block_lz4.h"
 
 bool move_fx_has_charge(uint16_t move) {
     for(unsigned i=0;i<N(first_turn);i++)if(first_turn[i]==move)return true;

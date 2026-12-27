@@ -123,7 +123,7 @@ static void desk_training(const Adventure *a) {
             if(text)ui_paragraph(162,133,144,6,text,SKY_INK,PALE,false);
         }
     }
-    menu_footer(a->female,!r->menu?"L / R   Change member":replace?"Forget which move?":
+    menu_footer(a->female,(!r->menu || r->direct)?"L / R   Change member":replace?"Forget which move?":
                 n>TRAIN_ROWS?"L / R   Page":"",!r->menu?"Select":replace?"Replace":"Choose",true);
     if(r->action==RECORD_CONFIRM)lesson_prompt(r,&m,&list);
 }

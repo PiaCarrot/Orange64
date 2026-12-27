@@ -1,8 +1,38 @@
+static void registered_catch(const Adventure *a,const PartyMon *raw) {
+    const Progression *p=&a->growth;
+    unsigned id=p->source,family=bd_base_species(id);
+    const BdSpecies *sp=bd_species(id);
+    char label[FORM_LABEL_SIZE],detail[48];
+    unsigned mark=bd_dex_mark(family);
+    DexCount n=dex_counts(&a->book,DEX_GROUP_NUMBERED+mark);
+    snprintf(detail,sizeof(detail),"Caught  %u / %u",n.caught,n.total);
+    menu_bars(p->new_form?"New form registered":"New Pokédex entry",detail,a->female);
+    fill(9,7,21,20,a->female?TANGERINE:VIOLET);
+    if(!bag_icon(party_ball(raw),fb,8,5,1))dex_icon(a);
+    ui_left(14,36,form_label(id,label),DEEP,PAGE,true);
+    if(mark) {
+        const char *title=mark==1?"Black Star":"White Star";
+        dex_star(291-text_width(title,false),36,mark,GILT,DEEP);
+        ui_right(306,37,title,DEEP,GILT,false);
+    } else {
+        snprintf(detail,sizeof(detail),"No. %03u",bd_dex_number(family));
+        ui_right(306,37,detail,DEEP,GILT,false);
+    }
+    fill(0,163,149,50,SEA);
+    show_types(75-type_width(sp)/2,170,sp);
+    snprintf(detail,sizeof(detail),"%sLv. %d",party_shiny(raw)?"Shiny    ":"",raw->bytes[PM_LEVEL]);
+    ui_center(75,192,detail,SEA,party_shiny(raw)?GILT:MINT,false);
+    fill(149,53,171,160,SKY_INK);
+    dex_profile(id,p->imperial);
+    menu_footer(a->female,"C-Up Cry     Z Units     C Rotate","Next",false);
+}
+
 void hud_growth(const Adventure *a,surface_t *frame) {
     const Progression *p=&a->growth;
     fb=frame->buffer;
     chart=NULL;
     const PartyMon *m=progression_member(a);
+    if(p->screen==GROW_ENTRY) {registered_catch(a,m);return;}
     char nick[PARTY_NAME_SIZE],text[78],second[58]="";
     party_name(m,nick);
     const char *yesno[]={"Yes","No"};

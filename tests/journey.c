@@ -35,7 +35,11 @@ static void frame(Controls c) {
 #define cancel() frame((Controls){.cancel=true})
 static void dismiss(void) {
     int limit=360;
-    while(s->line || a.notice) {REQUIRE(--limit>0);ok();}
+    while(s->line || a.notice) {
+        REQUIRE(--limit>0);
+        if(s->line==LINE_NICKNAME && s->ask==ASK_YES && !s->text[s->offset])cancel();
+        else ok();
+    }
 }
 static void set_lead(bool strong) {
     PartyMon *m=party_at(&a.party,0);
@@ -56,7 +60,7 @@ static void reset(bool strong) {
     adventure_free(&a);
     start_game(&g);
     adventure_init(&a,&g,8);
-    a.female=true;a.mega=true;
+    a.female=true;
     adventure_quick(&a,&g);
     set_lead(strong);
     memset(seen,0,sizeof(seen));
@@ -153,15 +157,27 @@ static void warp(int room,const IndoorWarp *w) {
 // misses closed approaches, an overlapping sign, or an unreachable porch.
 static void walk_up(int area,int spot,char side,int room,int target) {
     coast(area);
+    a.repel=250; // Keep this short doorway probe independent of the wild encounter roll.
     REQUIRE(spot>=0 && spot<spot_count && spots[spot].type==DOOR);
     int dx=(side=='R')-(side=='L'),dz=dx?0:side=='S'?1:-1;
+    // The Treasure Room has a one-way lip directly north of its stair.
+    // Approach along the level part of the passage.
+    if(area==CRYSTAL_TREASURE) {dx=1;dz=0;}
+    // Only the top ledge runs into the exits. The next row is a cliff.
+    // Mt. Navel ladders are recessed against the south edge of the ice.
+    if(area>=NAVEL_1F && area<=NAVEL_B1F && side=='l') {dx=0;dz=1;}
     float x=spot_x(spots+spot),z=spot_z(spots+spot);
     int back=4;
     while(back>=2 && solid(tile(x-back*dx,z-back*dz)))back--;
     REQUIRE(back>=2);
     g.x=x-back*dx;g.z=z-back*dz;g.yaw=0;
     g.sailing=tile(g.x,g.z)=='~';
-    for(int step=0;step<32;step++)frame((Controls){.up=-dz*.83f,.right=dx*.83f});
+    for(int step=0;step<32;step++) {
+        frame((Controls){.up=-dz*.83f,.right=dx*.83f});
+        // Recessed cave steps can be walked right over. Stop over the
+        // stair itself and exercise the same-frame A interaction there.
+        if(cave_area(area) && hypotf(g.x-x,g.z-z)<.68f)break;
+    }
     REQUIRE(g.nearby==spot && a.mode==PLAY_FIELD);
     // A can land on the first movement tick in range before the field
     // script has seen this door. Simulate the previous frame's stale hit.
@@ -170,6 +186,13 @@ static void walk_up(int area,int spot,char side,int room,int target) {
     REQUIRE(g.dialog<0 && !s->line && !s->ask && !a.notice);
     if(room>=0)REQUIRE(a.mode==PLAY_ROOM && s->room==room && s->door_lock);
     else REQUIRE(a.mode==PLAY_FIELD && g.area==target);
+}
+// The bamboo trail and mountain falls have separate walking tests.
+// The three lower-floor landing points are not doors.
+static bool regular_gate(int area,int j) {
+    return !(area==MIKAN && (j==5 || j==6)) && !(area==THICKET && j<=2) &&
+           !(area==NAVEL_1F && j>=5) &&
+           !(area==NAVEL_2F && j>=3);
 }
 static void walkups(void) {
     static const int valencia[]={ROOM_HOME_1F,ROOM_NEIGHBOR,ROOM_IVY_HOUSE,ROOM_LAB,ROOM_LAB};
@@ -190,8 +213,14 @@ static void walkups(void) {
     ok();
     REQUIRE(s->line==LINE_COUNT && s->focus==1 && !strcmp(s->speaker,"Ticket agent"));
     dismiss();
+    // Test each doorway independently of the Route 55 arrival scene
+    // and the Boarder looking across the Mt. Navel stair.
+    a.islands.wins_east=UINT32_MAX;
+    a.islands.east|=EAST_PRIMA|EAST_DANNY_CAVE|
+                   EAST_DANNY_GYM|EAST_FUKUHARA_TRACEY|EAST_NAVEL_CROSS;
     for(int area=TANGELO;area<AREAS;area++) {
         for(int j=1;j<=shores[area].exits;j++) {
+            if(!regular_gate(area,j))continue;
             coast(area);
             const ShoreWarp *out=shore_exit(area,j);
             REQUIRE(out);
@@ -201,10 +230,18 @@ static void walkups(void) {
 }
 static void passageways(void) {
     reset(true);
-    a.islands.wins=(1u<<CH_ORDINARY)-1;
+    a.islands.wins=(UINT64_C(1)<<CH_OLD_ORDINARY)-1;
+    a.islands.wins_east=UINT32_MAX;
+    a.islands.east=EAST_MATEO|EAST_TREES|EAST_PRIMA|EAST_JENNY|EAST_B1F|EAST_B1F_END|EAST_ONIX|
+        EAST_DANNY_CAVE|EAST_DANNY_GYM|EAST_FUKUHARA_TRACEY|EAST_NAVEL_CROSS;
+    // All staircases, including the hidden radio flight and B2 panel.
+    // The progression test exercises these in their locked states too.
+    a.north.events=15;
+    a.north.wins[0]=255;a.north.wins[1]=63;
+    REQUIRE((radio_layout(&a)&(RADIO_STAIRS|RADIO_PANEL))==(RADIO_STAIRS|RADIO_PANEL));
     for(int area=TANGELO;area<AREAS;area++) {
         coast(area);
-        for(int j=1;j<=shores[area].exits;j++)door(area,j);
+        for(int j=1;j<=shores[area].exits;j++)if(regular_gate(area,j))door(area,j);
     }
     a.islands.center=ROOM_MIKAN_CENTER;
     for(int room=ROOM_POKECENTER_2F;room<ROOM_COUNT;room++) {
@@ -214,7 +251,7 @@ static void passageways(void) {
             warp(room,w);
         }
     }
-    REQUIRE(doors==36 && stairs>=55);
+    REQUIRE(doors==122 && stairs==162);
 }
 static void outside(int area,int kind,int obj) {
     REQUIRE(a.mode==PLAY_FIELD && g.area==area && !s->line);
@@ -241,13 +278,14 @@ static void duel(int code,bool win) {
     REQUIRE(a.mode==PLAY_BATTLE && a.challenger==code && a.transition>0);
     REQUIRE(g.cue==(int)duel_trainer_music(a.duel.trainer,false));
     int limit=16000;
+    const bool leader=code==CH_CISSY || code==CH_BROCK;
     bool finale=false,black=false;
     unsigned endings=0;
     Duel *d=&a.duel;
     while(a.mode==PLAY_BATTLE) {
         REQUIRE(--limit>0);
         if(g.cue==MUSIC_DRAKE_BATTLE) {
-            REQUIRE(code==CH_CISSY);
+            REQUIRE(leader);
             finale=true;
         }
         if(d->ending==DUEL_FADE && d->elapsed>=d->duration) {
@@ -267,10 +305,11 @@ static void duel(int code,bool win) {
             endings|=1u<<page;
         }
         // Deliberately lose to the final Wartortle with Memento.
-        if(finale && !win && a.duel.choosing)frame((Controls){.right=1,.action=true});
+        if(d->battle.phase==BATTLE_SHIFT_OFFER)cancel();
+        else if(finale && !win && a.duel.choosing)frame((Controls){.right=1,.action=true});
         else ok();
     }
-    REQUIRE(black && finale==(code==CH_CISSY));
+    REQUIRE(black && finale==leader);
     REQUIRE(!!(endings & 1u<<DUEL_DEFEATED)==win);
     REQUIRE(!!(endings & 1u<<DUEL_REPLY)==win);
     REQUIRE(!!(endings & 1u<<DUEL_MONEY)==!!(d->prize.wallet || d->prize.mom));
@@ -446,7 +485,10 @@ static void gym(void) {
     REQUIRE(a.islands.wins==0x3fu<<19 && bag_quantity(&a.bag,BAG_TM_SCALD)==1);
     REQUIRE(seen[ISLE_CissyBeatenText] && seen[ISLE_PlayerReceivedCoralEyeBadgeText]);
     REQUIRE(seen[ISLE_CissyAfterBattleText]); // also on the first visit
-    ok();REQUIRE(s->talk_line==ISLE_CissyAfterBattleText);dismiss();
+    ok();REQUIRE(s->talk_line==ISLE_WaveRaceInvite_Invite);
+    while(s->text[s->offset])ok();
+    cancel();REQUIRE(s->talk_line==ISLE_CissyAfterBattleText);dismiss();
+    REQUIRE(!a.trials.active);
     REQUIRE(bag_quantity(&a.bag,BAG_TM_SCALD)==1);
     warp(ROOM_MIKAN_GYM,indoor_at(ROOM_MIKAN_GYM,3));
     face(9,18,-1.5708f);ok();
@@ -523,6 +565,62 @@ static void clinic_checks(int area,int room,int count,int hz) {
         dismiss();
         REQUIRE(!!(a.islands.flags&IS_POKERUS_NOTICE)==(count==6));
     }
+    // PC_GUY and PC_GIRL share a solid two-person settee by the door.
+    // Even a full stick cannot enter an occupied cushion or cross a back.
+    for(int z=6;z<=7;z++) {
+        REQUIRE(!indoor_walkable(room,0,z) && indoor_chair(room,0,z)==1);
+        face(1,z,-1.5708f);
+        for(int i=0;i<36;i++)frame((Controls){.right=-1});
+        bool occupied=room==ROOM_SUNBURST_CENTER || (z==6 && room!=ROOM_ROUTE_52_CENTER);
+        if(occupied) {
+            REQUIRE(s->chair.state==SEAT_FREE && s->hero.x>.68f);
+            ok();
+            REQUIRE(s->focus>0 && s->talk_line);
+            REQUIRE(!strcmp(s->speaker,room==ROOM_MIKAN_CENTER || z==7?"PC Girl":"PC Guy"));
+            int i=s->focus;
+            StoryActor *seat=i==1?&s->host:i==2?&s->helper:&s->visitor[i-3];
+            REQUIRE(seat->x==0 && seat->z==z && seat->sit==1 && sinf(seat->dir)>.99f);
+            dismiss();
+        } else {
+            REQUIRE(s->chair.state==SEAT_REST && s->hero.x==0 && s->hero.z==z);
+            REQUIRE(s->hero.sit==1 && sinf(s->hero.dir)>.99f);
+            if(room!=ROOM_ROUTE_52_CENTER) {
+                ok();
+                REQUIRE(s->talk_line && s->focus>0);
+                dismiss();
+            }
+            cancel();
+            for(int i=0;i<27;i++)idle();
+            REQUIRE(s->chair.state==SEAT_FREE && !s->hero.sit && s->hero.x>.68f);
+        }
+        idle();
+    }
+    face(0,5,0);
+    for(int i=0;i<25;i++)frame((Controls){.up=-1});
+    REQUIRE(s->chair.state==SEAT_FREE && s->hero.z<5.32f);
+}
+
+// The greeting takes over the controls while the indoor lens eases toward
+// the selected clerk. Leaving either counter must restore room movement.
+static void clerk_checks(int room,int shop) {
+    reset(true);
+    const IndoorWarp *exit=indoor_at(room,1);
+    REQUIRE(exit);
+    door(shore_by_id(exit->map),exit->index);
+    int z=shop==SHOP_X?2:3;
+    face(3,z,-1.5708f);
+    ok();
+    REQUIRE(a.mart.active && a.mart.screen==MART_GREETING && a.mart.shop==shop);
+    for(int i=0;i<16;i++)idle();
+    REQUIRE(s->focus && s->look>.9f && s->hero.x==3 && s->hero.z==z);
+    cancel();
+    REQUIRE(a.mart.active && a.mart.screen==MART_GOODBYE);
+    ok();
+    REQUIRE(!a.mart.active && !s->focus);
+    for(int i=0;i<24;i++)idle();
+    REQUIRE(s->look<.02f && a.mode==PLAY_ROOM);
+    frame((Controls){.up=-1});
+    REQUIRE(s->hero.z>z);
 }
 
 static void departures(bool tracey,bool approach_right) {
@@ -630,7 +728,7 @@ static void gym_route(bool female) {
         REQUIRE(s->talk_line==island_trainer(ENCOUNTER_MIKAN_GYM,ROOM_MIKAN_GYM,obj,ISLE_SEEN));
         REQUIRE(g.cue==MUSIC_ORANGE_ENCOUNTER);
         duel(code,true);
-        REQUIRE(challenger_defeated(a.islands.wins,code));
+        REQUIRE(challenger_defeated(&a.islands,code));
     }
     // Return to the center path and take the final chain to Cissy.
     for(int n=0;s->hero.z!=2 || s->jump;n++) {
@@ -663,6 +761,13 @@ int main(void) {
     clinic_checks(TANGELO,ROOM_TANGELO_CENTER,1,20);
     clinic_checks(ROUTE52,ROOM_ROUTE_52_CENTER,2,30);
     clinic_checks(MIKAN,ROOM_MIKAN_CENTER,6,60);
+    clinic_checks(SUNBURST,ROOM_SUNBURST_CENTER,6,30);
+    clinic_checks(MANDARIN,ROOM_MANDARIN_CENTER,2,20);
+    clerk_checks(ROOM_TANGELO_MART,SHOP_TANGELO);
+    clerk_checks(ROOM_MIKAN_MART,SHOP_MIKAN);
+    clerk_checks(ROOM_MIKAN_MART,SHOP_X);
+    clerk_checks(ROOM_MANDARIN_MART,SHOP_MANDARIN);
+    clerk_checks(ROOM_MANDARIN_MART,SHOP_X);
     for(int i=0;i<4;i++)departures(i&1,i&2);
     retry_tm();
     link_lobby();

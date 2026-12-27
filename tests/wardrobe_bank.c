@@ -2,6 +2,18 @@
 // The host compares their entire contents with the original .model files.
 #include "../src/actors.c"
 
+unsigned wardrobe_count(void) {return COACH_COUNT;}
+int wardrobe_professor(void) {return actor_costume(COACH_LOCAL_QUACKENPOKER);}
+bool wardrobe_wide(int role) {
+    const CoachAsset *a=kit(role);
+    if(!a)return false;
+    for(unsigned i=0;i<sizeof(wide_coaches)/sizeof(*wide_coaches);i++) {
+        const WideCoach *w=wide_coaches+i;
+        if(w->full==a->at)return w->bytes && w->bytes<a->bytes;
+    }
+    return false;
+}
+
 uint32_t wardrobe_verify(unsigned index) {
     static uint8_t arena[PAGE_SIZE+PAGE_MARGIN+32] __attribute__((aligned(16)));
     static const unsigned order[]={3,1,0,2};

@@ -163,7 +163,7 @@ def from_game(i,back=False):
 def directory(name):
     data=(ROOT/'filesystem'/(name+'.bin')).read_bytes()
     tag,count,limit,offset,v=unpack_from('>4sHHII',data)
-    assert tag==b'IWM1' and v in (4,5) and limit>=553 and offset==16*(count+1)
+    assert tag==b'IWM1' and v in (4,5,6,7,8) and limit>=553 and offset==16*(count+1)
     return data,offset
 
 
@@ -172,11 +172,11 @@ def samples(i,base=None):
 
     Only open-eye material pages are needed. No pose stream is expanded.
     """
-    from monster_compact import _Page,_expand,_align
+    from formats.monster_compact import _Page,_expand,_align,read_alias
     for bank in ('forms','mega','monsters','pbr'):
         if (bank=='mega' and i<502) or (bank=='monsters' and i==254):continue
         data,at=directory(bank)
-        row,first=unpack_from('>BB',data,at+2*i)
+        row,first=read_alias(data,at+2*i)
         if row:break
     else:
         _,pal=from_game(i)
@@ -204,8 +204,9 @@ def samples(i,base=None):
         def read_page(q):
             addr,mode=unpack_from('>HH',buf,store+q*_align(nm*8)+k*8)
             p=16*addr-geom+store
-            length=(mode&0x3fff) if mode else 2*w*h
-            tex=_Page.read(bytes(buf[p:p+length]),mode,2*w*h)
+            size=2*w*h
+            length=_Page.encoded_size(mode,size)
+            tex=_Page.read(bytes(buf[p:p+length]),mode,size)
             return np.frombuffer(tex.pixels,dtype='>u2').astype('i4')
         reg.append(read_page(first))
         alt.append(read_page(first_target))
@@ -224,15 +225,6 @@ LOCAL_INKS={
     469:'69bf48:70bd39:f05b84 f76d52:f15c83:71ba36',
     470:'8bce39:82ec41:fd6c99',
     471:'bbb5cc:4657b0:814970 d6f5fa:ffeba9:fff0a5 52c4ed:37aec7:ff9c33 f15a64:e32531:d14365',
-    472:'59538a:ed824b:3bb35a 53a834:53912a:7ea311',
-    473:'535787:e1994b:fa9132 9b4b37:d4452c:a6215e',
-    474:'526994:dd6c29:fc9229 e44a50:d83321:a4275e',
-    475:'53c750:e78525:f49725 dc5252:d54a29:a4105a f1e355:f69c31:ff8b00',
-    476:'ffde38:f49529:ff9429 69bf4d:9eae33:a63b68 f28c74:b6ad34:b63567',
-    477:'eed04b:ed8127:f99528 73b741:adad28:a52a5d f19489:b6ad34:cd4a75',
-    478:'eede53:ed8127:f99528 78b757:adad28:a52a5d ef7c69:b6ad34:c83468',
-    479:'ef6341:f99c28:f48b2c d04339:d82414:a8195b',
-    480:'ea7654:ff9b22:f78e25 d64249:e33734:aa2159',
     481:'a4a4bd:9be2fa:fc5873',482:'9c9eaf:93dbf8:eb4565',
     550:'a3a5b6:93dbf8:eb4565 9b84bc:8bcede:d44367',
     551:'ffdf35:e9781a:ff9a34 77cb55:a4a32a:ad255c f47973:b3a132:d04772',
@@ -359,6 +351,7 @@ ACCENT={
     182:'7bc6f7:48dc69 4a84ce:35ae5d 63a5e7:41cc60 addeff:a0f9a5',
     183:'63bdf7:ffde21 4284ce:c49820 52a5e7:f1bf19 addeff:fff9ad',
     382:'427b73:c14337 4aa59c:e96930',
+    391:'d3631d:41737b e84c6e:5262bd',  # Retain Gholdengo's hand-fit shiny highlights.
     398:'2299ff:59c9ff ff76d5:55a5ff',
     415:'ffd562:ed8541 b49c5a:ab5635 ffeeb4:ffd6a4 83735a:854431',
     418:'848484:325ab8 6b6b6b:29489c a5a5a5:5b83cd 525252:1e3980',
@@ -368,7 +361,76 @@ ACCENT={
 }
 
 
+# The Valencian flowers share inks with eyes and cheeks on the USUM
+# sheet. Restrict the changed pixels to the parts marked on each tile.
+# Each entry maps the source ink to regular and shiny inks respectively.
+PITCHER_INKS = """
+    f7ef4a:ff9c29:ff9c29 f7e75a:ff9c29:ff9c29
+    cebd52:cd6318:cd6318 cec66b:cd6318:cd6318
+    a59452:ffcd4a:ffcd4a b5a539:ffcd4a:ffcd4a
+    63ad4a:9dbd31:b43969 73bd5a:9dbd31:b43969
+    8cce7b:d6e75a:d66b94 8cde73:d6e75a:d66b94
+    427b42:638431:7b2152 4a9c4a:638431:7b2152
+    f7b5b5:ffad84:de5284 f79cad:ffad84:de5284
+    d68c9c:d67b52:9c3152 bd7b84:d67b52:9c3152"""
+VALENCIA_INKS = {
+    472: '7b94bd:7b94bd:4aca63 5a7394:5a7394:318c42',
+    473: '6badc6:6badc6:ffad42 4a8494:4a8494:ef8421 426b73:426b73:bd6310',
+    474: '6b8cce:6b8cce:ffb552 5a73a5:5a73a5:ef8421 425a84:425a84:bd6310',
+    475: '84b539:84b539:e77b31 94f74a:94f74a:ffad4a 318421:318421:b56321 4ac631:4ac631:ef9429 52ef52:52ef52:ffb542',
+    476: PITCHER_INKS, 477: PITCHER_INKS, 478: PITCHER_INKS,
+    479: 'f77bad:ff5284:bd296b 944a63:941839:630831 bd637b:ce3152:841852 '
+         'f79429:ff2942:ff9c31 c67352:c61021:d66b21 ad5a39:9c0818:ad5218',
+    480: 'a54a4a:941839:630831 ef7b84:ff5284:bd296b bd6363:ce3152:841852 '
+         'f79429:ff2942:ff9c31 d66342:c61021:d66b21 ad5a39:9c0818:ad5218',
+}
+
+
+def valencia_icon(i, data):
+    pairs = {}
+    for spec in VALENCIA_INKS[i].split():
+        src,normal,shiny = spec.split(':')
+        pairs[src] = normal, shiny
+    # Centers of the one-pixel rings. A hole keeps the flower or cap ink.
+    rings = {
+        473: ((8,5), (13,4)),
+        474: ((5,3), (7,7), (13,8), (16,3), (17,6)),
+        475: ((5,3), (11,5)),
+        479: ((11,2), (18,6)),
+        480: ((12,3), (9,6), (14,6), (16,9)),
+    }.get(i, ())
+    h,w = data.shape[:2]
+    idx = np.zeros((h,w),dtype='uint8')
+    inks = {('000000','000000'):0}
+    for y,x in np.argwhere(data[:,:,3] != 0):
+        src = data[y,x,:3].tobytes().hex()
+        pair = pairs.get(src, (src, src))
+        if i == 472 and src in ('4a7b42','639c4a','9cce4a'):
+            # Exactly two leaves get the brighter color.
+            index = ('4a7b42','639c4a','9cce4a').index(src)
+            if x < 5 or (x >= 7 and y <= 5):
+                pair = (('bd5210','ad8410'),('ff8c21','efbd21'),('ffbd52','ffde63'))[index]
+            else:
+                pair = src, ('4a7310','84ad21','bdd642')[index]
+        elif rings and src not in ('212121','525252'):
+            bud = i == 473 and 5 <= x <= 16 and y < 9
+            petal = i == 474 and y < 11 and src not in ('f7ad31','bd8c42')
+            flower = i == 475 and y < 9 and src in ('bd2929','ef8463','e74a29')
+            cap = i == 479 and (y < 4 or (x >= 16 and y < 9)) or i == 480 and y < 12
+            if bud or petal or flower:
+                dark = src in ('8c4a31','9c6352','bd2929')
+                pair = ('d65a10','841852') if dark else ('ff9421','bd296b')
+            if cap and src in ('f7d64a','bda542','f7de42','f7ad63','bd8452'):
+                pair = 'ff5284', 'bd296b'
+            if (bud or petal or flower or cap) and any(abs(x-u)+abs(y-v)==1 for u,v in rings):
+                pair = ('ffbd31','ffbd31') if cap else ('bd1810','ffbd31')
+        idx[y,x] = inks.setdefault(pair,len(inks))
+    return merge_palette(idx,np.array([[list(bytes.fromhex(c)) for c in p] for p in inks]))
+
+
 def reindex(i,data):
+    if i in VALENCIA_INKS:
+        return valencia_icon(i,data)
     rgb=data[:,:,:3].copy()
     live=data[:,:,3]>0
     pal,ix=np.unique(rgb[live],axis=0,return_inverse=True)
@@ -485,17 +547,19 @@ def build():
             payload.extend(item)
         pack_into('>HH',payload,16+4*i,seen[item]//16,len(item)//16)
     pack_into('>4sHHII',payload,0,b'IWP1',552,peak,len(payload),len(seen))
-    return bytes(payload)
+    from field_packets import encode, stamps
+    return encode(stamps, bytes(payload))
 
 
 def main():
-    from icon_verify import verify
+    from field_packets import stamps
+    from interface.icon_verify import verify
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--output',type=Path,default=ROOT/'filesystem/party.ci4')
     ap.add_argument('--check',action='store_true')
     args=ap.parse_args()
     buf=build()
-    n,total,peak=verify(buf)
+    n,total,peak=verify(stamps(buf,expand=True))
     if args.check:
         assert args.output.read_bytes()==buf,'Rebuild party.ci4'
     else:

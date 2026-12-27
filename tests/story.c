@@ -85,7 +85,7 @@ static void choose(int n) {
 static void outside(float x,float z) {
     assert(a.mode==PLAY_FIELD);
     g.x=x;g.z=z;g.sailing=false;g.area=area_at(x,z);
-    g.visited|=1u<<g.area; // Same bookkeeping as walking up to the event.
+    field_visit(&g.visited,g.area); // Same bookkeeping as walking up to the event.
     g.yaw=0;idle();
 }
 static void begin(bool eevee,bool custom) {
@@ -94,10 +94,13 @@ static void begin(bool eevee,bool custom) {
     adventure_init(&a,&g,26974);
     story_open(&a,&g);
     assert(!a.party.count && a.mode==PLAY_TITLE);
-    poke(start);press(0,-1,1);accept();
-    assert(a.mode==PLAY_CLOCK && a.mega);
-    cancel();press(0,1,1);accept();
-    assert(!a.mega && s->setup==WAKE_DOZE);
+    assert(a.female && !strcmp(a.name,"Orange"));
+    poke(start);
+    assert(a.mode==PLAY_CLOCK && g.clock.editing && s->setup==WAKE_DOZE);
+    cancel();
+    assert(a.mode==PLAY_TITLE && !g.clock.editing && g.cue==MUSIC_LAB);
+    accept();
+    assert(a.mode==PLAY_CLOCK && s->setup==WAKE_DOZE && g.cue==MUSIC_INTRO);
     accept();accept();
     assert(s->setup==WAKE_HOUR && g.clock.editing);
     int h=s->hour,m=s->minute,d=s->weekday;
@@ -179,7 +182,7 @@ static void begin(bool eevee,bool custom) {
     reach(LINE_NONE);assert(bag_quantity(&a.bag,BAG_SEA_MAP)==1);
     press(0,-1,66);assert(a.mode==PLAY_FIELD);
 }
-static void lab(int pick) {
+static void lab(int pick,bool skip) {
     if(pick==5) {
         outside(218,165.5f);accept();assert(s->line==LINE_CROSS_1);
         while(s->text[s->offset])accept();
@@ -199,6 +202,7 @@ static void lab(int pick) {
     assert(s->hero.x==9 && s->host.x==10);
     reach(LINE_NONE);
     checkpoint();
+    a.menu.skip_nicknames=skip;
     if(pick<3) {
         // Pass below the professor before turning up to the counter.
         press(0,-1,15);press(1,0,30+15*pick);press(0,1,15);
@@ -208,13 +212,16 @@ static void lab(int pick) {
         assert((int)s->line==ids[pick]);
         choose(1);reach(LINE_NONE);assert(!s->preview && !a.starter);
         accept();choose(0);
-        reach(LINE_NICKNAME);
-        if(pick==1) {
+        reach(LINE_RECEIVED_STARTER);
+        while(s->text[s->offset])accept();
+        accept();
+        assert(s->line==(skip?LINE_IVY_DIRECTIONS:LINE_NICKNAME));
+        if(!skip && pick==1) {
             choose(0);assert(s->ask==ASK_KEYBOARD);
             accept();accept();accept();cancel();poke(start);
             char nick[11];party_name(party_at(&a.party,0),nick);
             assert(!strcmp(nick,"Aa"));
-        } else choose(1);
+        } else if(!skip)choose(1);
     } else {
         press(-1,0,45);
         assert(s->line==LINE_IVY_WALK_OFFER);
@@ -224,11 +231,18 @@ static void lab(int pick) {
         reach(LINE_RECEIVED_ALT);
         assert(a.mode==PLAY_TOUR && a.duel.demo==DUEL_PARTNER);
         assert(a.duel.battle.result==BATTLE_CAUGHT);
-        accept();choose(1);
+        accept();
+        if(skip)assert(s->line==LINE_TOUR_7);
+        else choose(1);
         assert(!bag_quantity(&a.bag,BAG_POKE_BALL));
     }
     const uint16_t ids[]={1,4,7,BD_PIKACHU_PARTNER,BD_EEVEE_PARTNER,BD_DRATINI_PARTNER};
     assert(a.starter==ids[pick] && a.party.count==1 && party_species(party_at(&a.party,0))==ids[pick]);
+    if(skip) {
+        char name[PARTY_NAME_SIZE];
+        party_name(party_at(&a.party,0),name);
+        assert(!strcmp(name,bd_species(a.starter)->name));
+    }
     assert(party_ball(party_at(&a.party,0))==BAG_POKE_BALL);
     reach(LINE_IVY_GS_BALL);assert(a.dex && s->downstairs);
     reach(LINE_NONE);
@@ -327,9 +341,9 @@ int main(void) {
             assert(++k<40);
         } while(text.text[text.offset]);
     }
-    for(int i=0;i<6;i++) {
+    for(int skip=0;skip<2;skip++)for(int i=0;i<6;i++) {
         memset(cries,0,sizeof(cries));
-        begin(i==4,i==1);lab(i);prima(i%2);
+        begin(i==4,i==1);lab(i,skip);prima(i%2);
     }
     start_game(&g);
     adventure_init(&a,&g,8);story_open(&a,&g);poke(reset);

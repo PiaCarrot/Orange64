@@ -135,12 +135,13 @@ static bool has_block(const Bag *bag) {
 }
 static void feeder_list(Adventure *a) {
     Story *s=&a->story;
-    tell(a,ISLE_AlteringCaveFeederWhatKindText,FEED_CONFIRM);
+    tell(a,s->interact_area==PINKAN?ISLE_PinkanIslandFeederWhatKindText:
+        ISLE_AlteringCaveFeederWhatKindText,FEED_CONFIRM);
     s->options=0;
     for(int i=BAG_GRASSY_BLOCK;i<=BAG_CRUNCHYBLOCK;i++)
         if(bag_quantity(&a->bag,i))option(s,bag_display_name(i),i);
     if(s->options)option(s,"Cancel",0);
-    else tell(a,ISLE_AlteringCaveDontHaveBlockText,END_ISLE);
+    else tell(a,s->interact_area==PINKAN?ISLE_PinkanIslandDontHaveBlockText:ISLE_AlteringCaveDontHaveBlockText,END_ISLE);
 }
 
 static void stash_give(Adventure *a,Game *g,bool granddaughter) {
@@ -173,7 +174,7 @@ static void stash(Adventure *a,int object) {
 }
 static void fishing_pole(Adventure *a) {
     uint32_t flags=a->islands.flags;
-    if(flags&IS_ROD)tell(a,ISLE_MikanFishingPoleCrafterText2,END_ISLE);
+    if((flags&IS_ROD) || bag_quantity(&a->bag,BAG_BAMBOO_ROD))tell(a,ISLE_MikanFishingPoleCrafterText2,END_ISLE);
     else if(!(flags&IS_PAT)) {
         a->islands.flags|=IS_PAT;
         tell(a,ISLE_MikanFishingPoleCrafterText1,END_ISLE);
@@ -195,7 +196,10 @@ static void luna_reward(Adventure *a,Game *g) {
     if(bag_add(&a->bag,item,1))gift_text(a,g,item,END_ISLE);
     else tell(a,ISLE_LunaNoRoomText,END_ISLE);
 }
+#include "north_story.inc"
+
 static bool island_job(Adventure *a,Game *g,int area,int room,int obj,bool bg) {
+    if(north_job(a,g,area,room,obj,bg))return true;
     Story *s=&a->story;
     unsigned f=a->islands.flags;
     int period=island_period(&g->clock);
@@ -206,7 +210,12 @@ static bool island_job(Adventure *a,Game *g,int area,int room,int obj,bool bg) {
             gift_taken(a,g,BAG_REVIVE,IS_REVIVE,END_ISLE);
         else if(room==ROOM_ROUTE_51_GATE && obj==3 && !(f&IS_NET))
             gift_taken(a,g,BAG_NET_BALL,IS_NET,END_ISLE);
-        else if(room==ROOM_OUTSIDE && area==ALTERING_CAVE) {
+        else if(room==ROOM_OUTSIDE && area==PINKAN && obj==1) {
+            if(!(f&IS_FEEDERS))tell(a,ISLE_PinkanIslandStrangeDeviceText,END_ISLE);
+            else if(a->islands.pinkan_block)ask(a,ISLE_WantToRemoveBlockPinkanFeederText,FEED_REMOVE);
+            else if(!has_block(&a->bag))tell(a,ISLE_PinkanIslandDontHaveBlockText,END_ISLE);
+            else ask(a,ISLE_PinkanIslandFeederWantToPutInABlock,FEED_PICK);
+        } else if(room==ROOM_OUTSIDE && area==ALTERING_CAVE) {
             if(!(f&IS_FEEDERS))tell(a,ISLE_AlteringCaveStrangeDeviceText,END_ISLE);
             else if(a->islands.cave_block)ask(a,ISLE_WantToRemoveBlockAlteringCaveFeederText,FEED_REMOVE);
             else if(!has_block(&a->bag))tell(a,ISLE_AlteringCaveDontHaveBlockText,END_ISLE);
@@ -292,6 +301,7 @@ static bool island_job(Adventure *a,Game *g,int area,int room,int obj,bool bg) {
 }
 
 static bool island_job_answer(Adventure *a,Game *g,int action,int choice) {
+    if(north_answer(a,g,action,choice))return true;
     Story *s=&a->story;
     bool yes=!choice;
     uint16_t value=(unsigned)choice<s->options?s->values[choice]:0;
@@ -369,7 +379,7 @@ static bool island_job_answer(Adventure *a,Game *g,int action,int choice) {
     case SCAN_CHECK: {
         // PokeScan_CheckReward uses the whole collection. The shorter
         // critical capture count omits the last eighteen base species.
-        int remaining=20-(int)a->book.caught_count;
+        int remaining=20-(int)dex_registered_count(&a->book);
         if(remaining<=0)tell(a,ISLE_PokeScanTextReward,SCAN_GIVE);
         else {
             snprintf(note,sizeof(note),"%d",remaining);
@@ -432,15 +442,21 @@ static bool island_job_answer(Adventure *a,Game *g,int action,int choice) {
     case BLOCK_RETRY:tell(a,ISLE_MikanBerryGDComeAgainText,END_ISLE);break;
     case FEED_REMOVE:
         if(yes) {
-            a->islands.cave_block=0;
-            tell(a,ISLE_RemovedBlockAlteringCaveFeederText,END_ISLE);
+            bool pink=s->interact_area==PINKAN;
+            if(pink)a->islands.pinkan_block=0;
+            else a->islands.cave_block=0;
+            sync_feeder(&a->islands,g);
+            tell(a,pink?ISLE_RemovedBlockPinkanFeederText:ISLE_RemovedBlockAlteringCaveFeederText,END_ISLE);
         }
         break;
     case FEED_PICK:if(yes)feeder_list(a);break;
     case FEED_CONFIRM:
         if(value>=BAG_GRASSY_BLOCK && value<=BAG_CRUNCHYBLOCK && bag_remove(&a->bag,value,1)) {
-            a->islands.cave_block=value;
-            tell(a,ISLE_AlteringCaveFeederPlacedBlockText,END_ISLE);
+            bool pink=s->interact_area==PINKAN;
+            a->islands.cave_block=pink?0:value;
+            a->islands.pinkan_block=pink?value:0;
+            sync_feeder(&a->islands,g);
+            tell(a,pink?ISLE_PinkanFeederPlacedBlockText:ISLE_AlteringCaveFeederPlacedBlockText,END_ISLE);
         }
         break;
     default:return false;

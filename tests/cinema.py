@@ -11,8 +11,11 @@ from pathlib import Path
 import re
 import struct
 import subprocess as sp
-import tempfile
+import sys
 from record import n64, save_picture
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
+from qa_temp import scratch, scratch_env
 
 
 class Film:
@@ -31,11 +34,12 @@ class Film:
         # Emit the compiler's own offsets without executing a helper ROM.
         src = '#include <stddef.h>\n#include "adventure.h"\n'
         src += '\n'.join(f'char iw_{k}[1+offsetof(Adventure,{v})];' for k,v in self.members.items())
-        with tempfile.TemporaryDirectory() as tmp:
+        with scratch("cinema-") as tmp:
+            env = scratch_env(tmp)
             obj = tmp+'/offsets.o'
             sp.run([prefix+'gcc','-march=vr4300','-mabi=o64','-Isrc','-x','c','-c','-','-o',obj],
-                   input=src,text=True,check=True)
-            symbols = sp.check_output([prefix+'nm','-S',obj],text=True)
+                   input=src,text=True,env=env,check=True)
+            symbols = sp.check_output([prefix+'nm','-S',obj],text=True,env=env)
         self.offsets = {k:int(v,16)-1 for v,k in re.findall(r' ([0-9a-f]+) B iw_(\w+)',symbols)}
         assert len(self.offsets)==len(self.members),symbols
         n64.lib.retro_get_memory_data.restype=ct.c_void_p

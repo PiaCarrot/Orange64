@@ -12,7 +12,7 @@ from array import array
 from pathlib import Path
 from struct import pack
 
-import sound_blocks
+from audio import sound_blocks
 
 ROOT = Path(__file__).resolve().parents[1]
 KEY = 0xD8

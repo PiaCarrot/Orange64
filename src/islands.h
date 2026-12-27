@@ -18,8 +18,39 @@ enum {
     // These two bits only apply to the Field Test with its flight kit.
     IS_ORANGE_COVE=1u<<30, IS_ORANGE_GROVE=1u<<31
 };
+// Independent of the first badge flags, whose bit positions are frozen
+// in the Mikan save format. A single feeder can attract a swarm at a time.
+enum {
+    EAST_MATEO=1u<<0, EAST_1F=1u<<1, EAST_B1F=1u<<2, EAST_BROCK=1u<<3,
+    EAST_ONIX=1u<<4, EAST_PASSION=1u<<5, EAST_BIG_DOLL=1u<<6, EAST_STONE=1u<<7,
+    EAST_CHARCOAL=1u<<8, EAST_DIG=1u<<9, EAST_PRIMA=1u<<10, EAST_JENNY=1u<<11,
+    EAST_TREES=1u<<12, EAST_POND_OFF=1u<<13, EAST_B1F_END=1u<<14,
+    EAST_PIER=1u<<15, EAST_ORANGE_RAIL=1u<<16,
+    EAST_FUKUHARA_TRACEY=1u<<17, EAST_NAVEL_CROSS=1u<<18,
+    EAST_DANNY_CAVE=1u<<19, EAST_DANNY_GYM=1u<<20,
+    EAST_DANNY=1u<<21, EAST_TM_AVALANCHE=1u<<22,
+    EAST_ORANGE_SUNBURST=1u<<23, EAST_ORANGE_PINKAN=1u<<24,
+    EAST_BLOOD_MOON=1u<<25, EAST_TRAVEL_COMPLETE=1u<<26,
+    EAST_DANNY_CALLED=1u<<27, EAST_RANGI=1u<<28,
+    EAST_MAX=(1u<<29)-1
+};
 typedef struct {
-    uint32_t flags,wins;
+    uint64_t wins;
+    uint32_t flags,east,wins_east;
+    uint16_t curio,wave_best,pinkan_block;
     uint16_t cave_block,held_block;
-    uint8_t marill,center,last_heal,best;
+    uint8_t marill,center,last_heal,best,dive_items;
+    uint8_t wins_extra[56]; // Ordinary trainers 69..516, least significant bit first.
 } Islands;
+
+static inline unsigned island_badges(const Islands *m) {
+    return !!(m->flags&IS_CISSY)+!!(m->east&EAST_DANNY);
+}
+
+// The first two fruit retain their original bits in older adventures.
+enum { FRUIT_COVE=1, FRUIT_GROVE=2, FRUIT_RAIL=4, FRUIT_SUNBURST=8, FRUIT_PINKAN=16 };
+static inline uint8_t sky_oranges(const Islands *islands) {
+    return (islands->flags>>30) | (islands->east&EAST_ORANGE_RAIL?FRUIT_RAIL:0) |
+           (islands->east&EAST_ORANGE_SUNBURST?FRUIT_SUNBURST:0) |
+           (islands->east&EAST_ORANGE_PINKAN?FRUIT_PINKAN:0);
+}

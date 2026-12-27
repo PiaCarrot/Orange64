@@ -15,6 +15,7 @@ static void select_view(Game *g,int shot) {
         }
     }
     g->map=true;
+    g->shore_lock=shot<AREAS || shot==2*AREAS;
     g->selection=target;
     g->area=current;
     g->district=shores[current].district;
@@ -25,7 +26,8 @@ static void select_view(Game *g,int shot) {
     g->clock.source=shot%2?22*3600:15*3600+37*60;
     g->clock.weekday=3;
     g->found=shot>=AREAS?shore_total():0;
-    g->visited=(1u<<current)|1;
+    field_visit(&g->visited,current);
+    field_visit(&g->visited,VALENCIA);
     if(!shot || shot==2*AREAS) {
         g->x-=7;
         g->z+=10;
@@ -37,7 +39,7 @@ static void select_view(Game *g,int shot) {
 int main(void) {
     debug_init_isviewer();
     display_init(RESOLUTION_320x240,DEPTH_16_BPP,3,GAMMA_NONE,FILTERS_RESAMPLE);
-    joypad_init();rdpq_init();dfs_init(DFS_DEFAULT_LOCATION);
+    joypad_init();rdpq_init();
     Game g;
     start_game(&g);hud_init();
     unsigned shot=0,tick=0;

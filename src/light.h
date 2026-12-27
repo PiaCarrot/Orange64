@@ -12,6 +12,7 @@ typedef struct {
 extern LightSet light;
 extern bool full_daylight;
 void light_update(const Game *g);
+const LightSet *light_noon(void);
 uint16_t *light_palette(void);
 
 static inline uint32_t color_mix(uint32_t a,uint32_t b,unsigned n) {

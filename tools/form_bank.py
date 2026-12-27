@@ -4,20 +4,17 @@ The same content is read by battle, the 3D summary and the catalogue. The
 party icons remain independent. Reduce only working copies of the sources.
 """
 import os
-import sys
-from pathlib import Path
 from struct import unpack_from
+from library import use_sdk_packages
 
-ROOT=Path(__file__).resolve().parents[1]
-if (ROOT/'.sdk/mesh').is_dir():
-    sys.path.append(str(ROOT/'.sdk/mesh'))
+use_sdk_packages('mesh')
 os.environ.setdefault('OPENBLAS_NUM_THREADS','1')
 
 import variant_models as vm
-import appliance_models
-import branch_models
-import island_models
-import reef_models
+from creatures import appliance_models
+from creatures import branch_models
+from creatures import island_models
+from creatures import reef_models
 import region_models
 import regional_evos
 

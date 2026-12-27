@@ -15,6 +15,7 @@ def run():
     # the Route 52 reception desk should show the whole character.
     doors = {(r, x, 7) for r in (16, 32) for x in (0, 11)}
     doors.update({(18, 8, 5), (18, 9, 5)})
+    doors.update((r,x,7) for r,start in ((65,2),(66,3),(67,4),(68,3)) for x in (start,start+1))
     count = 0
     prior = -1
     n64.start(os.getenv('IW_ROM', 'Sight.z64'))
@@ -22,7 +23,7 @@ def run():
         with (out / 'visible.csv').open('w', newline='', buffering=1) as fp:
             log = csv.writer(fp)
             log.writerow(('room', 'x', 'z', 'seat', 'pixels'))
-            for _ in range(24000):
+            for _ in range(49000):
                 frame = n64.advance(set())
                 if not frame:
                     continue
@@ -32,7 +33,10 @@ def run():
                     for k in range(6)]
                 if magic != 0x9c1:
                     continue
+                idx |= (state >> 2) << 12
+                state &= 3
                 if state == 2:
+                    rooms = room
                     assert idx == count and prior == 2*count-1
                     break
                 if prior == 2*idx+state:
@@ -44,7 +48,7 @@ def run():
                 if state == 0:
                     empty = colors
                     continue
-                x, z = cell % 32, cell // 32
+                x, z = cell % 64, cell // 64
                 pixels = sum(a != b for a, b in zip(empty, colors))
                 log.writerow((room, x, z, seat, pixels))
                 if room not in worst or pixels < worst[room][0]:
@@ -63,7 +67,7 @@ def run():
     finally:
         n64.finish()
     print(count, 'positions in', len(seen), 'rooms', sorted((v, r) for r, v in worst.items())[:8])
-    assert count >= 1868 and set(seen) == set(range(35))
+    assert count >= 4100 and rooms >= 69 and set(seen) == set(range(rooms))
     assert not doors, ('obstructed or missing route views', sorted(doors))
     assert min(v[0] for v in worst.values()) >= 120, worst
 

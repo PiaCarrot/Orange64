@@ -12,14 +12,10 @@ static bool gate_top(int room) {
 }
 static bool island_gate(int room) {
     return (room>=ROOM_ROUTE_51_GATE && room<=ROOM_ROUTE_52_GATE_2F) ||
-           room==ROOM_ROUTE_53_GATE || room==ROOM_ROUTE_53_GATE_2F;
+           room==ROOM_ROUTE_53_GATE || room==ROOM_ROUTE_53_GATE_2F || east_gate(room);
 }
-static bool clinic(int room) {
-    return room==ROOM_TANGELO_CENTER || room==ROOM_MIKAN_CENTER || room==ROOM_ROUTE_52_CENTER;
-}
-static bool island_mart(int room) {
-    return room==ROOM_TANGELO_MART || room==ROOM_MIKAN_MART;
-}
+static bool clinic(int room) {return pokemon_center(room);}
+static bool island_mart(int room) {return pokemon_mart(room);}
 
 static void panel_face(int mat,float x,float z,float y,float w,float h) {
     front_tile(mat,x,z,y,w,h,0xffffff);
@@ -27,21 +23,14 @@ static void panel_face(int mat,float x,float z,float y,float w,float h) {
 static void island_spot(float x,float z,float rx,float rz,Color color) {
     disc(room_x(x),.028f,room_z(z),rx,rz,color);
 }
-static void island_arrow(float x,float z,int sign) {
-    float u=room_x(x),v=room_z(z);
-    float y=.059f;
-    for(int i=-1;i<=1;i+=2)
-        if(sign)tri(P(u+.39f*sign,y,v),P(u+.05f*sign,y,v+.24f*i),P(u+.14f*sign,y,v),0xfff1ce);
-        else tri(P(u,y,v+.39f),P(u+.23f*i,y,v+.05f),P(u,y,v+.14f),0xfff1ce);
-}
 static void island_carpet(float x,float z,bool blue) {
-    top_tile(blue?IT_IS_SKY_RUG:IT_IS_ROSE_RUG,x,z,.029f,2,.96f,
-             blue?0xf1f8ff:0xff8471);
-    island_arrow(x,z,0);
+    bound_mat(blue?IT_IS_SKY_RUG:IT_IS_ROSE_RUG,x,z,.029f,2,.96f,
+              blue?0xf1f8ff:0xffe1d1);
 }
 // Repeat a runner in square sections. Turning the UVs for a long hall
 // keeps the piping along its edges and the weave at the same scale.
 static void runner(float x,float z,int n,bool across,Color dye) {
+    dye=color_mix(dye,0xfff0de,121);
     for(int k=1-n;k<n;k+=2) {
         if(across)top_tile(IT_IS_ROSE_RUG,x+k,z,.023f,2,2,dye);
         else {
@@ -54,6 +43,8 @@ static void runner(float x,float z,int n,bool across,Color dye) {
 static void island_riser(float x,float z,bool up) {
     if(!room_visible(x,z,1.31f,2.14f))return;
     cuboid(x,z-.38f,0,1,.105f,2.95f,0x20253b);
+    cuboid(x,z-.228f,2.754f,1.045f,.436f,.129f,0x40546c);
+    wall(room_x(x-.392f),2.772f,room_z(z+.012f),.784f*CELL,.064f,0xffdf92);
     for(int s=-1;s<=1;s+=2) {
         cuboid(x+.48f*s,z-.24f,0,.072f,.43f,2.76f,0x40546c);
         cuboid(x+.48f*s,z-.017f,0,.064f,.03f,2.72f,0xb9c9cb);
@@ -68,13 +59,16 @@ static void island_riser(float x,float z,bool up) {
 }
 static void island_exit(float x,float z,float w) {
     if(!room_visible(x,z,1.48f,2.38f))return;
-    cuboid(x,z,0,w,.1f,3.47f,0x263247);
+    cuboid(x,z,0,w,.1f,2.68f,0x263247);
     panel_face(IT_IS_LINK_DOOR,x,z+.076f,0,w,2.68f);
     cuboid(x,z+.06f,2.67f,w,.17f,.128f,0xf2eccf);
 }
 
-// All side walls terminate before a camera on the far side sees through
-// them. Full-height walls are therefore possible even on the small rooms.
+// A side and the rear wall share a top, picture rail and cap, including
+// along the low camera's ceiling. Cut away only the wall facing the lens.
+#define PANEL_TOP 3.9f
+#define RAIL_Y 2.86f
+#define CAP_Y 3.84f
 static void island_side(int mat,float x,float rear,float front,int side,Color trim) {
     float d=front-rear;
     if(d<.05f)return;
@@ -84,12 +78,26 @@ static void island_side(int mat,float x,float rear,float front,int side,Color tr
             float end=fminf(front,k+2);
             if(!room_visible(x,(k+end)*.5f,1.72f,2.61f))continue;
             float a=room_z(k),b=room_z(end);
-            room_surface(mat,P(u,3.66f,a),P(u,3.66f,b),P(u,0,b),P(u,0,a),0xd7d1ca,0xb0a69a);
+            room_surface(mat,P(u,PANEL_TOP,a),P(u,PANEL_TOP,b),P(u,0,b),P(u,0,a),0xeee4da,0xb8a89f);
         }
-        cuboid(x,(front+rear)*.5f,2.68f,.096f,d,.098f,trim);
-        cuboid(x,(front+rear)*.5f,3.64f,.108f,d,.089f,trim);
+        cuboid(x,(front+rear)*.5f,RAIL_Y,.096f,d,.11f,trim);
+        cuboid(x,(front+rear)*.5f,CAP_Y,.108f,d,.13f,trim);
+        // Finish the exposed end grain beside a doorway or cutaway.
+        cuboid(x,front-.04f,.16f,.109f,.081f,CAP_Y-.16f,shade(trim,198));
     }
     cuboid(x,(front+rear)*.5f,0,.12f,d,.19f,trim);
+}
+
+// Clip the material at an opening instead of scaling the whole wall into
+// the sill or lintel. This keeps the horizontal bands level across a room.
+static void wall_panel(int mat,float x,float z,float y,float top) {
+    IndoorTexture t=indoor_tex[mat];
+    int v=(int)((PANEL_TOP-top)*t.h/PANEL_TOP+.5f);
+    int end=(int)((PANEL_TOP-y)*t.h/PANEL_TOP+.5f);
+    float l=room_x(x-.5f),r=room_x(x+.5f),f=room_z(z);
+    tex(INDOOR_BASE+t.page,t.u,t.v+v,t.w,end-v,
+        P(l,top,f),P(r,top,f),P(r,y,f),P(l,y,f),
+        color_mix(0xe5e5e5,0xffffff,(unsigned)(top*65)),color_mix(0xe5e5e5,0xffffff,(unsigned)(y*65)));
 }
 
 // The upper-floor binoculars face a jungle on 51 and the Mikan bamboo
@@ -129,56 +137,41 @@ static void grove_window(int r,float x,float z,float y,float w,float h) {
 
 static void island_shell(int r,int tile,int material,int left,int north,int w,int d,Color trim) {
     float u=left+(w-1)*.5f,z0=north-.48f,l=left-.5f,edge=left+w-.5f;
-    if(material==IT_IS_TIMBER || island_mart(r) || r==ROOM_RANCH_BARN)z0=.427f;
+    if(material==IT_IS_TIMBER || shop_counter(r) || r==ROOM_RANCH_BARN)z0=.427f;
     float end=north+d-.5f;
-    // The checkered floor uses a single repeated 16x16 tile. All other
-    // floors combine four movement cells per quad.
-    int span=tile==IT_IS_LINK_TILE?1:2;
-    float offset=.5f*(span-1);
-    for(int z=north;z<north+d;z+=span)for(int x=left;x<left+w;x+=span) {
-        float a=x+offset,b=z+offset;
-        if(!room_visible(a,b,0,1.9f))continue;
-        // A soft contact shadow under the back wall and a cooler edge
-        // near the side walls. Adjacent tiles meet at the same value.
-        float u=room_x(x-.5f),v=room_z(z-.5f),size=span*CELL;
-        Color light=x<left+2 || x>=left+w-2?0xf6efe3:0xffffff;
-        room_surface(tile,P(u,0,v),P(u+size,0,v),P(u+size,0,v+size),P(u,0,v+size),
-                     z==north?0xb8a4a4:light,z+span==north+d?shade(light,231):light);
-    }
-    wall(room_x(l),-.37f,room_z(end),w*CELL,.37f,shade(trim,160));
+    island_floor(r,tile,left,north,w,d,trim);
     bool lookout=gate_top(r);
     bool windows=material==IT_IS_TIMBER;
     for(int x=left;x<left+w;x++) {
         if(!room_visible(x,z0,1.76f,2.93f))continue;
-        if(lookout && x>=4 && x<=7)continue;
+        if(lookout && x>=4 && x<=7) {
+            wall_panel(material,x,z0,0,.88f);
+            wall_panel(material,x,z0,2.93f,PANEL_TOP);
+            continue;
+        }
         if(r==ROOM_RANCH_BARN && x%3) {
             // Broad open windows between structural posts.
-            panel_face(material,x,z0,0,1,1.32f);
-            panel_face(material,x,z0,2.644f,1,1.256f);
+            wall_panel(material,x,z0,0,1.32f);
+            wall_panel(material,x,z0,2.644f,PANEL_TOP);
             continue;
         }
         if(r==ROOM_HANGAR && x>=5)continue; // Full-height dock windows.
-        if(r==ROOM_ROUTE_52_GATE && (x==5 || x==6))continue;
-        if((clinic(r) && x==9) || (island_gate(r) && x==(r==ROOM_ROUTE_52_GATE?2:1)))continue;
-        if(r==ROOM_POKECENTER_2F && (x==5 || x==9 || x==13))continue;
+        // The doors and stair boxes are shallow fixtures in front of this
+        // plane. Keep a continuous wall behind their reveals and headers.
         if(windows && (x==left || x==left+w-1)) {
-            panel_face(material,x,z0,0,1,1.23f);
-            panel_face(material,x,z0,2.55f,1,1.35f);
+            wall_panel(material,x,z0,0,1.23f);
+            wall_panel(material,x,z0,2.55f,PANEL_TOP);
             vista(x,z0+.023f,1.23f,1,1.32f,2);
-        } else panel_face(material,x,z0,0,1,3.9f);
+        } else panel_face(material,x,z0,0,1,PANEL_TOP);
     }
-    if(lookout) {
-        panel_face(material,5.5f,z0,0,4,.88f);
-        panel_face(material,5.5f,z0,2.93f,4,.97f);
-        grove_window(r,5.5f,z0+.022f,.88f,4,2.05f);
-    }
-    cuboid(u,z0,3.84f,w+.1f,.16f,.13f,trim);
-    cuboid(u,z0,2.86f,w+.09f,.146f,.11f,trim);
+    if(lookout)grove_window(r,5.5f,z0+.022f,.88f,4,2.05f);
+    cuboid(u,z0,CAP_Y,w+.1f,.16f,.13f,trim);
+    cuboid(u,z0,RAIL_Y,w+.09f,.146f,.11f,trim);
     cuboid(u,z0,.008f,w,.124f,.115f,trim);
     if(eye_y<3.81f)floor_rect(room_x(l-.5f),3.85f,room_z(z0-.5f),(w+1)*CELL,(d+1)*CELL,0xf0dbb4);
     for(int s=-1;s<=1;s+=2) {
         float x=s<0?l:edge;
-        bool exit=(r==ROOM_ROUTE_51_GATE || r==ROOM_ROUTE_53_GATE || (r==ROOM_RANCH_BARN && s>0));
+        bool exit=(r==ROOM_ROUTE_51_GATE || r==ROOM_ROUTE_53_GATE || (east_gate(r) && !north_gate(r)) || (r==ROOM_RANCH_BARN && s>0));
         island_side(material,x,z0,exit?5.5f:end,s,trim);
         if(exit) {
             if(r==ROOM_RANCH_BARN)island_side(material,x,7.5f,end,s,trim);
@@ -189,11 +182,13 @@ static void island_shell(int r,int tile,int material,int left,int north,int w,in
                 cuboid(x,mid,0,.136f,end-7.5f,.473f,trim);
                 cuboid(x,mid,.473f,.178f,end-7.5f,.072f,0xf1ad6e);
             }
-            island_arrow(x+(r==ROOM_RANCH_BARN?-.5f:.5f)*s,6.5f,s);
         }
-        cuboid(x,z0,0,.118f,.15f,3.83f,trim);
+        cuboid(x,z0,0,.118f,.15f,CAP_Y,trim);
     }
 }
+#undef PANEL_TOP
+#undef RAIL_Y
+#undef CAP_Y
 
 // Chair depth follows the same shin clearance as the cottage furniture.
 // Positive and negative side face across a table. Zero faces the aisle.
@@ -203,11 +198,10 @@ static void island_stool(float x,float z,int side,Color tone) {
     x-=side*.029f;
     if(!side)z-=.029f;
     island_spot(x,z,.56f*w+.09f,.54f*d+.09f,0x845946);
-    for(int k=-1;k<=1;k+=2)
-        cuboid(x+k*w*.323f,z,0,.081f,d*.82f,.269f,0x72422b);
-    cuboid(x,z,.257f,w,d,.062f,0xb46932);
-    cuboid(x,z,.312f,w+.018f,d+.018f,.064f,shade(tone,179));
-    cuboid(x,z,.368f,w,d,.073f,tone);
+    for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)
+        joinery(x+i*w*.316f,z+j*d*.318f,.278f,.057f,0x975735);
+    cuboid(x,z,.249f,w,d,.062f,0x99502d);
+    cushion(x,z,.306f,w+.022f,d+.023f,.14f,tone);
 }
 static void island_seat(float x,float z,Color tone) {
     island_stool(x,z,0,tone);
@@ -256,7 +250,7 @@ static void island_telescope(float x,float z,float y);
 static void mikan_wall(int r) {
     // Noticeboard above the little writing desk. The two-panel slatted
     // screen in the source hangs above the opposite side of the tatami.
-    const bool aria=r==ROOM_ARIAS_HOUSE;
+    const bool aria=r==ROOM_ARIAS_HOUSE || r==ROOM_PINKAN_HOUSE;
     float board=aria?4.51f:1.29f;
     if(room_visible(board,.55f,2.09f,1.56f)) {
         cuboid(board,.54f,1.523f,1.441f,.11f,1.007f,0x683b27);
@@ -275,7 +269,7 @@ static void mikan_wall(int r) {
         cuboid(u,.516f,1.437f,1.796f,.105f,1.221f,0x633d2d);
         if(r==ROOM_MIKAN_HOUSE || r==ROOM_JUNGLE_HOUSE || aria) {
             panel_face(aria?IT_IS_STARS:IT_IS_RODS,u,.59f,1.552f,1.638f,1.001f);
-            if(aria) {
+            if(r==ROOM_ARIAS_HOUSE) {
                 // Luna's owner is writing about stars and meteor showers.
                 // Put her telescope beside the matching constellation chart.
                 island_telescope(2,1,1.116f);
@@ -307,6 +301,7 @@ static void mikan_wall(int r) {
 static Color link_color(int i) {
     return i==0?0x259e9d:i==1?0xdb5e48:0x73529c;
 }
+#include "services.inc"
 static void island_clinic(int r,float time,int frame,int count) {
     bool upper=r==ROOM_POKECENTER_2F;
     island_shell(r,IT_IS_CLINIC_TILE,upper?IT_IS_STEEL:IT_IS_CLINIC_WALL,0,0,
@@ -325,118 +320,44 @@ static void island_clinic(int r,float time,int frame,int count) {
             // and no warp. Keep its machine behind the threshold.
             for(int side=-1;side<=1;side+=2) {
                 float u=x+side*.957f;
-                island_counter(u,2,1,.88f,0x495d88);
-                wall(room_x(u-.458f),.419f,room_z(2.431f),1.17f,.307f,stripe);
-                wall(room_x(u-.36f),.553f,room_z(2.454f),.914f,.063f,0xb7eced);
+                fitted(u,2,0,.918f,.772f,.159f,.133f,0x233655);
+                fitted(u,2,.149f,.955f,.818f,.584f,.126f,stripe);
+                fitted(u,2,.718f,.953f,.835f,.12f,.114f,0xa35b37);
+                fitted(u,2,.822f,.979f,.884f,.162f,.125f,0xffe0a8);
+                wall(room_x(u-.309f),.419f,room_z(2.431f),.618f*CELL,.084f,0xfff1cf);
+                if(side>0) {
+                    fitted(u,2,.975f,.562f,.428f,.116f,.07f,0x244669);
+                    top_tile(IT_IS_TILL,u,2,1.109f,.452f,.342f,0xaad5ff);
+                }
             }
             if(i==2)fixture(IT_IS_LINK_MACHINE,x,1,.96f,.87f,1.38f,0x415d82);
-            cuboid(x-2,1.53f,.015f,.65f,3.79f,2.09f,0x3a548b);
-            cuboid(x-2,1.53f,2.1f,.69f,3.86f,.107f,0xadcddc);
-            cuboid(x-2,1.53f,2.207f,.468f,3.75f,.039f,stripe);
-            if(i<2)for(int k=0;k<3;k++)island_seat(6+4*i+k,6,k==1?0xffda8b:0xdd8735);
+            // Frosted privacy screens are let into the short cabinets,
+            // with a timber cap and stiles tied into the counter runs.
+            fitted(x-2,1.53f,.009f,.661f,3.825f,.183f,.11f,0x24374b);
+            fitted(x-2,1.53f,.178f,.604f,3.798f,.661f,.119f,0x475f74);
+            fitted(x-2,1.53f,.824f,.669f,3.849f,.159f,.122f,0xd69050);
+            fitted(x-2,1.53f,.968f,.19f,3.599f,.857f,.072f,0x9fe4e3);
+            for(int j=-1;j<=1;j+=2)
+                fitted(x-2,1.53f+j*1.734f,.931f,.376f,.327f,1.012f,.098f,stripe);
+            fitted(x-2,1.53f,1.789f,.406f,3.804f,.156f,.101f,stripe);
+            fitted(x-2,1.53f,1.933f,.438f,3.847f,.069f,.092f,0xffdfa4);
+            if(i==1)service_monitor(x-2,3.382f,.986f,.663f,.269f,.791f,0x324361,IT_IS_TERMINAL);
+            if(i<2)for(int k=0;k<3;k++)lounge_seat(6+4*i+k,6,false,k==1?0xf7b24a:0xdf6942);
         }
-        panel_face(IT_IS_TERMINAL,7,3.441f,1.035f,.58f,.75f);
-        island_counter(.5f,2,1.94f,.91f,0x5579ad);
-        fixture(IT_IS_TERMINAL,2,2,.8f,.67f,1.62f,0x3e4b75);
+        fitted(.5f,2,0,1.863f,.82f,.759f,.137f,0x3c6681);
+        fitted(.5f,2,.743f,1.948f,.931f,.214f,.162f,0xffdea1);
+        fitted(2,2,0,.742f,.661f,.925f,.109f,0x35677c);
+        service_monitor(2,2,.899f,.832f,.698f,.795f,0xffcd8c,IT_IS_TERMINAL);
+        service_clock(1,-.387f,2.159f,0x4871a4);
         // The 2F descent is a hatch in the lower left, not a north stair.
-        top_tile(IT_IS_ARROW,0,7,.022f,.94f,.92f,0xffdeb7);
+        floor_rect(room_x(-.45f),.016f,room_z(6.54f),.9f*CELL,.94f*CELL,0x222941);
+        for(int i=0;i<4;i++)
+            floor_rect(room_x(-.42f),.035f,room_z(6.56f+.211f*i),.84f*CELL,.155f*CELL,
+                       shade(0xd6e8ea,248-49*i));
         for(int i=0;i<2;i++)cuboid((i?1:-1)*.45f,7,.02f,.073f,.97f,.23f,0xa84346);
         return;
     }
-    runner(2.5f,4.5f,3,false,0xff6a5b);
-    island_arrow(2.5f,7,0);
-    island_riser(9,0,true);
-    cuboid(7.42f,-.37f,1.122f,1.71f,.159f,1.243f,0x5e6a83);
-    panel_face(IT_IS_TV,7.42f,-.259f,1.246f,1.49f,.998f);
-    // A shallow illuminated canopy draws a line from the healing
-    // machine to the nurse. Keep the service counter open along x=2,3.
-    Color trim=r==ROOM_ROUTE_52_CENTER?0x198d81:r==ROOM_MIKAN_CENTER?0xd86738:0xba3247;
-    cuboid(3.5f,-.343f,1.543f,2.256f,.192f,1.444f,0xa8323e);
-    panel_face(IT_IS_CENTER_SEAL,3.5f,-.222f,1.619f,1.004f,1.278f);
-    cuboid(2.672f,-.068f,3.021f,5.876f,.731f,.221f,trim);
-    cuboid(2.672f,.261f,3.017f,5.874f,.077f,.072f,0xffefb4);
-    for(int j=0;j<2;j++) {
-        float x=-.108f+j*5.564f;
-        cuboid(x,-.092f,.084f,.168f,.356f,2.977f,trim);
-        cuboid(x,.053f,.246f,.096f,.097f,2.551f,0xffeec9);
-    }
-    island_counter(2.5f,2,5.75f,.966f,0xd75658);
-    for(int j=0;j<3;j++)
-        panel_face(IT_IS_RED_COUNTER,.634f+1.87f*j,2.469f,.065f,1.86f,.746f);
-    if(room_visible(1.39f,.8f,1.17f,2.61f)) {
-        int loaded=clinic_balls(frame,count);
-        bool lit=clinic_bright(frame,count);
-        fixture(IT_IS_RESTORE,1.36f,.884f,1.81f,.97f,2.05f,0x9dabb7);
-        cuboid(1.36f,.88f,2.08f,1.76f,.96f,.148f,lit?0xff8887:0xdc4049);
-        cuboid(1.36f,.892f,2.229f,1.61f,.874f,.059f,lit?0xfffee9:0xffb995);
-        // The six lamps light in sync with the machine's two-column tray.
-        for(int j=0;j<6;j++)
-            cuboid(.7f+j*.264f,1.384f,2.107f,.14f,.076f,.082f,
-                   loaded?(j<loaded?(lit?0xfffbd5:0x7ff2e4):0x653847):
-                   ((unsigned)(time*6)+j)%8==0?0xfffdd7:0x7ff2e4);
-        clinic_tray(1.36f,.892f,2.288f,loaded,lit);
-    }
-    fixture(IT_IS_TERMINAL,6,1,.85f,.76f,1.79f,0x426595);
-    cuboid(4.36f,1.91f,1,.68f,.254f,.41f,0x374363);
-    panel_face(IT_IS_PULSE,4.36f,2.06f,1.038f,.589f,.342f);
-    for(int j=0;j<2;j++) {
-        int x=j?5:0;
-        top_tile(IT_IS_SKY_RUG,x,3,.018f,.94f,.957f,0xa3e9ed);
-        houseplant(x,3);
-    }
-    island_seat(8,5,0xfb745c);island_seat(9,5,0xfb745c);
-    island_stool(7,6,1,0xfb745c);island_stool(7,7,1,0xfb745c);
-    island_bench(8.57f,6.59f,1.62f,1.57f);
-    island_ledger(8.53f,6.44f,.938f);
-    indoor_flowers(9.04f,6.976f,.931f,0xff9586);
-    if(r==ROOM_MIKAN_CENTER)
-        panel_face(IT_IS_WATER_SEAL,6.185f,-.406f,2.061f,.572f,.706f);
-    else if(r==ROOM_ROUTE_52_CENTER)
-        top_tile(IT_IS_NAV_CHART,8.534f,6.978f,.929f,.719f,.393f,0xffedce);
-    // Public terminal in the west corner faces the waiting bench.
-    fixture(IT_IS_TERMINAL,0,7,.82f,.68f,1.32f,0x855765);
-}
-static void island_market(int r) {
-    island_shell(r,IT_IS_MARKET_TILE,IT_IS_STEEL,0,0,10,8,0x325e9c);
-    island_carpet(3.5f,7,true);
-    for(int i=0;i<=9;i++) {
-        if(i==2 || !room_visible(i,.91f,1.21f,1.71f))continue;
-        bool cold=i>=4 && i<=8;
-        fixture(cold?IT_IS_MARKET_GLASS:IT_IS_MARKET_STOCK,i,.88f,.992f,.805f,
-                cold?2.246f:2.05f,0x4f6393);
-    }
-    // A lit rail over the coolers and inset trays keep the stock visible
-    // from the south aisle even in a wide shot.
-    cuboid(6,.936f,2.327f,5.136f,.969f,.221f,0x2b4985);
-    cuboid(6,1.416f,2.369f,4.902f,.101f,.098f,0xc2fff1);
-    cuboid(2,.538f,1.522f,1.17f,.18f,1.44f,0x24487a);
-    panel_face(IT_IS_BASKET,2,.651f,1.595f,.982f,1.27f);
-    island_counter(2,2.5f,.931f,3.94f,0x47699e);
-    island_counter(.5f,4,1.93f,.938f,0x47699e);
-    cuboid(2,2.07f,1,.622f,.467f,.34f,0x566687);
-    panel_face(IT_IS_TILL,2,2.325f,1.013f,.538f,.316f);
-    top_tile(IT_IS_TILL,2,2.07f,1.364f,.561f,.391f,0xffffff);
-    for(int i=0;i<2;i++) {
-        float x=4.5f+3*i;
-        if(!room_visible(x,4.5f,.64f,2.3f))continue;
-        island_counter(x,4.5f,1.9f,1.91f,0x263b65);
-        panel_face(IT_IS_MARKET_STOCK,x,5.44f,.053f,1.759f,.746f);
-        cuboid(x,4.24f,1,1.82f,.759f,.505f,0x677fbb);
-        panel_face(IT_IS_MARKET_STOCK,x,4.644f,1,1.75f,.472f);
-        cuboid(x,4.24f,1.462f,1.87f,.789f,.066f,0xaec4f4);
-        top_tile(IT_IS_SKY_RUG,x,4.255f,1.554f,1.738f,.682f,0x939af2);
-        cuboid(x,5.32f,1,1.769f,.116f,.111f,0x3e5783);
-        for(int k=0;k<3;k++)
-            wall(room_x(x-.733f+k*.566f),.79f,room_z(5.481f),.298f,.121f,0xffe6ad);
-        if(i==(r==ROOM_MIKAN_MART))island_berries(x,5.024f,.997f);
-        else for(int k=-1;k<=1;k++) {
-            float u=x+.472f*k;
-            Color label=k<0?0xe84957:k?0x4ba4d5:0xe8b544;
-            crock(u,5.016f,1.011f,.215f,.347f,.891f,.672f,label,0xfcedbe);
-            cuboid(u,5.016f,1.365f,.187f,.182f,.073f,0xfff6d8);
-        }
-    }
-    for(int x=0;x<10;x+=9)houseplant(x,7);
+    center_lobby(r,time,frame,count);
 }
 static void island_link_room(int r) {
     bool battle=r==ROOM_COLOSSEUM;
@@ -459,20 +380,16 @@ static void island_link_room(int r) {
         quad(P(x+dx[k]*3.81f,.036f,z+dz[k]*3.32f),P(x+dx[j]*3.81f,.036f,z+dz[j]*3.32f),
              P(x+dx[j]*3.655f,.036f,z+dz[j]*3.165f),P(x+dx[k]*3.655f,.036f,z+dz[k]*3.165f),stripe);
     }
-    // The two positions beside the console are walkable. Inset arrows
-    // lead into the Colosseum, opposite directions mark a trade.
+    // Match the two player pads to the console, clear of the exit mat.
     for(int s=-1;s<=1;s+=2) {
         float u=x+s*2.094f,v=room_z(4);
         disc(u,.068f,v,.797f,.749f,stripe);
-        for(int j=-1;j<=1;j+=2) {
-            const float y=.099f;
-            if(r==ROOM_TIME_CAPSULE) {
-                tri(P(u,y,v),P(u-.34f,y,v+j*.393f),P(u+.34f,y,v+j*.393f),0xffedb7);
-            } else {
-                int d=battle?-s:s;
-                tri(P(u+.39f*d,y,v),P(u-.12f*d,y,v+.39f*j),P(u+.02f*d,y,v),0xfffbca);
-                if(j<0)floor_rect(u-.37f,y,v-.088f,.74f,.176f,0xfffbca);
-            }
+        if(r==ROOM_TIME_CAPSULE) {
+            for(int j=-1;j<=1;j+=2)
+                tri(P(u,.099f,v),P(u-.34f,.099f,v+j*.393f),P(u+.34f,.099f,v+j*.393f),0xffedb7);
+        } else {
+            disc(u,.098f,v,.608f,.558f,color_mix(stripe,0xfff9da,145));
+            disc(u,.128f,v,.509f,.459f,shade(stripe,189));
         }
     }
     floor_rect(x-1.304f,.068f,room_z(3.531f),2.608f,1.361f,shade(stripe,154));
@@ -504,12 +421,21 @@ static void island_telescope(float x,float z,float y) {
 }
 // Enamel route plaques on both floors. Seven strokes suffice for the
 // numbers, so they need no extra page in the 4-bit interior atlas.
+static Color gate_enamel(int room) {
+    switch(room) {
+        case ROOM_ROUTE_56_GATE:return 0x1c7682;
+        case ROOM_ROUTE_57_GATE:return 0x45804b;
+        case ROOM_ROUTE_58_GATE:return 0x325588;
+        case ROOM_ROUTE_59_GATE:return 0xa7493f;
+        default:return 0x275981;
+    }
+}
 static void gate_plaque(int r,bool north) {
     float u=north?3.522f:2.495f;
     if(!room_visible(u,1.71f,1.94f,1.57f))return;
     bool first=r==ROOM_ROUTE_51_GATE || r==ROOM_ROUTE_51_GATE_2F;
     bool last=r==ROOM_ROUTE_53_GATE || r==ROOM_ROUTE_53_GATE_2F;
-    Color lacquer=first?0x167866:last?0x994130:0x275981;
+    Color lacquer=first?0x167866:last?0x994130:gate_enamel(r);
     cuboid(u,1.614f,1.153f,1.351f,.171f,1.527f,0x764325);
     wall(room_x(u-.643f),1.226f,room_z(1.729f),1.646f,1.398f,0xffdd98);
     wall(room_x(u-.593f),1.286f,room_z(1.756f),1.517f,1.274f,lacquer);
@@ -524,76 +450,249 @@ static void gate_plaque(int r,bool north) {
             wall(x+.012f,2.131f,room_z(1.79f),.149f,.153f,0xfff7d7);
             continue;
         }
-        unsigned mask=!i?0x4f:last?0x57:0x37;
+        unsigned mask=!i?0x4f:last?0x57:r==ROOM_ROUTE_56_GATE?0x6f:r==ROOM_ROUTE_57_GATE?0x51:
+                       r==ROOM_ROUTE_58_GATE?0x7f:r==ROOM_ROUTE_59_GATE?0x5f:0x37;
         for(int j=0;j<7;j++)if(mask&(1u<<j)) {
             const uint8_t *a=lines[j];
             wall(x+a[0]*.128f,1.396f+a[1]*.148f,room_z(1.79f),a[2]*.128f,a[3]*.148f,0xfff7d7);
         }
     }
 }
+// The lookouts use floor-mounted binoculars. Both ends of each tube
+// share the same tilted axis, from the brass hood to the rubber eyecup.
+static void gate_binoculars(float x) {
+    if(!room_visible(x,3,.84f,1.19f))return;
+    island_spot(x,3,.48f,.374f,0x764830);
+    crock(x,3,.009f,.393f,.183f,.997f,.60f,0x263755,0x916035);
+    crock(x,3,.158f,.164f,.982f,1.18f,.89f,0x497288,0x24405b);
+    crock(x,3,1.029f,.197f,.143f,.89f,.947f,0xf7ba54,0x684733);
+    fitted(x,3,1.149f,.617f,.258f,.214f,.094f,0x314867);
+    static const struct {float z,r;Color finish;} profile[]={
+        {-.563f,.224f,0xffd878},{-.383f,.233f,0xe2a03d},
+        {-.361f,.204f,0x335573},{.189f,.17f,0x6594ad},
+        {.263f,.124f,0x303d50},{.413f,.158f,0x151d2e},
+        {.459f,.092f,0x173056}
+    };
+    // Six facets at the overhead lens. Keep octagons at eye level.
+    static const int8_t far_rim[][2]={{10,0},{5,9},{-5,9},{-10,0},{-5,-9},{5,-9}};
+    int n=near_furniture(x,3)?8:6;
+    for(int s=-1;s<=1;s+=2) {
+        if(count+7*n+2>BATCH)submit();
+        int k=count;
+        float u=room_x(x)+s*.243f,v=room_z(3);
+        for(int j=0;j<7;j++)for(int i=0;i<n;i++) {
+            float z=profile[j].z,r=profile[j].r;
+            float a=n==8?dx[i]:far_rim[i][0]*.1f,b=n==8?dz[i]:far_rim[i][1]*.1f;
+            vertex(P(u+r*a,1.461f-.184f*z+r*b,v+z+.184f*r*b),
+                   shade(profile[j].finish,204+48*b-12*a));
+        }
+        vertex(P(u,1.561f,v-.56f),0x126a92);
+        vertex(P(u-.017f,1.393f,v+.466f),0x72d2ef);
+        for(int i=0;i<n;i++) {
+            int a=k+i,b=k+(i+1)%n;
+            face(a,b,k+7*n);
+            for(int j=0;j<6;j++,a+=n,b+=n) {
+                face(a,b,b+n);face(a,b+n,a+n);
+            }
+            face(a,b,k+7*n+1);
+        }
+    }
+}
+
+static void gate_settee(float x,int side) {
+    if(!room_visible(x,5,.579f,2.224f))return;
+    float back=x+.375f*side;
+    for(int s=-1;s<=1;s+=2) {
+        float end=5+s*1.348f;
+        fitted(x,end,0,.772f,.143f,.743f,.062f,0x8e4829);
+        fitted(x,end,.708f,.81f,.165f,.076f,.073f,0xeaae61);
+    }
+    fitted(x,5,.182f,.854f,2.803f,.217f,.087f,0x85412a);
+    fitted(back,5,.279f,.131f,2.792f,.778f,.06f,0x975d3a);
+    for(int j=-1;j<=1;j++) {
+        float z=5+.858f*j;
+        upholstery(x-.102f*side,z,.348f,.663f,.851f,.168f,0,0,0x78b7dc);
+        upholstery(x+.173f*side,z,.428f,.243f,.853f,.673f,.091f*side,0,0x32639a);
+    }
+}
+
+// Brass slip and recessed print, with the frame seated against the wall.
+static void gate_chart(float x,float w) {
+    if(!room_visible(x,1.644f,2.06f,1.737f))return;
+    fitted(x,1.592f,1.365f,w+.211f,.171f,1.382f,.081f,0x743a26);
+    wall(room_x(x-(w+.082f)*.5f),1.449f,room_z(1.689f),(w+.082f)*CELL,1.23f,0xffca69);
+    panel_face(IT_IS_NAV_CHART,x,1.708f,1.499f,w,1.127f);
+    cuboid(x,1.682f,1.337f,w+.251f,.166f,.082f,0xbf7742);
+}
+
+// The writing surface spans both service squares. The narrower returns
+// meet underneath its bullnose, keeping the officer's tile completely open.
+static void gate_desk(bool north,Color route) {
+    float x=north?8.487f:9,w=north?1.924f:2.873f;
+    if(!room_visible(x,3,.68f,2.84f))return;
+    for(int i=0;i<(north?1:3);i++) {
+        float u=i==2?9:8+2*i,z=i==2?2:3;
+        float a=i==2?2.837f:.892f,d=i==2?.94f:1.087f;
+        fitted(u,z,0,a-.113f,d,.217f,.07f,0x643c2e);
+        fitted(u,z,.148f,a-.042f,d,.634f,.073f,0x986039);
+        fitted(u,z,.752f,a,d,.108f,.079f,0xe4a053);
+        fitted(u,z,.844f,a+.017f,d+.042f,.091f,.094f,0xffdda4);
+    }
+    fitted(x,4,0,w-.239f,.757f,.186f,.103f,0x643927);
+    fitted(x,4,.15f,w-.117f,.853f,.124f,.119f,0xa65a27);
+    fitted(x,4,.253f,w-.164f,.824f,.497f,.111f,route);
+    for(int s=-1;s<=1;s+=2) {
+        float u=x+s*(.5f*w-.153f);
+        fitted(u,4,.188f,.197f,.876f,.59f,.084f,0xbe7739);
+        cuboid(u,4.433f,.312f,.071f,.038f,.389f,0xffc95c);
+    }
+    // At north/south gates the return faces the person at the counter.
+    if(north) {
+        fitted(7.603f,3.462f,.148f,.154f,1.704f,.668f,.06f,0xb96832);
+        fitted(7.556f,3.462f,.256f,.092f,1.566f,.493f,.039f,route);
+        cuboid(7.536f,3.462f,.238f,.058f,.072f,.521f,0xe49c43);
+    }
+    fitted(x,4,.715f,w-.091f,.886f,.112f,.113f,0x914728);
+    fitted(x,4,.806f,w,.928f,.113f,.156f,0xe7923c);
+    fitted(x,4,.904f,w+.013f,.948f,.097f,.154f,0xffebbe);
+    // Brass service bell, open register and the island's fresh flowers.
+    float bell=north?7.96f:9.518f;
+    fitted(bell,4,1.001f,.304f,.304f,.073f,.091f,0x63323c);
+    // Roll the brass skirt back to the crown and the narrow plunger.
+    static const struct {float y,r;Color metal;} dome[]={
+        {1.069f,.134f,0xc7611e},{1.098f,.17f,0xffe473},
+        {1.196f,.124f,0xffc234},{1.224f,.027f,0xfff5a9}
+    };
+    if(count+32>BATCH)submit();
+    int k=count;
+    for(int j=0;j<4;j++)for(int i=0;i<8;i++) {
+        vertex(P(room_x(bell)+dome[j].r*dx[i],dome[j].y,room_z(4)+dome[j].r*dz[i]),
+               i==3 && j>0?0xffffd6:shade(dome[j].metal,i==1?172:242));
+        if(j) {
+            int a=k+8*j+i,b=k+8*j+((i+1)&7);
+            face(a,b,b-8);face(a,b-8,a-8);
+        }
+    }
+    cuboid(bell,4,1.21f,.047f,.047f,.089f,0x77472b);
+    cuboid(bell,4,1.279f,.081f,.081f,.034f,0xffcb57);
+    center_album(8.571f,4,1.001f);
+    center_bouquet(north?9.198f:10,north?4:3.24f,north?1.001f:.935f,
+                   north?0xff7e61:0xffc63b);
+}
+
 // Both source TV triggers belong to the same tropical news screen.
 static void gate_television(float x,float z,float width) {
-    cuboid(x,z-.17f,.823f,2.47f*width,.572f,1.865f*width,0x394453);
-    cuboid(x,z+.111f,.917f,2.31f*width,.096f,1.641f*width,0x253040);
-    panel_face(IT_IS_TV,x,z+.181f,.917f+.136f*width,2.103f*width,1.366f*width);
-    cuboid(x+.894f*width,z+.138f,.855f,.211f,.053f,.058f,0xadff94);
-    cuboid(x,z+.094f,.721f,2.68f*width,.353f,.126f,0xa56836);
-    for(int i=-1;i<=1;i+=2) {
-        float u=x+i*.633f*width;
-        cuboid(u,z+.084f,.062f,1.249f*width,.318f,.668f,0x643627);
-        panel_face(IT_IS_KOA,u,z+.265f,.115f,1.178f*width,.515f);
-        wall(room_x(x+i*.22f*width-.052f),.325f,room_z(z+.293f),.133f,.119f,0xffc35e);
+    if(!room_visible(x,z,1.35f,2.321f))return;
+    fitted(x,z+.052f,0,2.47f*width,.414f,.129f,.063f,0x5f3426);
+    fitted(x,z+.069f,.103f,2.576f*width,.398f,.562f,.061f,0x84462e);
+    for(int i=-1;i<=1;i+=2)
+        drawer_face(x+i*.589f*width,z+.268f,.169f,1.127f*width,.421f,0xd98e4a);
+    fitted(x,z+.099f,.635f,2.682f*width,.523f,.133f,.093f,0xd28544);
+    fitted(x,z+.072f,.752f,2.404f*width,.363f,1.841f*width,.089f,0x344561);
+    tube_face(x,z+.258f,.787f+.944f*width,2.316f*width,1.669f*width,0x546b81,false);
+    panel_face(IT_IS_TV,x,z+.324f,.787f+.258f*width,1.98f*width,1.367f*width);
+    wall(room_x(x+.791f*width),.775f,room_z(z+.278f),.142f,.048f,0xa4ff86);
+}
+// NSGateSingleFloor and EWGateSingleFloor have stools where their
+// two-storey counterparts have the stairs. Match both sides of each
+// two-cell door. The short sill at the south edge leaves a clear aisle.
+static void coast_gate(int r,bool north) {
+    Color enamel=gate_enamel(r);
+    if(north) {
+        for(int z=6;z<=8;z++)island_stool(2,z,1,0xedb455);
+        island_stool(8,10,-1,0xedb455);
+        for(int s=-1;s<=1;s+=2) {
+            float u=5.5f+2.5f*s;
+            cuboid(u,11,0,3,.996f,.104f,0x805133);
+            top_tile(IT_IS_DECK,u,11,.114f,3,.991f,0xeebf83);
+            cuboid(u,10.58f,.104f,3,.143f,.078f,enamel);
+            cuboid(5.5f+s,1.655f,0,.111f,.191f,2.785f,enamel);
+        }
+        cuboid(5.5f,1.655f,2.788f,2.175f,.196f,.194f,enamel);
+        crock(3,2,0,.422f,.487f,.67f,.957f,0xc36937,0x543720);
+        flower_stem(3,2,.415f,.471f,0xffbd57);
+    } else {
+        for(int z=3;z<=4;z++)island_stool(3,z,-1,0xedb455);
+        fitted(2.5f,2,0,1.68f,.624f,.78f,.099f,0x874932);
+        drawer_face(2.5f,2.31f,.13f,1.462f,.514f,0xc57641);
+        fitted(2.5f,2,.744f,1.879f,.806f,.142f,.138f,0xeaaa55);
+        center_album(2.861f,2,.886f);
+        center_bouquet(1.984f,2,.886f,0xffa56d);
     }
 }
 static void island_gatehouse(int r) {
-    bool north=r==ROOM_ROUTE_52_GATE,high=gate_top(r);
+    bool north=north_gate(r),high=gate_top(r);
     island_shell(r,IT_IS_PARQUET,IT_IS_CABIN,north?2:1,2,north?8:10,north?10:8,0xa66036);
-    island_riser(north?2:1,2,!high);
+    if(!east_gate(r))island_riser(north?2:1,2,!high);
+    else coast_gate(r,north);
     gate_plaque(r,north);
     if(high) {
-        cuboid(9,1.598f,1.374f,2.264f,.132f,1.29f,0x70472d);
-        panel_face(IT_IS_NAV_CHART,9,1.691f,1.459f,2.123f,1.113f);
+        gate_chart(9,2.059f);
         for(int i=0;i<2;i++) {
-            island_telescope(4+3*i,3,0);
-            float x=1+9*i;
-            // The blue padded benches follow the original blocked strips.
-            cuboid(x,5,0,.853f,2.826f,.429f,0x744830);
-            cuboid(x+(i?.349f:-.349f),5,.38f,.186f,2.839f,.588f,0x334e88);
-            for(int j=-1;j<=1;j++)
-                cuboid(x,5+.927f*j,.424f,.804f,.874f,.102f,0x6eabd7);
+            gate_binoculars(4+3*i);
+            gate_settee(1+9*i,2*i-1);
         }
-        island_bench(5.5f,8.49f,3.839f,1.83f);
+        dining_frame(5.5f,8.49f,3.839f,1.83f,false);
+        top_tile(IT_IS_KOA,5.5f,8.49f,.903f,3.839f,1.83f,0xfff4da);
         for(int i=0;i<4;i++)island_seat(4+i,7,0xd99844);
         island_stool(3,8,1,0xd99844);island_stool(8,8,-1,0xd99844);
-        island_berries(5.58f,8.55f,.938f);
+        island_berries(5.58f,8.55f,.905f);
         return;
     }
     if(north) {
         island_exit(5.5f,1.51f,2);
+        wall_clock(5.5f,east_gate(r)?1.783f:1.628f,3.36f,gate_enamel(r));
         runner(5.5f,6.5f,5,false,0xff866c);
-        island_arrow(5.5f,11,0);
-        island_counter(8.471f,4,1.88f,.927f,0xd39353);
-        island_counter(8,3,.91f,1.04f,0xd39353);
+        gate_chart(8.473f,1.677f);
+        gate_desk(true,gate_enamel(r));
         // A full-height partition here hides both squares at the desk.
         // Keep the TV at its two interaction tiles and the planting bed
         // behind it low enough to see the player's feet over it.
-        cuboid(8.477f,6.609f,0,1.931f,2.098f,.26f,0x864a35);
-        cuboid(8.477f,6.609f,.25f,1.971f,2.13f,.089f,0xe8a051);
-        floor_rect(room_x(7.617f),.358f,room_z(5.654f),2.19f,2.421f,0x5b4937);
-        for(int i=0;i<3;i++)for(int k=0;k<2;k++)
-            flower_stem(8.046f+.841f*k,6.039f+.598f*i,.367f,.357f,(i+k)&1?0xff9475:0xffe97e);
-        cuboid(8.477f,7.893f,.014f,1.91f,.537f,2.205f,0x966239);
-        top_tile(IT_IS_KOA,8.477f,7.953f,2.252f,1.954f,.716f,0xd5ac92);
+        fitted(8.477f,6.609f,0,1.819f,1.994f,.218f,.133f,0x85442b);
+        fitted(8.477f,6.609f,.172f,1.912f,2.082f,.095f,.147f,0xdf9652);
+        fitted(8.477f,6.609f,.242f,1.708f,1.919f,.041f,.073f,0x593427);
+        // Low, arching leaves fill the trough without hiding the walkable
+        // space between it and the counter. Each blade folds at the vein.
+        for(int i=0;i<4;i++) {
+            float x=8.063f+.803f*(i&1),z=5.985f+.924f*(i/2);
+            float u=room_x(x),v=room_z(z);
+            disc(u,.294f,v,.451f,.429f,0x3d3720);
+            for(int j=0;j<5;j++) {
+                int p=(i+j*3)&7;
+                float a=dx[p],b=dz[p],h=.482f+.061f*(j%3);
+                float reach=j==1?.708f:.579f;
+                Pt base=P(u,.285f,v),rib=P(u+.312f*a,h,v+.312f*b);
+                Pt end=P(u+reach*a,h-.117f,v+reach*b);
+                if(count+5>BATCH)submit();
+                int k=count;
+                vertex(base,0x1d4927);vertex(rib,j&1?0x92c944:0x6abc4c);
+                vertex(end,0x317637);
+                for(int s=-1;s<=1;s+=2) {
+                    int edge=count;
+                    vertex(P(rib.x+s*.128f*b,h-.061f,rib.z-s*.128f*a),
+                           s<0?0x2b6832:0x52943d);
+                    face(k,k+1,edge);face(k+1,k+2,edge);
+                }
+            }
+            flower_stem(x,z,.273f,.348f+i*.027f,i==0 || i==3?0xffb785:0xffdb79);
+        }
+        fitted(8.477f,7.893f,0,1.841f,.537f,2.141f,.096f,0x804627);
+        fitted(8.477f,7.953f,2.085f,1.954f,.716f,.154f,.087f,0xd98d51);
+        top_tile(IT_IS_KOA,8.477f,7.953f,2.252f,1.779f,.713f,0xeeb78b);
         gate_television(8.477f,8.151f,.712f);
         houseplant(2,10);houseplant(9,10);
     } else {
         runner(5.5f,6.5f,6,true,r==ROOM_ROUTE_51_GATE?0xff8066:0xff7075);
-        island_counter(9,4,2.82f,.937f,0xd39451);
-        island_counter(8,3,.909f,.984f,0xc38649);
-        island_counter(10,3,.909f,.984f,0xc38649);
-        island_counter(9,2,2.846f,.816f,0xc38649);
+        // Both ends of the runner extend a full tile beyond the hall.
+        // Give each side exit a sill beneath the carpet, including 51/53.
+        for(int s=-1;s<=1;s+=2) {
+            float x=5.5f+s*5.5f;
+            cuboid(x,6.5f,-.37f,1,2,.37f,0x834927);
+            for(int k=-1;k<=1;k+=2)
+                cuboid(x,6.5f+k*.958f,.018f,1,.082f,.084f,0xeeb969);
+        }
         // The TV partition leaves the officer's booth open.
-        Color route=r==ROOM_ROUTE_51_GATE?0x277e73:0xb13e37;
+        Color route=east_gate(r)?gate_enamel(r):r==ROOM_ROUTE_51_GATE?0x277e73:0xb13e37;
         cuboid(5.5f,3.964f,0,3.919f,.998f,2.737f,0x845530);
         panel_face(IT_IS_CABIN,5.5f,4.493f,.01f,3.919f,2.741f);
         top_tile(IT_IS_DECK,5.5f,3.964f,2.76f,4.027f,1.107f,0xe3c9af);
@@ -610,14 +709,12 @@ static void island_gatehouse(int r) {
             room_surface(IT_IS_CABIN,P(wall,2.654f,rear),P(wall,2.654f,front),
                          P(wall,0,front),P(wall,0,rear),0xd7cec3,0xa99386);
         }
-        panel_face(IT_IS_NAV_CHART,9,1.605f,1.455f,1.904f,1.172f);
-        wall(room_x(7.686f),.327f,room_z(4.459f),3.36f,.326f,route);
+        gate_chart(9,1.952f);
+        gate_desk(false,route);
         gate_television(5.5f,4.468f,1);
         houseplant(1,9);houseplant(10,9);
         for(int x=4;x<=7;x++)island_seat(x,9,0xce8c3e);
     }
-    island_ledger(8.577f,4,.998f);
-    indoor_flowers(north?9.209f:10,north?4:3.441f,.999f,north?0xff8c85:0xffdc64);
 }
 
 
@@ -669,31 +766,111 @@ static void tangelo_details(int r) {
     }
 }
 
+// Small standing scallops on the sill. Each ridge folds back into the
+// hinge, giving the two sides of a rib different colours.
+static void shell_sample(float x,Color tone) {
+    float u=room_x(x),v=room_z(.734f);
+    Pt hinge=P(u,1.528f,v+.089f);
+    for(int i=0;i<6;i++) {
+        float a=(i-3)*.351f,b=a+.351f,m=a+.1755f;
+        Pt l=P(u+.334f*sinf(a),1.53f+.384f*cosf(a),v);
+        Pt r=P(u+.334f*sinf(b),1.53f+.384f*cosf(b),v);
+        Pt ridge=P(u+.357f*sinf(m),1.53f+.421f*cosf(m),v+.059f);
+        tri(hinge,l,ridge,shade(tone,194));
+        tri(hinge,ridge,r,color_mix(tone,0xfff5d6,96));
+    }
+}
+
+static void east_cottage(int r) {
+    if(r==ROOM_SHELL_HOUSE) {
+        for(int i=-1;i<=1;i++)shell_sample(5.395f+.53f*i,
+                i<0?0xed755c:i?0x74c0cc:0xffc465);
+        // A specimen of the same spiral shell found on the beach.
+        // Its lowest point rests on velvet, clear of all four seats.
+        const float scale=1.34f;
+        cuboid(3.5f,3.343f,.915f,1.057f,1.017f,.077f,0x6f4330);
+        cuboid(3.5f,3.343f,.989f,1.021f,.981f,.048f,0xe8ad59);
+        top_tile(IT_IS_SKY_RUG,3.5f,3.343f,1.054f,.96f,.924f,0x8b9fc4);
+        disc(room_x(3.5f),1.067f,room_z(3.348f),.438f,.318f,0x253954);
+        conch(room_x(3.5f),1.072f+.004f*CONCH_LIFT*scale,room_z(3.343f),scale,true);
+        island_ledger(3.5f,4.028f,.919f);
+        indoor_flowers(7,1,1.874f,0xff9079);
+    } else {
+        // A copper kettle and two glazed cups after the descent.
+        top_tile(IT_IS_ROSE_RUG,3.5f,3.253f,.918f,1.068f,.909f,0xffd999);
+        crock(3.5f,3.256f,.948f,.388f,.426f,.81f,.567f,0xbe622e,0x975034);
+        crock(3.5f,3.256f,1.371f,.252f,.084f,1,.589f,0xffb042,0x824637);
+        for(int side=-1;side<=1;side+=2) {
+            cuboid(3.5f+.206f*side,3.256f,1.295f,.051f,.069f,.347f,0x543431);
+            pottery(3.5f+.281f*side,3.991f,.918f,side<0?0x4085ab:0x7bc5bc);
+        }
+        cuboid(3.5f,3.256f,1.632f,.463f,.081f,.102f,0x70412a);
+        cuboid(3.799f,3.256f,1.18f,.232f,.129f,.144f,0xe48837);
+        cuboid(3.879f,3.256f,1.303f,.122f,.119f,.093f,0xffb655);
+        // A little model of the plum-coloured gondola on the shutter shelf.
+        cuboid(5.39f,.731f,1.536f,.63f,.24f,.353f,0x903565);
+        cuboid(5.39f,.731f,1.881f,.693f,.262f,.061f,0x4b3f59);
+        for(int i=-1;i<=1;i++)
+            wall(room_x(5.39f+.187f*i-.075f),1.689f,room_z(.868f),.15f*CELL,.156f,0xfff4d8);
+        cuboid(5.39f,.731f,1.941f,.071f,.099f,.177f,0x3f4458);
+        cuboid(5.39f,.731f,2.101f,.287f,.116f,.073f,0x614557);
+        indoor_flowers(7,1,1.874f,0xd6f5ff);
+    }
+}
+
+static void cottage_hobbies(int room);
+static void cottage_table(float x,float z,float w,float d) {
+    dining_frame(x,z,w,d,false);
+    top_tile(IT_IS_KOA,x,z,.901f,w+.012f,d+.012f,0xfff4da);
+}
+// Slippers left on the board side, toes facing the raised straw mats.
+// A low open heel, turned-up upper and cloth binding share the footbed.
+static void house_slippers(float x,float z,Color cloth) {
+    if(!room_visible(x,z,.09f,.79f))return;
+    for(int side=-1;side<=1;side+=2) {
+        float u=room_x(x+.172f*side),v=room_z(z+.039f*side);
+        disc(u,.015f,v,.210f,.347f,0x734435);
+        disc(u,.034f,v,.179f,.311f,0xf4cd89);
+        disc(u,.042f,v,.143f,.286f,0xd19353);
+        if(count+12>BATCH)submit();
+        int k=count;
+        for(int i=-1;i<=1;i++) {
+            float y=i?.059f:.171f;
+            vertex(P(u+i*.130f,.058f,v-.265f),shade(cloth,159));
+            vertex(P(u+i*.164f,y,v-.134f),shade(cloth,i?217:253));
+            vertex(P(u+i*.161f,y+.015f,v+.035f),i?cloth:color_mix(cloth,0xffffff,104));
+            vertex(P(u+i*.160f,y+.008f,v+.067f),0xffe4c2);
+        }
+        for(int i=0;i<8;i++)if(i%4!=3) {
+            face(k+i,k+i+1,k+i+4);
+            face(k+i+4,k+i+1,k+i+5);
+        }
+    }
+}
+
 static void island_beach_house(int r) {
-    bool trad=r>=ROOM_JUNGLE_HOUSE,aria=r==ROOM_ARIAS_HOUSE;
+    bool east=r==ROOM_SHELL_HOUSE || r==ROOM_NAVEL_HOUSE;
+    bool trad=(r>=ROOM_JUNGLE_HOUSE && r<=ROOM_CISSYS_HOUSE) || r==ROOM_PINKAN_HOUSE || east;
+    bool aria=r==ROOM_ARIAS_HOUSE || r==ROOM_PINKAN_HOUSE;
     int floor=aria?IT_IS_TATAMI_SMALL:trad?IT_IS_TATAMI:IT_IS_PINK_WEAVE;
     island_shell(r,floor,IT_IS_TIMBER,0,0,8,8,0x9c6039);
-    if(trad) {
-        for(int i=0;i<4;i++)top_tile(IT_IS_DECK,.5f+2*i,6.5f,.012f,2,2,0xe9ccbc);
-        cuboid(3.5f,5.496f,.012f,8,.073f,.052f,0xa4572a);
-        for(int i=0;i<2;i++)
-            cuboid((aria?6:4)+.235f*(2*i-1),6.235f,.018f,.254f,.353f,.113f,0x985636);
-    }
+    if(trad)house_slippers(aria?6.f:4.f,6.233f,aria?0xc14c67:0x317592);
     island_carpet(2.5f,7,trad && !aria);
     houseplant(0,6.61f);houseplant(7,6.61f);
     if(trad) {
         mikan_wall(r);
         int side=aria?1:0;
-        fixture(IT_IS_DRESSER,side?1:7,1,.943f,.772f,1.848f,0xca8a4d);
-        island_bench(side?4.5f:.5f,1,1.93f,.867f);
+        cabinet(side?1:7,.943f,.772f,1.848f,0xca8a4d,false);
+        cottage_table(side?4.5f:.5f,1,1.93f,.867f);
         island_ledger(side?4.57f:.62f,.95f,.936f);
-        if(aria)fixture(IT_IS_DRESSER,2,1,.959f,.776f,1.056f,0xcb8645);
-    } else if(r==ROOM_TANGELO_EAST_HOUSE) {
-        fixture(IT_IS_DRESSER,2,1,.969f,.798f,.942f,0xc58547);
-        for(int x=4;x<=5;x++)fixture(IT_IS_BOOKS,x,1,.979f,.797f,2.083f,0xb67743);
+        if(aria)cabinet(2,.959f,.776f,1.056f,0xcb8645,false);
+    } else if(r==ROOM_TANGELO_EAST_HOUSE || r==ROOM_MAGIKARP_HOUSE ||
+              r==ROOM_NAME_RATER_HOUSE || r==ROOM_SUNBURST_HOUSE) {
+        cabinet(2,.969f,.798f,.942f,0xc58547,false);
+        for(int x=r==ROOM_MAGIKARP_HOUSE?5:4;x<=5;x++)cabinet(x,.979f,.797f,2.083f,0xb67743,true);
     } else {
-        fixture(IT_IS_DRESSER,2,1,.969f,.795f,1.79f,0xc38748);
-        fixture(IT_IS_DRESSER,4,1,.969f,.795f,1.79f,0xc38748);
+        cabinet(2,.969f,.795f,1.79f,0xc38748,false);
+        cabinet(4,.969f,.795f,1.79f,0xc38748,false);
     }
     tv_stand(3);
     if(!trad)tangelo_details(r);
@@ -705,7 +882,7 @@ static void island_beach_house(int r) {
             cuboid(5.5f+i*.843f,.895f,.371f,.219f,.738f,.289f,0xe5dacb);
             top_tile(IT_IS_ROSE_RUG,5.5f+i*.36f,.985f,.441f,.682f,.422f,0xfff6eb);
         }
-        island_bench(2.5f,3,1.925f,.959f);
+        cottage_table(2.5f,3,1.925f,.959f);
         island_seat(2,2,0x61bd94);
         return;
     }
@@ -715,11 +892,13 @@ static void island_beach_house(int r) {
         top_tile(aria?IT_IS_ROSE_RUG:IT_IS_SKY_RUG,3.5f,3.5f,.019f,
                  aria?4.16f:2.122f,2.294f,dye);
     }
-    island_bench(3.5f,3.5f,trad && !aria?1.21f:1.885f,1.793f);
+    cottage_table(3.5f,3.5f,trad && !aria?1.21f:1.885f,1.793f);
     for(int x=2;x<=5;x+=3)for(int z=3;z<=4;z++)
         island_stool(x,z,x==2?1:-1,aria?0xf7b8c1:trad?0xffdfac:r==ROOM_TANGELO_NORTH_HOUSE?0x60bfd0:
                         r==ROOM_TANGELO_WEST_HOUSE?0x8bd194:0xdb9c57);
-    if(r==ROOM_JUNGLE_HOUSE) {
+    if(east)east_cottage(r);
+    else if(r>=ROOM_ABANDONED_HOUSE)cottage_hobbies(r);
+    else if(r==ROOM_JUNGLE_HOUSE) {
         // The fisherman has just hooked Totodile. Leave a bait crock
         // next to his reel rather than another decorative vase.
         crock(3.47f,3.19f,.925f,.282f,.391f,.75f,1,0x81b9ab,0x4a3330);
@@ -732,21 +911,158 @@ static void island_beach_house(int r) {
         pottery(3.204f,3.99f,.932f,aria?0xffd092:0x6ecbde);
     }
 
-    if(r==ROOM_TANGELO_NORTH_HOUSE || r==ROOM_TANGELO_WEST_HOUSE)
+    if(indoor_chair(r,7,1))
         island_seat(7,1,0x50c59e);
 }
 static void barn_jug(float x,float z) {
-    island_spot(x,z,.515f,.377f,0x7f532c);
-    crock(x,z,.026f,.426f,.834f,.926f,.686f,0xbbc4c9,0x909ba6);
-    crock(x,z,.856f,.326f,.093f,1,.87f,0xf5e8da,0xfff7e7);
-    for(int s=-1;s<=1;s+=2)cuboid(x+.324f*s,z,.391f,.085f,.137f,.257f,0x656573);
+    if(!room_visible(x,z,.57f,.92f))return;
+    island_spot(x,z,.514f,.414f,0x80502b);
+    // A galvanized milk can. Eight rings share a single vertex load,
+    // from the rolled foot to the shoulder, neck and rolled lid.
+    static const int8_t side[][2]={{10,4},{4,10},{-4,10},{-10,4},{-10,-4},{-4,-10},{4,-10},{10,-4}};
+    static const uint8_t profile[][2]={{39,1},{42,8},{38,13},{38,62},{41,67},{26,81},{26,91},{33,96}};
+    static const Color steel[]={0x40494e,0xd0d9db,0x606f7e,0xd2e5ea,0xf4f5e7,0x8d9eab,0x394a55,0xe1e7e4};
+    static const uint8_t shine[]={191,234,255,158,175,204,225,161};
+    float u=room_x(x),v=room_z(z);
+    _Static_assert(BATCH>=64,"The milk can must fit a single vertex load");
+    submit();
+    for(int i=0;i<8;i++)for(int k=0;k<8;k++) {
+        float r=profile[k][0]*.001f;
+        vertex(P(u+side[i][0]*r,profile[k][1]*.01f,v+side[i][1]*r),shade(steel[k],shine[i]));
+    }
+    for(int i=0;i<8;i++) {
+        int j=(i+1)&7,a=i*8,b=j*8;
+        // The rolled foot and shoulder can still catch the eye over the
+        // back of the can. The upright and undercut faces cannot.
+        float facing=(side[i][0]+side[j][0])*(eye_x-u)+(side[i][1]+side[j][1])*(eye_z-v);
+        for(int k=0;k<7;k++) {
+            if(facing<=0 && eye_y>1 && k!=1 && k!=4)continue;
+            face(a+k,b+k,b+k+1);
+            face(a+k,b+k+1,a+k+1);
+        }
+    }
+    for(int i=1;i<7;i++)face(7,8*i+7,8*i+15);
+    disc(u,.98f,v,.257f,.257f,0x90a9b6);
+    // The loop grips stay inside their tile, even on the paired cans.
+    for(int s=-1;s<=1;s+=2) {
+        float a=s>0?u+.354f:u-.57f;
+        box(a,.376f,v-.056f,.216f,.062f,.112f,0x66767e);
+        box(a,.657f,v-.056f,.216f,.069f,.112f,0xb1c3c5);
+        box(u+s*.536f-.034f,.432f,v-.056f,.068f,.236f,.112f,0x66707b);
+        box(u+s*.118f-.027f,.978f,v-.05f,.054f,.121f,.1f,0x485259);
+    }
+    box(u-.174f,1.067f,v-.055f,.348f,.084f,.11f,0x77482e);
+    wall(u-.13f,.287f,v+.391f,.26f,.233f,0x366e87);
+    wall(u-.094f,.321f,v+.406f,.188f,.165f,0xffedd1);
+    // A blue drop on the enamel dairy stamp.
+    quad(P(u,.467f,v+.422f),P(u+.052f,.385f,v+.422f),
+         P(u,.351f,v+.422f),P(u-.052f,.385f,v+.422f),0x42819f);
 }
+
 static void barn_trough(int x,int z) {
-    cuboid(x+.5f,z,0,1.979f,.745f,.557f,0x794229);
-    cuboid(x+.5f,z,.536f,2,.812f,.094f,0xce8f42);
-    top_tile(IT_IS_POOL,x+.5f,z,.651f,1.82f,.66f,0xbdeaff);
-    panel_face(IT_IS_DECK,x+.5f,z+.382f,.039f,1.974f,.466f);
+    float m=x+.5f;
+    if(!room_visible(m,z,.34f,1.48f))return;
+    float u=room_x(m),v=room_z(z);
+    floor_rect(u-1.263f,.012f,v-.51f,2.526f,1.061f,0x905224);
+    // The water sits inside the four timber rails. Carry the plank
+    // texture around the end grain visible from the side of the stall.
+    float f=v+(eye_z>v?.449f:-.449f),e=u+(eye_x>u?1.176f:-1.176f);
+    room_surface(IT_IS_DECK,P(u-1.176f,.546f,f),P(u+1.176f,.546f,f),
+                 P(u+1.176f,.096f,f),P(u-1.176f,.096f,f),0xfff1c6,0xcb9978);
+    room_surface(IT_IS_DECK,P(e,.546f,v-.449f),P(e,.546f,v+.449f),
+                 P(e,.096f,v+.449f),P(e,.096f,v-.449f),0xe7aa77,0xb78363);
+    for(int s=-1;s<=1;s+=2) {
+        float b=m+s*.682f;
+        cuboid(b,z,0,.197f,.772f,.153f,0x654027);
+        cuboid(b,z,.111f,.106f,.737f,.447f,0x5a4940);
+        cuboid(b,z+.385f,.359f,.062f,.048f,.077f,0xe9b16e);
+        cuboid(m,z+s*.35f,.527f,1.97f,.102f,.161f,0xb37236);
+        cuboid(m+s*.929f,z,.527f,.112f,.598f,.161f,0xcd934e);
+        cuboid(b,z+.35f,.682f,.106f,.107f,.035f,0x816246);
+    }
+    top_tile(IT_IS_POOL,m,z,.572f,1.766f,.618f,0xa4e3de);
+    floor_rect(u-.839f,.596f,v-.162f,.636f,.048f,0xbce6df);
+    floor_rect(u-.499f,.594f,v-.082f,.544f,.037f,0xa6e0e1);
 }
+
+static void barn_straw(void) {
+    // Tenths of a tile. Broken handfuls collect beside the racks and
+    // troughs and around the stacked bales. Leave the main lane bare.
+    static const int8_t spills[][2]={
+        {-1,16},{3,15},{10,16}, {40,15},{44,16},{51,16}, {81,16},{89,15},
+        {78,34},{84,35}, {4,43},{8,46},{17,47},{28,46},
+        {61,47},{66,46},{77,47},{88,46}, {2,35},{6,38},{0,56},{8,55},{14,64},{16,71}
+    };
+    IndoorTexture t=indoor_tex[IT_IS_HAY];
+    for(unsigned i=0;i<sizeof(spills)/sizeof(*spills);i++) {
+        float x=spills[i][0]*.1f,z=spills[i][1]*.1f;
+        if(!room_visible(x,z,.06f,.6f))continue;
+        // A low ridge, two sloping sides and a few stalks projecting
+        // past the cut ends. Only use the loose grain between the ropes.
+        float u=room_x(x),v=room_z(z),r=i&2?.237f:.156f,a=i&1?.093f:-.071f;
+        Pt l=P(u-r*.43f,.071f,v-a*.37f),b=P(u+r*.51f,i&4?.147f:.096f,v+a*.51f);
+        Pt p=P(u-r-.139f,.016f,v-a-.073f),q=P(u+r+.128f,.017f,v+a-.176f);
+        Pt w=P(u-r-.065f,.017f,v-a+.173f),e=P(u+r+.025f,.016f,v+a+.105f);
+        tex(INDOOR_BASE+t.page,t.u+8,t.v,15,14,p,q,b,l,0xb87a33,0xfaca73);
+        tex(INDOOR_BASE+t.page,t.u+8,t.v+14,15,14,l,b,e,w,0xffeca4,0xf1af57);
+        tri(p,l,w,0xc9893c);
+        tri(q,b,e,0xd59e53);
+        for(int k=-1;k<=1;k++) {
+            float d=u+k*.065f;
+            tri(P(d,.113f,v),P(d+.048f,.093f,v),P(d+a*2.24f-k*.147f,.022f,v+.226f+k*.095f),
+                k?0xffd066:0xac6126);
+        }
+    }
+}
+
+static void barn_bale(float x,float z,float y,float h) {
+    float u=room_x(x),v=room_z(z),t=y+h;
+    float edge=u+(eye_x>u?.61f:-.61f),f=v+(eye_z>v?.59f:-.59f);
+    // Carry the cut straw around the end of the bale. The bindings
+    // follow the same two positions as the twine on the face and top.
+    room_surface(IT_IS_HAY,P(u-.61f,t,f),P(u+.61f,t,f),
+                 P(u+.61f,y,f),P(u-.61f,y,f),0xffe59a,0xab6932);
+    IndoorTexture straw=indoor_tex[IT_IS_HAY];
+    tex(INDOOR_BASE+straw.page,straw.u+8,straw.v,15,32,P(edge,t,v-.59f),P(edge,t,v+.59f),
+                 P(edge,y,v+.59f),P(edge,y,v-.59f),0xd49554,0x9e622a);
+    top_tile(IT_IS_HAY,x,z,t,.957f,.928f,0xffecc2);
+    for(int s=-1;s<=1;s+=2) {
+        float a=u+s*.337f;
+        box(a-.032f,t-.019f,v-.593f,.064f,.06f,1.186f,0xc78c4a);
+        wall(a-.032f,y,f+.014f,.064f,h,0x925128);
+        if(y<.25f)box(a-.053f,y+h*.46f,v+.594f,.106f,.093f,.061f,0xdfa454);
+    }
+}
+
+static void barn_rail(float x) {
+    if(!room_visible(x,5,.52f,2.68f))return;
+    for(int j=-2;j<=2;j++) {
+        float b=x+.953f*j;
+        joinery(b,5,.958f,.122f,0xad6932);
+        cuboid(b,5,.942f,.186f,.212f,.117f,0xd99648);
+        if(j==-2 || j==2)cuboid(b,5,1.051f,.153f,.18f,.042f,0xeeab60);
+    }
+    IndoorTexture plank=indoor_tex[IT_IS_DECK];
+    float front=room_z(5.159f),back=room_z(4.997f);
+    float l=room_x(x-1.98f),r=room_x(x+1.98f);
+    for(int k=0;k<2;k++) {
+        float y=.239f+.426f*k;
+        // The grain is the front face itself, including at the far rail.
+        if(eye_z<back)wall(l,y,back,r-l,.172f,0x833d25);
+        float edge=eye_x<l?l:r;
+        quad(P(edge,y,back),P(edge,y,front),P(edge,y+.172f,front),P(edge,y+.172f,back),0x713a21);
+        cuboid(x,5.078f,y+.162f,3.96f,.167f,.041f,0xd9934d);
+        for(int i=0;i<2;i++) {
+            float a=room_x(x-1.98f+1.98f*i),b=a+1.98f*CELL;
+            tex(INDOOR_BASE+plank.page,plank.u+3,plank.v+8*(k*2+i),26,8,
+                P(a,y+.166f,front),P(b,y+.166f,front),P(b,y,front),P(a,y,front),
+                0xffdeaa,0xd3956c);
+        }
+        for(int j=-2;j<=2;j++)
+            wall(room_x(x+.953f*j)-.031f,y+.058f,front+.024f,.062f,.067f,0x563422);
+    }
+}
+
 static void island_barn(void) {
     island_shell(ROOM_RANCH_BARN,IT_IS_BARN_TILE,IT_IS_CABIN,0,0,10,8,0x94512a);
     for(int i=0;i<3;i++)barn_trough(i*4,1);
@@ -759,54 +1075,40 @@ static void island_barn(void) {
         float x=1.5f+3*i;
         grove_window(ROOM_RANCH_BARN,x,.451f,1.32f,2,1.324f);
         cuboid(x,.596f,1.876f,2.032f,.077f,.088f,0x81492b);
-        top_tile(IT_IS_HAY,i?i==1?4.5f:8.5f:.5f,1.636f,.018f,1.875f,.489f,0xecc275);
     }
     barn_trough(8,3);barn_jug(2,1);barn_jug(2,6);barn_jug(8,4);barn_jug(9,4);
-    for(int k=0;k<2;k++) {
-        float x=k?7.53f:1.47f;
-        top_tile(IT_IS_HAY,x,4.68f,.022f,3.985f,.621f,0xcf9f5a);
-        for(int j=-2;j<=2;j++) {
-            cuboid(x+.953f*j,5,0,.154f,.193f,.991f,0x9c5727);
-            cuboid(x+.953f*j,5,.961f,.176f,.209f,.064f,0xffcc74);
-        }
-        for(int y=0;y<2;y++) {
-            cuboid(x,5.078f,.239f+.426f*y,3.96f,.162f,.172f,0x833d25);
-            cuboid(x,5.078f,.396f+.426f*y,3.96f,.167f,.043f,0xf8b260);
-        }
-    }
+    barn_straw();
+    barn_rail(1.47f);barn_rail(7.53f);
     top_tile(IT_IS_SKY_RUG,9,6.5f,.032f,.93f,2,0xfff6df);
-    for(int k=0;k<4;k++) {
-        float x=k<2?0:1,z=k==0?4:k<3?6:7;
-        float h=k==0?.73f:k==1?1.349f:.684f;
-        cuboid(x,z,.018f,.981f,.934f,h,0xca8c32);
-        panel_face(IT_IS_HAY,x,z+.482f,.023f,.992f,h);
-        top_tile(IT_IS_HAY,x,z,h+.038f,.985f,.953f,0xfff7d4);
+    if(room_visible(0,4,.377f,1.013f))barn_bale(0,4,.018f,.704f);
+    if(room_visible(.5f,6.5f,.7f,1.98f)) {
+        barn_bale(0,6,.018f,.642f);
+        barn_bale(.032f,6,.656f,.672f);
+        barn_bale(1,6,.018f,.675f);
+        barn_bale(1,7,.018f,.669f);
     }
 }
 
-// Stepping stones, plank bridges and the two original warp pads. The
-// coloured chevrons point in exactly the permitted jumping direction.
-static void gym_stone(int x,int z,int col) {
-    float u=room_x(x),v=room_z(z);
-    bool hop=col>=IN_HOP_RIGHT && col<=IN_HOP_DOWN;
+// Surface material depends only on the bridge layout. Automatic jumps
+// still use the original collision cells in gym_jump.
+static void gym_stone(int x,int z) {
     bool raft=(x>=9 && x<=10 && z>=6 && z<=9) || (z>=10 && z<=11) ||
               (x==6 && z>=8) || (x>=12 && x<=14 && z==8);
     if(raft) {
-        cuboid(x,z,-.307f,.992f,.995f,.281f,0x795031);
-        top_tile(IT_IS_DECK,x,z,0,1,1,0xffe7a1);
+        // Stand the planks in the water and end the fascia exactly at
+        // deck height. Adjacent tiles share an edge, including on jumps.
+        float u=room_x(x-.5f),v=room_z(z-.5f),edge=eye_x>room_x(x)?u+CELL:u;
+        float f=eye_z>room_z(z)?v+CELL:v;
+        gradient(P(u,0,f),P(u+CELL,0,f),P(u+CELL,-.37f,f),P(u,-.37f,f),0xad6639,0x443b41);
+        gradient(P(edge,0,v),P(edge,0,v+CELL),P(edge,-.37f,v+CELL),P(edge,-.37f,v),
+                 0x895235,0x303143);
+        top_tile(IT_IS_DECK,x,z,0,1,1,0xffebae);
     } else {
         // Keep the submerged support. One cutout supplies the lit rim
         // and inset face without several concentric fans per jump tile.
         cuboid(x,z,-.362f,.647f,.603f,.38f,0x404e6a);
         top_tile(IT_IS_STONE,x,z,.035f,.987f,.927f,0x98afcd);
     }
-    if(!hop)return;
-    float a=col==IN_HOP_LEFT?-1:col==IN_HOP_RIGHT?1:0;
-    float b=col==IN_HOP_UP?-1:col==IN_HOP_DOWN?1:0;
-    for(int k=-1;k<=1;k+=2)
-        tri(P(u+.335f*a,.06f,v+.335f*b),
-            P(u-.278f*a+.29f*b*k,.06f,v-.278f*b+.29f*a*k),
-            P(u-.107f*a,.06f,v-.107f*b),0xffde64);
 }
 
 // The far wall and the side aisles are cut away only when the camera
@@ -869,7 +1171,7 @@ static void courtyard(float time) {
             sa=sa*.92388f+ca*.38268f;ca=a;
         }
         float u=x+ca*2.579f,v=z+sa*1.246f;
-        reef_stack(0,0,u,v,.813f,.653f,.42f+.073f*(j%3),.414f*j,seed(j,99),1);
+        reef_stack(reef_slot(),u,v,.813f,.653f,.42f+.073f*(j%3),.414f*j,seed(j,99));
     }
     for(int i=-1;i<=1;i+=2) {
         houseplant(9.5f+2.278f*i,13.329f);
@@ -894,8 +1196,9 @@ static void island_gym(float time) {
     }
     int front=(int)((eye_z-origin_z)/CELL+1.5f);
     if(front>20)front=20;
+    paving((RoomEdges){5,18,15,20},PLANK_FLOOR,5,18,15,20,0xffdfb0);
     for(int z=1;z<front;z++)for(int x=0;x<20;x++) {
-        bool slate=z<=3 || z==16 || z==17;
+        bool slate=z<=3 || (z>=12 && z<=17);
         if(!(slate && !(x&1)?room_visible(x+.5f,z,0,1.53f):room_visible(x,z,.24f,1.17f)))continue;
         int col=indoor_collision(room,x,z);
         bool apron=z<=3 || (z>=16 && (z<=17 || (x>=5 && x<=14))) ||
@@ -903,21 +1206,21 @@ static void island_gym(float time) {
         if(apron) {
             if(slate) {
                 if(!(x&1))heated_stone(x,z);
-            } else top_tile(z>=18?IT_IS_DECK:IT_IS_BARN_TILE,x,z,0,1,1,z>=18?0xffefbd:0xffedde);
+            }
             if(z==3 || z==17 || z==19)panel_face(IT_IS_CLIFF,x,z+.5f,-.42f,1,.42f);
             if(col==IN_WARP_PANEL || (x==12 && z==18)) {
                 top_tile(IT_IS_GATEWAY,x,z,.025f,.983f,.982f,0xffffff);
                 disc(room_x(x),.043f,room_z(z),.173f+flow,.153f+flow,0xdafff4);
             }
-        } else if(col!=IN_WALL)gym_stone(x,z,col);
+        } else if(col!=IN_WALL)gym_stone(x,z);
         else if(x==0 || x==19 || z==13 || z==4 || (x==8 && z>4 && z<13) ||
                 (x==11 && z>4 && z<13)) {
             // The pool partitions are obstacles. A bank of stones
             // distinguishes them from the actual walkable plank tiles.
             unsigned h=seed(x,z);
             y_base=-.25f;
-            reef_stack(0,0,room_x(x),room_z(z),1,.917f,.686f+.032f*(h&7),
-                       (h&31)*.19f,h,1);
+            reef_stack(reef_slot(),room_x(x),room_z(z),1,.917f,.686f+.032f*(h&7),
+                       (h&31)*.19f,h);
             y_base=0;
         }
     }
@@ -946,16 +1249,29 @@ static void island_gym(float time) {
     }
 }
 
+#include "radio_rooms.inc"
+#include "pinkan_rooms.inc"
 #include "terminal.inc"
+#include "navel_station.inc"
+#include "kinnow_rooms.inc"
 static void island_room(int room,float time,const Adventure *a) {
     if(clinic(room) || room==ROOM_POKECENTER_2F)
         island_clinic(room,time,a->story.clinic_frame,party_count(&a->party));
+    else if(room==ROOM_KINNOW_SKATE || room==ROOM_KINNOW_MAIL)kinnow_shop(room);
+    else if(room==ROOM_KINNOW_MART)kinnow_market();
     else if(island_mart(room))island_market(room);
     else if(island_gate(room))island_gatehouse(room);
     else if(room==ROOM_MIKAN_GYM)island_gym(time);
     else if(room==ROOM_RANCH_BARN)island_barn();
     else if(room==ROOM_HANGAR)hangar_terminal(time);
+    else if(cable_station(room))navel_station(room,time,a);
     else if(room<=ROOM_TIME_CAPSULE)island_link_room(room);
+    else if(room==ROOM_RADIO_LOBBY)broadcast_lobby(radio_layout(a));
+    else if(radio_room(room))radio_basement(a,time);
+    else if(room==ROOM_ABANDONED_HOUSE)derelict_cottage();
+    else if(room==ROOM_MILLSWEET_LAB)millsweet_lab(a,time);
+    else if(room>=ROOM_MATEOS_HOUSE && room<=ROOM_GLASSBLOWERS_HOUSE_2)glassblowers(&a->story,time);
+    else if(room==ROOM_CURIO_SHOP || room==ROOM_ROUTE_55_MANIACS_HOUSE)curiosity_shop(a);
     else island_beach_house(room);
 }
 
@@ -969,51 +1285,107 @@ typedef struct {
     int8_t yaw;
     uint8_t height;
     int8_t y;
+    uint8_t object;
 } IslandPet;
 static const IslandPet indoor_pets[]={
-    {ROOM_TANGELO_SOUTH_HOUSE,2,3,0,BD_CYNDAQUIL,32,77,93},
-    {ROOM_JUNGLE_HOUSE,7,5,0,BD_TOTODILE,-67,101,2},
-    {ROOM_ARIAS_HOUSE,2,3,0,BD_CLEFAIRY,-7,82,45},
-    {ROOM_THICKET_HOUSE,5,3,0,BD_CHIKORITA,44,93,45},
-    {ROOM_ROUTE_52_CENTER,8,5,0,BD_CATERPIE,-22,62,45},
-    {ROOM_RANCH_BARN,3,1,0,BD_MILTANK,13,172,0},
-    {ROOM_RANCH_BARN,9,2,1,BD_MILTANK,-56,172,0},
-    {ROOM_RANCH_BARN,0,3,2,BD_TAUROS,61,171,0},
-    {ROOM_MIKAN_GYM,12,10,0,BD_SLOWPOKE,-73,62,-40},
-    {ROOM_MIKAN_GYM,3,5,1,BD_SLOWPOKE,91,62,-40},
-    {ROOM_MIKAN_GYM,1,9,2,BD_SLOWPOKE,119,62,-40},
-    {ROOM_MIKAN_GYM,18,9,3,BD_SLOWPOKE,-96,62,-40},
+    {ROOM_TANGELO_SOUTH_HOUSE,2,3,0,BD_CYNDAQUIL,32,77,93,0},
+    {ROOM_JUNGLE_HOUSE,7,5,0,BD_TOTODILE,-67,101,2,0},
+    {ROOM_ARIAS_HOUSE,2,3,0,BD_CLEFAIRY,-7,82,45,0},
+    {ROOM_THICKET_HOUSE,5,3,0,BD_CHIKORITA,44,93,45,0},
+    {ROOM_ROUTE_52_CENTER,8,5,0,BD_CATERPIE,-22,62,45,0},
+    {ROOM_RANCH_BARN,3,1,0,BD_MILTANK,13,172,0,0},
+    {ROOM_RANCH_BARN,9,2,1,BD_MILTANK,-56,172,0,0},
+    {ROOM_RANCH_BARN,0,3,2,BD_TAUROS,61,171,0,0},
+    {ROOM_MIKAN_GYM,12,10,0,BD_SLOWPOKE,-73,62,-40,0},
+    {ROOM_MIKAN_GYM,3,5,1,BD_SLOWPOKE,91,62,-40,0},
+    {ROOM_MIKAN_GYM,1,9,2,BD_SLOWPOKE,119,62,-40,0},
+    {ROOM_MIKAN_GYM,18,9,3,BD_SLOWPOKE,-96,62,-40,0},
+    {ROOM_ABANDONED_HOUSE,7,1,0,BD_GROWLITHE,-46,103,0,1},
+    {ROOM_CUT_MASTER_HOUSE,7,1,0,BD_FARFETCH_D,-42,88,45,2},
+    // In profile beside Looker the muzzle, striped flank and curled tail
+    // stay clear of his coat and the foreground trainer's bandanna.
+    {ROOM_RADIO_B2,4,6,0,BD_GROWLITHE,-32,107,0,4},
+    {ROOM_RADIO_B2,8,5,1,BD_VOLTORB,-31,86,1,5},
+    {ROOM_RADIO_B2,5,7,2,BD_GRIMER,39,107,3,6},
+    {ROOM_RADIO_B2,6,2,3,BD_DROWZEE,16,121,70,7},
+    {ROOM_MILLSWEET_LAB,2,9,0,BD_MAGIKARP,111,78,40,2},
+    {ROOM_MILLSWEET_LAB,9,9,1,BD_MAGIKARP,-72,78,40,3},
+    {ROOM_MILLSWEET_LAB,10,1,2,BD_MAGIKARP,-61,94,78,4},
+    {ROOM_MATEOS_HOUSE,11,6,0,BD_STARMIE,-27,83,92,1},
+    {ROOM_MATEOS_HOUSE,0,4,1,BD_GEODUDE,30,57,92,2},
+    {ROOM_MATEOS_HOUSE,0,8,2,BD_VOLTORB,27,69,92,3},
+    {ROOM_MATEOS_HOUSE,10,10,3,BD_ONIX_CRYSTAL,-55,210,17,4},
+    {ROOM_CURIO_SHOP,7,4,0,BD_TENTACOOL,-23,81,63,7},
 };
+_Static_assert(sizeof(indoor_pets)/sizeof(*indoor_pets)<=32,"indoor pet mask overflow");
+
+static void placed_pet(const Adventure *a,const IslandPet *p,float *x,float *z) {
+    *x=p->x;*z=p->z;
+    if(p->room==ROOM_RADIO_B2) {
+        if(p->species==BD_GRIMER && (radio_layout(a)&RADIO_GRIMER_MOVED)) {
+            // Clear Looker's path before he reaches the second floor tile.
+            *z-=a->story.script==N_SAVED?ease(a->story.elapsed,.08f,.39f):1;
+        }
+        if(p->species==BD_DROWZEE)*z+=.538f;
+    } else if(p->species==BD_ONIX_CRYSTAL || (p->room==ROOM_MILLSWEET_LAB && p->object==4)) {
+        *x+=.5f;*z+=.5f;
+    }
+}
 static unsigned prepare_pets(const Adventure *a) {
     unsigned mask=0;
     int room=a->story.room;
     for(unsigned i=0;i<sizeof(indoor_pets)/sizeof(*indoor_pets);i++) {
         const IslandPet *p=indoor_pets+i;
-        if(p->room!=room)continue;
+        if(p->room!=room || (p->object && !(a->story.props&(1u<<p->object))))continue;
+        float x,z;
+        placed_pet(a,p,&x,&z);
         // Floating Slowpoke are only 0.62 units tall, starting just
         // below the water. Centre the culling sphere on the actual pose.
         if(room==ROOM_MIKAN_GYM) {
             if(!room_visible(p->x,p->z,-.09f,1.24f))continue;
-        } else if(!room_visible(p->x,p->z,.76f,1.86f))continue;
+        } else if(!room_visible(x,z,p->y*.01f+p->height*.005f,
+                                p->species==BD_ONIX_CRYSTAL?3.8f:1.88f))continue;
         if((room==ROOM_TANGELO_SOUTH_HOUSE || room==ROOM_JUNGLE_HOUSE ||
             room==ROOM_THICKET_HOUSE) && story_indoor_gift(a,room))continue;
-        if(!monster_load(p->slot,p->species,false))continue;
+        int species=p->species;
+        if(room==ROOM_ABANDONED_HOUSE && (radio_layout(a)&RADIO_ZORUA))species=BD_ZORUA;
+        if(!monster_load(p->slot,species,false))continue;
         mask|=1u<<i;
         monster_play(p->slot,MONSTER_IDLE,0);
         if(room==ROOM_MIKAN_GYM) {
             for(int j=0;j<2;j++)disc(room_x(p->x),-.306f+j*.021f,room_z(p->z),
                 .756f-.155f*j,.493f-.106f*j,j?0x3785ac:0xb1f8ee);
-        } else disc(room_x(p->x),p->y*.01f+.032f,room_z(p->z),p->height*.0046f,
-                    p->height*.003f,room==ROOM_RANCH_BARN?0x794222:0x8a5637);
+        } else disc(room_x(x),p->y*.01f+.022f,room_z(z),p->height*.0039f,p->height*.0022f,
+                    room==ROOM_RANCH_BARN?0x794222:room==ROOM_RADIO_B2 ||
+                    room==ROOM_MILLSWEET_LAB?0x324465:0x8a5637);
     }
     return mask;
 }
-static void show_pets(unsigned mask,float time) {
+static void show_pets(const Adventure *a,unsigned mask,float time) {
     for(unsigned i=0;mask;mask>>=1,i++)if(mask&1) {
         const IslandPet *p=indoor_pets+i;
         float y=p->y*.01f;
         if(p->room==ROOM_MIKAN_GYM)y+=sinf(time*2.147f+i)*.041f;
-        monster_draw(p->slot,p->x*CELL,y,p->z*CELL,p->yaw*.017453293f,p->height*.01f,time+i*.43f);
+        float x,z;
+        placed_pet(a,p,&x,&z);
+        bool glass=p->room==ROOM_MATEOS_HOUSE;
+        bool still=glass || p->room==ROOM_CURIO_SHOP;
+        bool prior=full_daylight;
+        Color key=light.actor,rim=light.bounce;
+        if(glass) {
+            full_daylight=false;
+            light.actor=0x6abac9;
+            light.bounce=0x285466;
+        }
+        if(p->room==ROOM_MILLSWEET_LAB && p->object==4) {
+            full_daylight=false;
+            light.actor=0xa3ccdc;
+            light.bounce=0x184260;
+        }
+        monster_draw(p->slot,x*CELL,y,z*CELL,p->yaw*.017453293f,p->height*.01f,
+                     still?.61f:time+i*.43f);
+        full_daylight=prior;
+        light.actor=key;light.bounce=rim;
     }
 }
 #pragma GCC pop_options

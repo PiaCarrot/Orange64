@@ -1,5 +1,6 @@
 #include "world.h"
 #include "rustle.h"
+#include "skate_audio.h"
 #include <assert.h>
 #include <stdio.h>
 #include <math.h>
@@ -186,6 +187,100 @@ static void test_rustle(void) {
     puts("Passed Route 49 leaf contacts, rest, chart and procedural audio at 20-60 Hz");
 }
 
+static uint64_t skate_energy(SkateVoice *v,int samples,bool quiet) {
+    static uint32_t n=1;
+    uint64_t power=0;
+    for(int i=0;i<samples;i++) {
+        n=n*1664525u+1013904223u;
+        int x=skate_next(v,(int)(n>>16)-32768);
+        assert(x>=-12000 && x<=12000);
+        if(quiet && i>=256)assert(!x);
+        power+=x*x;
+    }
+    return power;
+}
+
+static float board_grade;
+static float test_slope(float x,float z) {
+    (void)z;
+    return board_grade*x;
+}
+
+static void test_skate_riding(void) {
+    board_set_surface(test_slope);
+    for(int hz=20;hz<=60;hz+=10) {
+        float dt=1.f/hz,run[3];
+        for(int j=0;j<3;j++) {
+            Game g;
+            start_game(&g);
+            int local=island_music(&g);
+            g.mount=(Mount){.kind=RIDE_BOARD,.skating=true};
+            assert(island_music(&g)==MUSIC_SKATEBOARD);
+            update(&g,(Controls){.start=1},dt);
+            update(&g,(Controls){.toggle_music=1},dt);
+            assert(g.area_on_board && !g.mute_music && island_music(&g)==local);
+            update(&g,(Controls){.toggle_music=1},dt);
+            assert(g.mute_music);
+            update(&g,(Controls){.toggle_music=1},dt);
+            assert(!g.area_on_board && !g.mute_music && island_music(&g)==MUSIC_SKATEBOARD);
+            update(&g,(Controls){.cancel=1},dt);
+            board_grade=(j-1)*.45f;
+            float x=g.x;
+            for(int f=0;f<hz/4;f++)update(&g,(Controls){.right=-1},dt);
+            run[j]=x-g.x;
+            assert(g.mount.velocity>=-.078f && g.mount.velocity<=.31f);
+            update(&g,(Controls){0},dt);
+            assert(!g.mount.velocity);
+        }
+        assert(run[0]<run[1] && run[1]<run[2]);
+    }
+    board_set_surface(NULL);
+    puts("Board uphill, level, downhill, stop and three music choices passed at 20-60 Hz");
+}
+
+static void test_skate_sound(void) {
+    Game g={.area=PINKAN,.mount={.kind=RIDE_BOARD,.skating=true}};
+    SkateVoice s={0};
+    skate_frame(&s,&g);
+    assert(!skate_energy(&s,735,true));
+    g.speed=2;
+    skate_frame(&s,&g);
+    assert(s.contact==SKATE_WHEELS);
+    uint64_t slow=skate_energy(&s,22050,false);
+    g.speed=11;
+    skate_frame(&s,&g);
+    assert(slow && skate_energy(&s,22050,false)>slow*2);
+    g.mount.circuit=14;
+    skate_frame(&s,&g);
+    assert(s.contact==SKATE_TRUCKS && s.impact);
+    assert(skate_energy(&s,22050,false));
+    skate_frame(&s,&g);
+    assert(!s.impact);
+    g.hop=.5f;
+    skate_frame(&s,&g);
+    assert(s.contact==SKATE_AIR);
+    skate_energy(&s,735,true);
+    g.hop=0;
+    skate_frame(&s,&g);
+    assert(s.contact==SKATE_TRUCKS && s.impact);
+    skate_energy(&s,735,false);
+    g.mount.slide=.5f;
+    skate_frame(&s,&g);
+    assert(s.contact==SKATE_AIR);
+    skate_energy(&s,2205,true);
+    g.mount.slide=1;
+    skate_frame(&s,&g);
+    assert(s.contact==SKATE_DECK && s.impact);
+    assert(skate_energy(&s,22050,false));
+    g.map=true;
+    skate_frame(&s,&g);
+    skate_energy(&s,735,true);
+    g.map=false;g.mount.skating=false;
+    skate_frame(&s,&g);
+    assert(!skate_energy(&s,735,true));
+    puts("Passed speed-sensitive wheels, rail contacts, boardslide, landing, airborne and menu silence");
+}
+
 static void test_cadence(void) {
     for(int hz=20;hz<=60;hz+=10) for(int run=0;run<=1;run++) {
         Game g;
@@ -252,13 +347,13 @@ static void test_sand(void) {
         }
         assert(g.print_count==3 && !g.wake_count);
         for(int i=0;i<3;i++) {
-            const SandPrint *p=&g.prints[i];
+            const Footprint *p=&g.prints[i];
             assert(p->left==(i%2==0) && (p->z<89)==p->left);
             assert(fabsf(p->dx-1)<.001f && fabsf(p->dz)<.001f);
-            assert(tile(p->x,p->z)==':');
+            assert(!p->snow && tile(p->x,p->z)==':');
             if(i)assert(fabsf(p->x-g.prints[i-1].x-step)<.002f);
         }
-        SandPrint first=g.prints[0];
+        Footprint first=g.prints[0];
         for(int i=0;i<hz;i++)update(&g,(Controls){.orbit=1},dt);
         assert(g.print_count==3 && g.prints[0].time==first.time);
         assert(g.prints[0].x==first.x && g.prints[0].z==first.z);
@@ -451,6 +546,8 @@ int main(void) {
     test_controls();
     test_cadence();
     test_rustle();
+    test_skate_sound();
+    test_skate_riding();
     test_sand();
     check_map();
     assert(WIDTH==228 && HEIGHT==216);
@@ -460,6 +557,17 @@ int main(void) {
         field_arrive(&g,i);
         assert(field_district==shores[i].district && !solid(tile(landing[i][0],landing[i][1])));
         g.crossing=false;
+        for(int dir=-1;dir<=1;dir+=2) {
+            update(&g,(Controls){.start=true},1.f/30);
+            assert(g.map && g.selection==i);
+            for(int step=1;step<=DISTRICTS;step++) {
+                update(&g,(Controls){.phase_step=dir},1.f/30);
+                assert(g.map && g.area==i);
+                assert(shores[g.selection].district==(shores[i].district+step*dir+DISTRICTS)%DISTRICTS);
+            }
+            update(&g,(Controls){.cancel=true},1.f/30);
+            assert(!g.map && g.area==i);
+        }
     }
     start_game(&g);
     assert(tile(FIELD_X(57),FIELD_UNIT(65))=='H' && tile(FIELD_X(71),FIELD_UNIT(73))=='H');

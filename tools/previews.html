@@ -50,14 +50,14 @@ input::placeholder{color:var(--dim)}
 .row strong{font-size:.96rem;display:block;font-weight:600;line-height:1.28}
 .meta{font-size:.78rem}
 .foot{justify-content:space-between;margin-top:1.3rem;border-top:1px solid var(--line);padding-top:.9rem}
-@media(max-width:830px){.layout{grid-template-columns:auto;gap:1rem}.brand span,.hint{display:none}header,.links{gap:.8rem;flex-wrap:wrap}nav{gap:1.35rem}header{padding:.85rem 0}.links{font-size:.9rem}#list{max-height:43vh}#viewer{max-height:52dvh}figcaption{gap:.6rem}.actions{gap:.6rem}.actions a{font-size:.88rem}.foot{flex-wrap:wrap;gap:.5rem}}
+@media(max-width:880px){.layout{grid-template-columns:auto;gap:1rem}.brand span,.hint{display:none}header,.links{gap:.8rem;flex-wrap:wrap}nav{gap:1.35rem}header{padding:.85rem 0}.links{font-size:.9rem}#list{max-height:43vh}#viewer{max-height:52dvh}figcaption{gap:.6rem}.actions{gap:.6rem}.actions a{font-size:.88rem}.foot{flex-wrap:wrap;gap:.5rem}}
 @media(max-width:525px){.links{gap:.7rem;font-size:.82rem}nav{gap:0;justify-content:space-between}nav button{font-size:clamp(.73rem,3.6vw,.92rem);padding:.67rem 0}.row{padding:.5rem .67rem}}
 </style>
 </head>
 <body>
 <main>
 <header><div class="brand">IslandWalker <em>64</em><span>Previews</span></div>
-<div class="links"><a href="Music/Arranged/index.html">All /*TRACK_COUNT*/ tracks ↗</a><a href="Battles/Forms/index.html">Form guide ↗</a><a href="Battles/Mega/index.html">Mega guide ↗</a></div></header>
+<div class="links">/*PINKAN*/<a href="Music/Arranged/index.html">All /*TRACK_COUNT*/ tracks ↗</a><a href="Battles/Forms/index.html">Form guide ↗</a><a href="Battles/Mega/index.html">Mega guide ↗</a></div></header>
 <nav aria-label="Browse previews"></nav>
 <div class="layout">
 <figure>
@@ -76,7 +76,7 @@ input::placeholder{color:var(--dim)}
 <div class="foot"><span class="hint">Use ← and → to browse. Press Space to play or pause.</span><a href="Music/IslandWalker64-Ensemble.zip">Editable MIDI and SoundFont files ↓</a></div>
 </main>
 <script>
-const {items,picks}=/*MEDIA*/
+const {items,picks,posters}=/*MEDIA*/
 const $=q=>document.querySelector(q),tabbar=$('nav'),viewer=$('#viewer'),list=$('#list'),search=$('input')
 let section='Highlights',rows=[],showing=null
 const type=key=>key.endsWith('wav')?'Audio':key.endsWith('mp4')?'Video':'Image'
@@ -96,7 +96,8 @@ function select(row,scroll=false){
     media.controls=true
     media.preload='metadata'
     media.playsInline=true
-    if(what==='Video')media.preload='auto'
+    if(posters[path])media.poster=posters[path]
+    else if(what==='Video')media.preload='auto'
     media.src=path
     viewer.append(media)
   }

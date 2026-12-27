@@ -113,6 +113,7 @@ CLIPS={
     'Sit down':(.5,16,False),
     'Battle guard':(2.8,20,True),
     'Battle order':(1.08,27,False),
+    'Tread water':(2.36,20,True),
 }
 
 def pose_arm(channels,amount,side=-1,goal='forehead',pull=0.):
@@ -540,6 +541,45 @@ def trainer_pose(t,order):
     return p
 
 
+def tread_water(t):
+    """Two lazy flutter kicks per scull, with no contact with the floor."""
+    import numpy as np
+    a=t*tau
+    lift=sin(a-.64)
+    sway=sin(2*a-.55)
+    drift=cos(a)
+    p=[(quaternion(0,0,0),(0.,0.,0.))]*len(BONES)
+    def put(j,pitch=0,yaw=0,roll=0,dx=0,dy=0,dz=0):
+        p[j]=quaternion(pitch,yaw,roll),(dx,dy,dz)
+    # Float up after the outward sweep. The hips turn with the knees,
+    # the shoulders counter and the eyes stay level with the opponent.
+    put(0,dx=.024*sway,dy=.184+.066*lift+.011*cos(4*a),dz=.038*drift)
+    put(1,.075+.026*drift,-.111*sway,.051*cos(2*a))
+    put(2,.052+.027*drift,.049*sway,-.029*cos(2*a))
+    put(3,.048-.031*lift,.068*sway,-.034*cos(2*a))
+    put(4,-.053-.02*drift)
+    put(5,-.176+.033*lift-.022*drift,.034*cos(a-.43),.025*drift)
+    put(6,.53+.214*sin(a-1.37),.18*sin(2*a-1.22),.081*drift)
+    put(7,-.04+.032*drift,-.04*sway,.025*lift)
+    for side,tag in ((-1,'R'),(1,'L')):
+        j=JOINT['Thigh.'+tag]
+        k=side*sin(2*a)
+        trail=side*sin(2*a-1.08)
+        # A knee comes forward as the opposite foot presses back.
+        # The ankle relaxes late in the downstroke and the toes trail.
+        put(j,-.494-.443*k,side*(.153+.076*trail),side*(.173+.073*trail))
+        put(j+1,.931+.506*side*sin(2*a+1.16))
+        put(j+2,.538+.21*trail,side*.076,-side*.057)
+        # A broad, low sweep, then gather the hands near the chest.
+        b=a+side*.17
+        wrist=np.array([side*(.361+.208*sin(b)),1.063+.097*cos(b),.165+.143*cos(b)-.076*sin(b)])
+        fingers=wrist+[side*(.067*cos(b)-.04),-.055-.076*sin(b),.097-.064*sin(b)]
+        shrug=np.array([side*.012,.008+.027*cos(b),.023+.029*cos(b)])
+        pole=np.array([side*.81,-.89,-.24])
+        pose_arm(p,1,side,'ball',(wrist,fingers,shrug,pole))
+    return p
+
+
 def sit_down(t):
     """A small forward lean, then a seated rest. Reverse for standing."""
     import numpy as np
@@ -681,6 +721,7 @@ def pose(name,t):
     if name=='Ivy toss':return ivy_pose(t)
     if name=='Ivy pocket':return ivy_pose(0,t)
     if name=='Send out':return send_out(t)
+    if name=='Tread water':return tread_water(t)
     if name in ('Battle guard','Battle order'):return trainer_pose(t,name=='Battle order')
     if name in ('Spin','Peace sign'):return spin_pose(t,name=='Peace sign')
     if name in ('Pick up','Pick berry'):return squat_pose(t,name=='Pick berry')

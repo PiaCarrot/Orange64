@@ -1,12 +1,19 @@
-"""Line-of-sight data at the two open Route 49 North water crossings.
+"""Line-of-sight data at ungated coast crossings.
 
-Only pack elevations and prop roots. Both shores already have CI8 horizon
-pages with the same palette, so the renderer can fetch them in place.
+Only pack elevations and prop roots. Reuse each shore's CI8 horizon pages.
 """
 from pathlib import Path
 import re
 import struct
 import sys
+if __package__:
+    from . import field_packets
+    from .world import east_views
+    from .map_editor.shore_archive import directory
+else:
+    from world import east_views
+    import field_packets
+    from map_editor.shore_archive import directory
 
 ROOT = Path(__file__).resolve().parents[1]
 DFS = ROOT / 'filesystem'
@@ -20,10 +27,8 @@ INDEX = (TILES + 1) * 2 + (ROWS + 1) * 2 + 8 + ROOTS * 4
 assert INDEX % 16 == 0
 
 
-def portion(land, scenery, district):
-    meta, size, _, far = struct.unpack_from('>4I', land, 16 + district * 16)
-    if not district:
-        assert far == 0
+def portion(land, scenery, district, codec):
+    meta, size = struct.unpack_from('>II', land, 16 + district * 16)
     grid = struct.unpack_from('>783H', land, meta + 512)
     assert max(grid) <= TILES
     base = meta + 2080
@@ -45,7 +50,7 @@ def portion(land, scenery, district):
         return (x >= 40 and z >= 40) if district else (x <= 132 and z < 128)
 
     index = bytearray(INDEX)
-    pages = bytearray(max(grid) * 112)
+    pages = bytearray(max(grid) * codec.stride)
     for i, page in enumerate(grid):
         if not page:
             continue
@@ -53,9 +58,16 @@ def portion(land, scenery, district):
         if not district and not reaches(u, v):
             continue
         struct.pack_into('>H', index, 2*i, page)
-        start = 112 * (page - 1)
-        pages[start:start+100] = b''.join(vertex(x, z)
+        start = codec.stride * (page - 1)
+        points = b''.join(vertex(x, z)
             for z in range(v, v + 9, 2) for x in range(u, u + 9, 2))
+        pages[start:start+codec.stride] = codec.packet(points)
+
+    # The northern approach only exposes a prefix of Valencia's pages.
+    # Preserve original texture numbers for both near and far lookups.
+    last = max(struct.unpack_from(f'>{TILES}H', index))
+    del pages[last*codec.stride:]
+    pages += bytes(-len(pages)%16)
 
     offset, = struct.unpack_from('>I', scenery, 8 + district * 4)
     n, props, trees, palms = struct.unpack_from('>4I', scenery, offset)
@@ -71,16 +83,18 @@ def portion(land, scenery, district):
             a, b = (x-u+.5)/2, (z-v+.5)/2
             h = (height(u, v)*(1-max(a,b)) + height(u+2, v+2)*min(a,b)
                  + height(u+2, v)*max(0, a-b) + height(u, v+2)*max(0,b-a))
-            roots.append((x, z, kind, round(h/4)))
+            # Q4.4 roots cover high tree stands across the channel and
+            # fit the existing four-byte record, within 1/32 of a unit.
+            roots.append((x, z, kind, round(h/8)))
     for j in range(props):
-        x, z, kind = struct.unpack_from('>BBB', scenery, offset+4768+6*j)
+        x, z, kind = struct.unpack_from('>BBB', scenery, offset+5072+6*j)
         if kind == 2 and (district or reaches(x, z)):
             roots.append((x, z, 0, 0))
     if district:
         # Outer beach houses, the market, the centre and the west cave.
         for x,z,kind in [(89,126,3),(85,142,3),(65,141,4),(69,177,4),
                           (61,124,5),(73,140,6),(42,126,7)]:
-            roots.append((x,z,kind,round(height(x+3,z+2)/4)))
+            roots.append((x,z,kind,round(height(x+3,z+2)/8)))
     roots.sort(key=lambda p: (p[1], p[0]))
     fringe = bytearray(FRINGE_BYTES)
     if district:
@@ -169,16 +183,7 @@ def edges(district, top, floor):
         if ((nx or nz) and ((x+z)%2 or h&7 < 2)) or x%4 == z%4 == 1:
             return (x,z,0,(nx+1)+3*(nz+1))
 
-    def shelf(x,z):
-        mask = 0
-        for i,(u,v) in enumerate(around):
-            a,b = x+2*u,z+2*v
-            cell = at(floor,a,b)
-            if cell == '#' and blocks[b//4][a//4] != 0x61:
-                mask |= 1<<i
-            if cell in 'hp~ ,o':
-                mask |= 16<<i
-        return (x,z,2,mask)
+
 
     page = bytearray(EDGE_BANK)
     roots = []
@@ -194,14 +199,17 @@ def edges(district, top, floor):
                 if (x|z)&1 or at(floor,x,z) != '#':
                     continue
                 kind = blocks[z//4][x//4]
-                if kind == 0x61:
+                # The two coastal walks use the relief grid for the
+                # whole cliff. Keep the holds on the HM face and the
+                # loose boulders at sea level, including across banks.
+                if district and (x,z)==(156,50):
+                    roots.append((x,z,2,0))
+                elif district and (148<=x<184 and 36<=z<76 or 76<=x<112 and 8<=z<116) and (
+                        kind not in (0x9b,0x61) or x>=152 and z<44):
+                    continue
+                elif kind == 0x61:
                     if district or not ((x|z)&2):
                         roots.append((x,z,1,0))
-                elif (district and (148 <= x < 184 and 36 <= z < 76 or
-                                    76 <= x < 112 and 8 <= z < 116)
-                      and (0x54 <= kind <= 0x5e or kind in
-                           (0x62,0x63,0x6b,0x6f,0x76,0x79,0x7a,0xc0,0xfd,0xfe))):
-                    roots.append(shelf(x,z))
                 elif district:
                     # Exact wall quadrants for Tangelo's railings, market,
                     # planters and ledges, shared across the open channel.
@@ -262,20 +270,38 @@ def inlet(district, maps):
 
 def generate():
     land = (DFS/'shores.bin').read_bytes()
-    scenery = (DFS/'scenery.bin').read_bytes()
-    assert land[:4] == b'IWS1' and scenery[:4] == b'IWO2'
-    off = [struct.unpack_from('>I', land, i)[0] for i in (16,32)]
+    entries, _ = directory(land)
+    scenery = field_packets.scenery((DFS/'scenery.bin').read_bytes(), expand=True)
+    if len(entries) < 2 or struct.unpack_from('>4sI', scenery) != (b'IWO3', len(entries)):
+        raise ValueError('Rebuild terrain and scenery together before shore views')
+    off = [entries[i][0] for i in (0, 1)]
     assert land[off[0]:off[0]+512] == land[off[1]:off[1]+512]
+    try:
+        return assemble(land, scenery, east_views.VertexCodec(True))
+    except east_views.ExpandedVertices:
+        # Future editor surveys outside the compact range retain all four
+        # original bytes per sample in the previous, still readable layout.
+        return assemble(land, scenery, east_views.VertexCodec(False))
+
+
+def assemble(land, scenery, codec):
     (a, local_a, cross_a, _), (b, local_b, cross_b, fringe) = [
-        portion(land, scenery, i) for i in range(2)]
+        portion(land, scenery, i, codec) for i in range(2)]
     for n, other in ((local_a, cross_b), (local_b, cross_a)):
         if n + other > 512:
             raise ValueError(f'Combined shore needs {n + other} trees, limit is 512')
-    terrain = struct.pack('>4s3I', b'IWV1', HEADER, HEADER+len(a), INDEX) + a + b
+    start = HEADER + codec.table_size
+    size = start + len(a) + len(b)
     maps = list(grids())
     details = b''.join(edges(i,*grid) for i,grid in enumerate(maps))
     extra = fringe + inlet(0,maps) + inlet(1,maps)
-    return terrain + details + extra + struct.pack('>4s3I',b'IWE1',len(terrain),EDGE_BANK,len(extra))
+    east = east_views.assemble(land, scenery, size+len(details)+len(extra), codec)
+    version = b'IWV3' if codec.compact else b'IWV2'
+    header = struct.pack('>4s3I', version, start, start+len(a), INDEX)
+    # All nine banks have now contributed their required shades.
+    terrain = header + codec.table() + a + b
+    assert len(terrain)==size
+    return terrain + details + extra + east + struct.pack('>4s3I',b'IWE1',size,EDGE_BANK,len(extra))
 
 
 if __name__ == '__main__':
@@ -285,4 +311,4 @@ if __name__ == '__main__':
         assert data == path.read_bytes()
     else:
         path.write_bytes(data)
-    print(f'Route 49 North adjacent shores, {len(data)} bytes, {INDEX} resident, expanded edges {2*EDGE_BANK}, distant roots {FRINGE_BYTES}, shallows {2*5968}')
+    print(f'North and eastern sea crossings, {len(data)} bytes, {INDEX} resident, expanded edges {2*EDGE_BANK}, distant roots {FRINGE_BYTES}, shallows {2*5968}')

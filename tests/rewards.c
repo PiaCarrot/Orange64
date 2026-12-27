@@ -1,5 +1,6 @@
 #include "rewards.h"
 #include "trainers.h"
+#include "world.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -100,6 +101,11 @@ static void whiteout(void) {
     r.money = REWARD_MAX_MONEY;
     assert(!rewards_bank(&r, false, 1) && r.mom == 150);
     assert(!rewards_bank(&r, true, UINT32_MAX) && r.money == REWARD_MAX_MONEY);
+    assert(!rewards_bank_limit(NULL, false) && !rewards_bank(NULL, true, 1));
+    assert(!rewards_bank_limit(&r, false) && rewards_bank_limit(&r, true)==REWARD_MAX_MONEY-150);
+    r.money-=17;
+    assert(rewards_bank_limit(&r, false)==17 && !rewards_bank(&r, false, 18));
+    assert(rewards_bank(&r, false, 17) && r.mom==133 && r.money==REWARD_MAX_MONEY);
 }
 
 static void transactions(void) {
@@ -148,12 +154,22 @@ static void field(void) {
         BAG_HEART_SCALE,BAG_ETHER,BAG_STARDUST,BAG_BRICK_PIECE,BAG_REVIVE,0
     };
     static const uint8_t rock_end[] = {7,21,42,63,84,112,140,175,210,252};
+    static const uint16_t cave[] = {
+        BAG_HUGE_DIAMOND,BAG_MOON_STONE,BAG_STAR_PIECE,BAG_ETHER,BAG_RED_SHARD,
+        BAG_GREEN_SHARD,BAG_BLUE_SHARD,BAG_YELLOW_SHARD,BAG_REVIVE,BAG_STARDUST,0
+    };
+    static const uint8_t cave_end[] = {1,3,17,37,62,87,112,137,188,252};
     static const uint16_t trees[] = {
         BAG_SPIDER_SILK,BAG_MIRACLE_SEED,BAG_GOLD_LEAF,BAG_SILVER_LEAF,BAG_BLK_APRICORN,
         BAG_RED_APRICORN,BAG_BLU_APRICORN,BAG_YLW_APRICORN,BAG_GRN_APRICORN,
         BAG_WHT_APRICORN,BAG_PNK_APRICORN,0
     };
     static const uint8_t tree_end[] = {3,6,12,24,48,72,96,120,144,168,192};
+    static const uint16_t bamboo[] = {
+        BAG_SPIDER_SILK,BAG_MIRACLE_SEED,BAG_GOLD_LEAF,BAG_SILVER_LEAF,BAG_BIG_BAMBOO,
+        BAG_TINY_BAMBOO,BAG_BIG_BAMBOO,BAG_TINY_BAMBOO,BAG_TINY_BAMBOO,
+        BAG_BIG_BAMBOO,BAG_TINY_BAMBOO,0
+    };
     static const uint16_t rods[] = {BAG_BAMBOO_ROD,BAG_GOOD_ROD,BAG_SUPER_ROD,BAG_ITEMFINDER};
     static const uint8_t fish_end[] = {1,2,4,8,14,22,34,46,70,118};
     static const uint16_t fish[][10] = {
@@ -187,6 +203,28 @@ static void field(void) {
             item = rewards_tree(&bag, &p, &seed);
             assert(seed == one && item.item == trees[b]);
             assert(item.status == (trees[b] ? REWARD_FOUND : REWARD_NONE));
+            unsigned c=0;
+            while (c<10 && x>=cave_end[c]) c++;
+            static const int areas[]={FUKUHARA_1F,ALTERING_CAVE,NAVEL,MIKAN,THICKET,GRAPEFRUITS};
+            uint16_t expected[]={rocks[a],cave[c],trees[b],bamboo[b],bamboo[b],
+                                 b==10?BAG_GREPA_BERRY:trees[b]};
+            for (int j=0;j<6;j++) {
+                bag_init(&bag);
+                seed=i;
+                item=rewards_obstacle(&bag,&p,areas[j],j>=2,&seed);
+                assert(seed==one && item.item==expected[j]);
+                assert(item.status==(item.item?REWARD_FOUND:REWARD_NONE));
+                if (item.item)assert(bag_quantity(&bag,item.item)==1);
+            }
+            if (b==10) {
+                assert(bag_add(&bag,BAG_GREPA_BERRY,BAG_STACK_MAX-1));
+                while (bag_add(&bag,BAG_GREPA_BERRY,BAG_STACK_MAX)) {}
+                int total=bag_quantity(&bag,BAG_GREPA_BERRY);
+                seed=i;
+                item=rewards_obstacle(&bag,&p,GRAPEFRUITS,true,&seed);
+                assert(item.status==REWARD_FULL && item.item==BAG_GREPA_BERRY);
+                assert(bag_quantity(&bag,BAG_GREPA_BERRY)==total);
+            }
             if (x>=118) {
                 seed=i;
                 item = rewards_fish(&bag, &p, BAG_BAMBOO_ROD, &seed);
@@ -254,6 +292,6 @@ int main(void) {
     transactions();
     field();
     trees();
-    printf("Verified %u trainer payouts, wallet and savings, whiteout factors, sales, 1536 field item rolls and daily fruit\n", trainer_count());
+    printf("Verified %u trainer payouts, wallet and savings, whiteout factors, sales, 3072 field item rolls and daily fruit\n", trainer_count());
     return 0;
 }

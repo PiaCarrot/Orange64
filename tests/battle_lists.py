@@ -10,6 +10,9 @@ import subprocess
 import sys
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "tools"))
+from qa_temp import scratch, scratch_env
+
 iw = Path(sys.argv[1]).expanduser() if len(sys.argv) > 1 else Path.home() / "IslandWalker"
 build = root / "build/battlecheck"
 
@@ -332,8 +335,10 @@ int main(void) {
 """)
 build.mkdir(parents=True, exist_ok=True)
 exe = build / "battle-lists"
-subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O0", "-Isrc",
-                "src/battle_data.c", "src/bag.c", "src/party.c", "src/care.c",
-                "-x", "c", "-", "-o", str(exe)],
-               cwd=root, input="\n".join(out), text=True, check=True)
-subprocess.run([str(exe)], cwd=root, check=True)
+with scratch("battle-lists-") as work:
+    env = scratch_env(work)
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O0", "-Isrc",
+                    "src/battle_data.c", "src/bag.c", "src/party.c", "src/care.c",
+                    "-x", "c", "-", "-o", str(exe)],
+                   cwd=root, env=env, input="\n".join(out), text=True, check=True)
+    subprocess.run([str(exe)], cwd=root, env=env, check=True)

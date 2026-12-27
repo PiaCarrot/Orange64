@@ -251,7 +251,11 @@ static int modify_damage(const Battle *b,const BdMove *m,const Strike *x,int n) 
     // BattleCommand_Stab walks the original type table in order. With
     // a resistance followed by a weakness, each step rounds separately.
     const uint8_t *types=b->effect[d].type;
-    if (factor==10 && bd_resistance_first(type,types[0],types[1],m->id==BD_FREEZE_DRY))
+    if (b->inverse) {
+        uint8_t steps[2];
+        matchup_steps(b,s,d,m,type,CHART_DAMAGE,steps);
+        for (int i=0;i<2;i++) n=max_i(1,n*steps[i]/10);
+    } else if (factor==10 && bd_resistance_first(type,types[0],types[1],m->id==BD_FREEZE_DRY))
         n=max_i(1,n/2)*2;
     else n=max_i(1,factor==2?n/4:n*factor/10);
     if (factor>10 && has_item(b,s,BAG_EXPERT_BELT)) n=n*6/5;
@@ -352,7 +356,7 @@ static int damage(Battle *b,const BdMove *m,int factor) {
         .crit=b->crit,.spread=b->spread};
     if (m->effect==BD_EFFECT_FICKLE_BEAM) x.rolled=m->power*(1+(pick(b,10)<3));
     int n=base_damage(b,m,&x);
-    n=resist_berry(b,d,n,hit_factor(defense_ability(b,b->acting,d),x.type,factor));
+    n=resist_berry(b,d,n,hit_factor(defense_ability(b,b->acting,d),x.type,factor),m);
     // Flail and Reversal compute normal offensive stats inside
     // ConstantDamage. Their scripts omit Critical and DamageVariation.
     if (m->effect==BD_EFFECT_REVERSAL) return n;
@@ -565,7 +569,7 @@ static void record_hit(Battle *b,int s,int d,int damage,const BdMove *m) {
     if (f->bide) f->bide_damage=min_i(65535,f->bide_damage+damage);
     f->turn_hits|=b->attack_category;
     if (f->rage_hits<6) f->rage_hits++;
-    if (b->crit && team(s)==PLAYER && damage>0 && b->critical_hits[b->index[s]]<255)
+    if (b->crit && team(s)==PLAYER && !guest_lane(b,s) && damage>0 && b->critical_hits[b->index[s]]<255)
         b->critical_hits[b->index[s]]++;
 }
 // HandleEarlyHitItems preserves contact through a broken Disguise.
@@ -592,16 +596,9 @@ static void apply_hit(Battle *b,const BdMove *m,int factor,int n) {
         lose_held(b,d,false);
         item_note(b,d,BAG_AIR_BALLOON,"popped!");
     }
-    if (f->substitute && !bypass_sub(b,s,m)) {
-        b->blocked=true;
-        b->damage=min_i(n,f->substitute);
-        f->substitute-=b->damage;
-        b->total_damage+=b->damage;
-        doll_note(b,d,f->substitute?DOLL_HIT:DOLL_BREAK);
-        return;
-    }
-    if (target==BD_DISGUISE && v->species==BD_MIMIKYU && !f->transformed &&
-        !b->disguise_broken[team(d)][b->index[d]]) {
+    bool decoy=f->substitute && !bypass_sub(b,s,m);
+    if (!decoy && target==BD_DISGUISE && v->species==BD_MIMIKYU && !f->transformed &&
+        !guest_lane(b,d) && !b->disguise_broken[team(d)][b->index[d]]) {
         b->blocked=true;
         b->damage=0;
         b->disguise_broken[team(d)][b->index[d]]=1;
@@ -611,17 +608,29 @@ static void apply_hit(Battle *b,const BdMove *m,int factor,int n) {
         contact_item(b,s,d,m,true);
         return;
     }
+    // ApplyDamage clamps against the holder's HP before subtracting
+    // Substitute HP. Sturdy checks the raw flag, whereas TryFocusSash
+    // lets sound and Infiltrator hits pass through to the holder.
     const char *survived=NULL;
-    if (n>=v->hp) {
-        if (m->id==BD_FALSE_SWIPE) n=v->hp-1;
-        else if (!delayed && f->endured) survived="endured the hit!";
-        else if (v->hp==v->max_hp && target==BD_STURDY) survived="held on with Sturdy!";
-        else if (v->hp==v->max_hp && has_item(b,d,BAG_FOCUS_SASH)) {
-            consume(b,d);
-            survived="held on with its Focus Sash!";
-        } else if (held(b,d)==BAG_HELD_FOCUS_BAND && byte_roll(b)<held_param(b,d))
-            survived="held on with its Focus Band!";
-        if (survived) n=v->hp-1;
+    if (m->id==BD_FALSE_SWIPE) n=min_i(n,v->hp-1);
+    if (!delayed && f->endured) {
+        if (n>=v->hp) survived="endured the hit!";
+    } else if (!f->substitute && n>=v->hp && v->hp==v->max_hp && target==BD_STURDY) {
+        survived="held on with Sturdy!";
+    } else if (!decoy && n>=v->hp && v->hp==v->max_hp && has_item(b,d,BAG_FOCUS_SASH)) {
+        consume(b,d);
+        survived="held on with its Focus Sash!";
+    } else if (held(b,d)==BAG_HELD_FOCUS_BAND && byte_roll(b)<held_param(b,d) && n>=v->hp) {
+        survived="held on with its Focus Band!";
+    }
+    if (survived) n=v->hp-1;
+    if (decoy) {
+        b->blocked=true;
+        b->damage=min_i(n,f->substitute);
+        f->substitute-=b->damage;
+        b->total_damage+=b->damage;
+        doll_note(b,d,f->substitute?DOLL_HIT:DOLL_BREAK);
+        return;
     }
     b->damage=min_i(v->hp,n);
     b->total_damage+=b->damage;
@@ -642,6 +651,18 @@ static void apply_hit(Battle *b,const BdMove *m,int factor,int n) {
         f->illusion=0;
         note(b,d,"had its illusion broken!");
     }
+}
+// EndUproar wakes sleeping allies and opponents before applying damage.
+// On a miss the lock ends immediately. The last successful attack also
+// releases it here so a slower battler can Rest on the very same turn.
+static void end_uproar(Battle *b,int s,bool landed) {
+    if (!landed) { b->effect[s].uproar=0; return; }
+    for (int i=0;i<POS;i++) if (alive(b,i) && (b->mon[i].status&BS_SLEEP) &&
+        uproar_blocks_sleep(b,defense_ability(b,s,i))) {
+        clear_status(b,i);
+        emit(b,BE_CURED,i,CURE_SLEEP,0);
+    }
+    if (b->effect[s].uproar) b->effect[s].uproar--;
 }
 static void strike(Battle *b) {
     const BdMove *m=bd_move(b->move);
@@ -664,6 +685,7 @@ static void strike(Battle *b) {
     if (!n && fixed_damage(m->effect)) { failed(b,s); return; }
     b->step=AFTER_HIT;
     b->move_succeeded=true;
+    if (m->id==BD_UPROAR) end_uproar(b,s,true);
     apply_hit(b,m,factor,n);
 }
 static void contact_response(Battle *b,int s,int d,const BdMove *m) {
@@ -883,6 +905,22 @@ static void secondary(Battle *b) {
     const BdMove *m=bd_move(b->move);
     BattleEffects *f=b->effect+d;
     b->step=ITEMS;
+    // DoStoneAxe and BattleCommand_ClearHazards follow a successful
+    // strike, including one absorbed by a Substitute or Disguise.
+    if (m->effect==BD_EFFECT_STONE_AXE) {
+        if (!sheer_force(b,s,m)) place_hazard(b,team(d),m->id);
+        return;
+    }
+    if (m->effect==BD_EFFECT_RAPID_SPIN) {
+        if (alive(b,s) && !sheer_force(b,s,m)) {
+            BattleEffects *e=b->effect+s;
+            e->seeded=false;
+            clear_binding(e);
+            clear_hazards(&b->team[team(s)]);
+            boost(b,s,SPE,1);
+        }
+        return;
+    }
     if (b->blocked || !alive(b,s) || !b->damage) return;
     switch (m->effect) {
     case BD_EFFECT_LEECH_HIT:case BD_EFFECT_DREAM_EATER:
@@ -892,7 +930,13 @@ static void secondary(Battle *b) {
         if (guarded_contact(b,s,m) && has_item(b,d,BAG_ROCKY_HELMET))
             residual_damage(b,s,b->mon[s].max_hp/6,"was hurt by the Rocky Helmet!");
         break;
-    case BD_EFFECT_THIEF:take_item(b,s,d,false);break;
+    case BD_EFFECT_THIEF:
+        // BattleCommand_Thief permits theft only from an opposing party
+        // slot in solo play. Covet uses the same effectchance check.
+        // Pickpocket calls DoThief separately and can still steal back.
+        if (team(d)==WILD && defense_ability(b,s,d)!=BD_SHIELD_DUST &&
+            !has_item(b,d,BAG_COVERT_CLOAK)) take_item(b,s,d,false);
+        break;
     case BD_EFFECT_KNOCK_OFF:
         if (b->mon[d].item && !bound_item(b,d) && !sticky_hold(b,s,d)) {
             item_note(b,d,b->mon[d].item,"was knocked off!");
@@ -911,7 +955,6 @@ static void secondary(Battle *b) {
         }
         break;
     case BD_EFFECT_DRAGON_TAIL:if (alive(b,d)) force_out(b,s,d);break;
-    case BD_EFFECT_STONE_AXE:if (!sheer_force(b,s,m)) place_hazard(b,team(d),m->id);break;
     case BD_EFFECT_CLEAR_SMOG:memset(f->stage,0,sizeof(f->stage));break;
     case BD_EFFECT_SMELLINGSALT:if (b->mon[d].status&BS_PARALYSIS) clear_status(b,d);break;
     case BD_EFFECT_WAKE_UP_SLAP:if (b->mon[d].status&BS_SLEEP) clear_status(b,d);break;
@@ -958,6 +1001,7 @@ static void end_move(Battle *b) {
         (n || (m->category==BD_STATUS && b->move_succeeded)) && battle_remaining(b,!team(s)))
         consume_boost(b,s,SPA,1);
     if (!n) {
+        if (m->id==BD_UPROAR && !b->move_succeeded) end_uproar(b,s,false);
         e->rollout=0; e->fury=0;
         if (m->effect==BD_EFFECT_RAMPAGE) e->rampage=0;
         if (m->effect==BD_EFFECT_RECOIL_HIT && m->id==BD_STRUGGLE)
@@ -986,11 +1030,6 @@ static void end_move(Battle *b) {
     case BD_EFFECT_ROLLOUT:if (!(a->status&BS_SLEEP)) e->rollout=(e->rollout+1)%5;break;
     case BD_EFFECT_RAGE:e->rage=true;break;
     case BD_EFFECT_RAMPAGE:if (e->rampage && !--e->rampage) confuse(b,s,s,false);break;
-    case BD_EFFECT_RAPID_SPIN:
-        e->seeded=false; clear_binding(e);
-        clear_hazards(&b->team[team(s)]);
-        if (!sheer_force(b,s,m)) boost(b,s,SPE,1);
-        break;
     }
     if (m->id==BD_PAY_DAY || m->id==BD_MAKE_IT_RAIN) {
         // Both sides contribute to the pot. Pay Day uses two times the

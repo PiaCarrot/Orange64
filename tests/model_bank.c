@@ -1,5 +1,7 @@
 // Inspect the N64 layout after loading, before drawing.
+#define IW_CLASSIC_ICONS
 #include "../src/monsters.c"
+#include "../src/indoors.h"
 static uint32_t fingerprint=2166136261u;
 static void add(const void *bytes,unsigned size) {
     const uint8_t *p=bytes;
@@ -49,11 +51,39 @@ static void mesh(const Actor *a) {
     }
 }
 
+// Fill all four loans at once. Smaller party members could previously
+// mask a 576-byte shortfall in the second rig of either side.
+static void check_loans(void) {
+    uint8_t *atlas=(uint8_t*)indoor_pages();
+    unsigned sizes[]={STAGE_SIDE_BYTES,STAGE_SIDE_BYTES,STAGE_LIMIT,STAGE_FX_BYTES};
+    uint8_t *loans[4];
+    uint8_t copy[32];
+    memcpy(copy,atlas+INDOOR_BYTES-sizeof(copy),sizeof(copy));
+    for (int i=0;i<4;i++) {
+        assert(!overworld_borrow(i,sizes[i]+1));
+        loans[i]=overworld_borrow(i,sizes[i]);
+        assert(loans[i] && !((uintptr_t)loans[i]&15) && loans[i]>=atlas+INDOOR_BYTES);
+        memset(loans[i],0x60+i,sizes[i]);
+    }
+    for (int i=0;i<4;i++)
+        for (unsigned k=0;k<sizes[i];k++) assert(loans[i][k]==0x60+i);
+    assert(!memcmp(copy,atlas+INDOOR_BYTES-sizeof(copy),sizeof(copy)));
+    for (int side=0;side<4;side++) {
+        Model *m=reserve(side,BATTLE_RIG,STAGE_MODEL_BYTES,0);
+        assert((uint8_t*)m==loans[side&1]+(side>>1)*STAGE_MODEL_BYTES);
+        assert(!reserve(side,BATTLE_RIG,STAGE_MODEL_BYTES+16,0));
+    }
+}
 int main(void) {
     debug_init_isviewer();
     display_init(RESOLUTION_320x240,DEPTH_16_BPP,3,GAMMA_NONE,FILTERS_RESAMPLE);
     rdpq_init();
     overworld_init();
+    check_loans();
+    assert(!cached_stamp(0) && !cached_stamp(STAMP_COUNT+1));
+    const PartyStamp *grid[STAMP_SLOTS];
+    for(unsigned i=0;i<STAMP_SLOTS;i++)grid[i]=cached_stamp(i+1);
+    for(unsigned i=0;i<STAMP_SLOTS;i++)assert(grid[i] && grid[i]==cached_stamp(i+1));
     unsigned done=0,rigs=0;
     for(;;) {
         surface_t *s=display_get();
@@ -69,7 +99,10 @@ int main(void) {
             unsigned bytes=64+(image.w*image.h+1)/2;
             if(image.w!=image.small_w || image.h!=image.small_h)
                 bytes+=(image.small_w*image.small_h+1)/2;
-            add(&image,(bytes+15)&~15u);
+            const PartyStamp *cached=cached_stamp(id);
+            assert(cached && !memcmp(cached,&image,(bytes+15)&~15u));
+            assert(cached==cached_stamp(id));
+            add(cached,(bytes+15)&~15u);
             for(int ink=0;ink<2;ink++) {
                 assertf(monster_load(side,id,ink),"Missing model %u variant %d",id,ink);
                 const Actor *a=&active[side];

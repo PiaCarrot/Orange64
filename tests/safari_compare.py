@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
-from tempfile import TemporaryDirectory
+from qa_temp import scratch
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
@@ -15,7 +15,7 @@ def main():
     opt=ap.parse_args()
     rows=[line.split(b"|") for line in subprocess.check_output([opt.exe,"--rows"]).splitlines()]
     assert len(rows)==552*9
-    with TemporaryDirectory() as tmp:
+    with scratch("safari-") as tmp:
         actual=original_runner(opt.original,opt.emulator,Path(tmp))(rows)
     assert len(rows)==len(actual)
     for i,((raw,result),received) in enumerate(zip(rows,actual)):

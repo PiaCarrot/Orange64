@@ -1,4 +1,4 @@
-"""Render all six districts twice. Check the memory left for field Pokémon."""
+"""Render all twenty districts twice. Check the memory left for field Pokémon."""
 from pathlib import Path
 import csv
 import os
@@ -19,7 +19,7 @@ def run():
             log = csv.writer(f)
             log.writerow(("shot", "tick", "tenths_ms", "free_kib", "area", "district",
                           "extra", "extra2", "picture"))
-            for _ in range(2800):
+            for _ in range(9600):
                 frame = n64.advance(set())
                 if not frame:
                     continue
@@ -52,8 +52,10 @@ def run():
     assert len(rows) == count and len(frames) == count * 6
 
     assert count%2==0
-    assert {row[4] for row in rows}==set(range(6))
-    assert {row[3] for row in rows}==set(range(13))
+    for start in (0,count//2):
+        half=rows[start:start+count//2]
+        assert {row[4] for row in half}==set(range(20))
+        assert {row[3] for row in half}==set(range(51))
     print(f'{len(frames)} frames, minimum free heap {min(row[2] for row in rows)} KiB')
     print('Worst warm frame (0.1 ms, shot, free KiB, area, district):', max(rows)[:5])
     print('Warm frames above budget:',[row[:5] for row in rows if row[0]>333])

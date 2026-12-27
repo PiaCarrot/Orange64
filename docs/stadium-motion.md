@@ -15,26 +15,35 @@ Mew and Unown have IslandWalker IDs 417 and 418. The national range
 The partner starters keep IDs 484, 485, and 486 when they use the
 Dratini, Eevee, and Pikachu rigs.
 
-| Cartridge file | Contents of the v5 build | Bytes |
+| Cartridge file | Contents of the [v8 build](rom-compression.md#geometry-in-v8) | Bytes |
 | --- | --- | ---: |
-| `monsters.bin` | 251 Stadium rigs, one field Wingull, 274 mappings including partners and forms | 16,615,488 |
-| `mega.bin` | 29 dedicated low-poly models covering 31 form IDs | 788,288 |
-| `pbr.bin` | 105 playable ID mappings and 16 female model variants | 7,106,608 |
-| `forms.bin` | 142 model records for regional forms and later species | 4,689,536 |
-| `monster.icons` | Two original 16×16 party frames per ID, with normal and shiny colors | 88,480 |
-| `party.ci4` | Color party icons | 254,096 |
+| `monsters.bin` | 251 Stadium rigs, one field Wingull, 274 mappings including partners and forms | 12,435,904 |
+| `mega.bin` | 29 dedicated low-poly models covering 31 form IDs | 541,088 |
+| `pbr.bin` | 105 playable ID mappings and 16 female model variants | 5,454,528 |
+| `forms.bin` | 142 model records for regional forms and later species | 3,459,488 |
+| `party.ci4` | Color party icons with both sizes and palettes | 199,600 |
 
 All 552 gameplay IDs, including the 50 Mega Evolutions, have 3D models.
 The [inventory](models-needed.md) lists shared models and palettes.
-`tools/sprite_bank.py` checks all four model directories in battle
-lookup order. It keeps the original party icons and drops unused battle
-sprites. Regenerate the icon file after any change to a model lookup.
+`tools/interface/sprite_bank.py` checks all four model directories in battle
+lookup order. The 88,480-byte `filesystem/monster.icons` reference stays
+in the source tree. The ROM builder verifies the 552 color icon mappings
+against the available rigs and ships only `party.ci4`. Regenerate the
+reference after a lookup change. The [rig guide](rig-bank.md) explains
+how to replace one rig, including its aliases.
 
 The Stadium importer applies material-specific normal, shiny and form
-palettes from `tools/stadium_shiny.py`. Valencia Butterfree uses ID 471.
-Valencia Bellsprout uses 476, with the orange and olive middle inks from
-`gfx/pokemon/forms/bellsprout_valencia/normal.gbcpal` in IslandWalker.
-Each has its own shiny selection. The separate Mega file takes priority
+palettes from `tools/creatures/stadium_shiny.py`. Valencia Butterfree uses ID 471.
+The nine Valencian forms at IDs 472–480 also use `tools/creatures/stadium_valencia.py`.
+Oddish keeps its blue body and two of its five leaves turn orange. A second
+material groups those two joint chains so the color follows each leaf
+throughout the animation. Gloom, Vileplume and Bellossom have red rings
+on their flowers. Paras and Parasect carry the markings on pink caps.
+The Bellsprout line shares amber bodies, pale peach lips and yellow-green
+leaves. The shiny variants keep the markings with their own colors.
+`tools/party_icons.py` maps the same patterns onto the original party tiles.
+
+The separate Mega file takes priority
 for IDs 502–531 except 515 and includes 550 and 551 for the local Steelix
 and Victreebel forms. These meshes come from the user's supplied Mega
 archives, with reduced geometry, small texture atlases, and motion adapted
@@ -215,7 +224,7 @@ The source models and conversion intermediates stay off the cartridge.
 
 ### Meshes and textures
 
-The intermediate v4 writer in `tools/monster_codec.py` packs already-built model
+The intermediate v4 writer in `tools/formats/monster_codec.py` packs already-built model
 records. Temporary v3 model caches remain reusable. The geometry is
 reordered into Tiny3D joint pairs with the same winding, UVs, normals,
 joint ownership and singleton vertices. The raw header and resident
@@ -228,22 +237,20 @@ RGBA5551, indexed colors or an independent LZ4 block, with a 2,176-byte
 scratch limit for compressed data. The final eight bytes of an LZ4 page
 are stored separately to absorb the SDK decoder's possible eight-byte
 overcopy. Expression changes update the active face texture in place.
-The finalizer in `tools/monster_compact.py` shares identical pages
+The finalizer in `tools/formats/monster_compact.py` shares identical pages
 and removes the 31 redundant Stadium mappings that the separate Mega
 bank already supplies. An extra field rig in `monsters.bin` and a
 separate battle rig in `pbr.bin` both refer to Wingull.
 
 ### Seeking animation
 
-`tools/monster_motion.py` encodes the 64,390 stored samples after that
-pass. A short index gives each key's offset in units of 16 bytes.
-A high bit marks a checkpoint. A key predicts each joint either from
-the preceding joint or from the corresponding joint in the preceding
-pose. The encoder measures both cases and chooses a sequence with no
-more than three dependencies between checkpoints. It may predict the
-third rotation axis from the first two, recording the exact correction.
+`tools/monster_motion.py` encodes 79,474 samples. A compact index
+identifies the offset of each key and whether it starts a group.
+Each joint has a reference chosen for that rig. Between checkpoints,
+the decoder uses the previous pose and the motion of that reference
+to predict the current joint. It then applies exact corrections.
 The fixed integer rANS tables in `src/motion_tables.inc` are shared
-across all three files. Unprofitable keys stay uncompressed.
+across the four banks. Unprofitable keys stay uncompressed.
 
 `src/pose_stream.h` holds two adjacent poses for interpolation and
 a separate outgoing sample for the three frames of action blending.
@@ -256,8 +263,8 @@ battle ends. A field model takes its own cache from the heap.
 
 `make check` tests forward, reverse and random seeks in C. To check
 every byte against an archived v4 set, point the verifier at those
-three files. The expansion command writes a fresh directory. It
-leaves the playable v5 set alone.
+four files. The expansion command writes a fresh directory and
+leaves the playable v8 set alone.
 
 ```sh
 python3 tools/monster_motion.py --tables --check
@@ -268,18 +275,19 @@ python3 tests/pose_stream.py --reference build/expanded
 ### Drawing the actors
 
 Load or replace actors between completed frames. Four independent slots
-share the two existing terrain loans, 37,152 bytes each. The largest
-resident actor tested used 37,104 bytes. Call `monsters_begin` with the
+use 37,152 bytes each. Two slots fit in each 74,304-byte terrain
+loan. The effects buffer starts in the gap after the room atlas. Call `monsters_begin` with the
 shared vertex ring and `monsters_eye` for the current camera, then
 `monster_draw` for each loaded slot. Capacity is measured in individual
 vertices. The first 22 KiB of this 32 KiB buffer hold matrices, billboards
 and flames. If the next draw cannot fit, the game waits for the RSP before
 reusing the beginning of the buffer. The remaining 10 KiB hold four small
-mesh prefixes. During loading the renderer appends each odd vertex to the
-run for its joint and remaps the local strip indices. It pads odd runs
+mesh prefixes. The v8 encoder groups odd vertices with their joints and remaps
+the strip indices before compression. The loader supports older
+batches by doing that work on demand. It pads odd runs
 to full pairs for DMA. The next run overwrites the unused vertex on the
 RSP. The first few whole batches go into the prefix so the rest of the
-model can expand safely in place. The largest prefix in the three banks
+model can expand safely in place. The largest prefix in the four banks
 uses 2,464 bytes of its 2,560-byte allowance, including the terminator.
 The four initial rigs in the doubles replay use 298 vertex loads per
 frame, down from 394.
@@ -350,7 +358,7 @@ console performance is unverified.
 
 IslandWalker 254 (National 278) comes from the supplied Battle Revolution archive. It contains
 the rigged `camome.dae` bind pose and textures, without animation clips.
-`tools/wingull.py` collapses redundant wing loops, keeps the forked tips,
+`tools/creatures/wingull.py` collapses redundant wing loops, keeps the forked tips,
 closes the beak against the face, and omits the tongue and inner mouth.
 The 686-triangle source becomes 218 triangles with eight joint transforms.
 It costs 5,888 bytes on the cartridge, including 55 streamed poses, and
@@ -378,6 +386,17 @@ Pillow and the project's local mesh simplifier.
 python tools/stadium_models.py "$HOME/Downloads/Pokemon Stadium (USA).zip" --check
 python tools/mega_models.py "$HOME/Downloads/Pokemon Stadium (USA).zip" --source reference/Full-Poly/Mega --check
 python tools/stadium_actions.py "$HOME/Downloads/Pokemon Stadium (USA).zip" "$HOME/Downloads/Pokemon Stadium 2 (USA).zip" --check
+```
+
+The Stadium importer also accepts the preserved `Full-Poly` directory
+containing `Stadium`, `Stadium-2` and `Wingull`. Check the 3D bank first
+because the party icon generator samples its palettes. The second command
+also needs the original party sheets in `reference/Party-Icons` under
+the archive root.
+
+```powershell
+python tools/stadium_models.py ../IslandWalker64-Archive/reference/Full-Poly --check
+python tools/party_icons.py --check
 ```
 
 The Battle Revolution assembler uses the same `cartridge_bank` finalizer.

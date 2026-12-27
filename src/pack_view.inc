@@ -112,7 +112,7 @@ static void menu_bars(const char *title,const char *detail,bool female) {
 }
 static void menu_frame(const char *title,const char *detail,bool female) {
     menu_bars(title,detail,female);
-    if(strcmp(title,"SUMMARY") && strcmp(title,"Pokédex"))fill(0,53,320,160,SEA);
+    fill(0,53,320,160,SEA);
 }
 static void menu_footer(bool female,const char *hint,const char *action,bool back) {
     uint16_t trim=female?TANGERINE:VIOLET;
@@ -150,11 +150,7 @@ static void health_meter(int x,int y,int w,int h,const BattleMon *m) {
 }
 // EggIcon from IslandWalker, two 16x16 frames packed at two bits per
 // pixel. Use the standard RED entry of PartyMenuOBPals for every egg.
-static void mon_icon(const PartyMon *m,int x,int y,int scale,int frame) {
-    if(!party_is_egg(m)) {
-        monster_stamp(fb,party_species(m),party_shiny(m),x,y,16*scale,16*scale,frame);
-        return;
-    }
+static void egg_icon(int x,int y,int scale,int frame) {
     static const uint32_t rows[]={
         0x00000000,0x00000000,0x00000000,0x00ff0000,
         0x0355f000,0x0d556c00,0x0d555b00,0x35555b00,
@@ -173,13 +169,18 @@ static void mon_icon(const PartyMon *m,int x,int y,int scale,int frame) {
     }
 }
 
+static void mon_icon(const PartyMon *m,int x,int y,int scale,int frame) {
+    if(party_is_egg(m))egg_icon(x,y,scale,frame);
+    else monster_stamp(fb,party_species(m),party_shiny(m),x,y,16*scale,16*scale,frame);
+}
+
 static void party_stamp(const PartyMon *m,int x,int y,int w,int h,int pulse) {
     if(!party_is_egg(m)) {
         monster_stamp(fb,party_species(m),party_shiny(m),x,y,w,h,pulse);
         return;
     }
     int scale=(w<h?w:h)/16;
-    if(scale)mon_icon(m,x+(w-16*scale)/2,y+(h-16*scale)/2,scale,pulse);
+    if(scale)egg_icon(x+(w-16*scale)/2,y+(h-16*scale)/2,scale,pulse);
 }
 
 static void pack_member_view(const Pack *p,int i,BattleMon *m) {
@@ -187,10 +188,23 @@ static void pack_member_view(const Pack *p,int i,BattleMon *m) {
     else if(p->battle && p->battle->doubles && p->battle->index[2]==i)*m=p->battle->mon[2];
     else party_read(party_peek(p->party,i),m);
 }
+static void bag_yes_no(int y,int choice) {
+    for(int i=0;i<2;i++) {
+        int x=160+59*i;
+        uint16_t bg=choice==i?GILT:PALE;
+        round_rect(x,y,54,21,bg);
+        ui_center(x+27,y+5,i?"No":"Yes",bg,TYPE,true);
+    }
+}
 static void display_bag(const Pack *p,bool female,int pulse) {
     int k=p->pocket,n=bag_count(p->bag,k),sel=p->row[k];
     char info[60];
-    if(p->screen==PACK_GIVE) strcpy(info,"Give to which Pokemon?");
+    bool offer=p->screen==PACK_OFFER;
+    if(offer || p->screen==PACK_EXCHANGE) {
+        char name[PARTY_NAME_SIZE];
+        party_name(party_peek(p->party,p->mon),name);
+        snprintf(info,sizeof(info),"Give to %s",name);
+    } else if(p->screen==PACK_GIVE) strcpy(info,"Give to which Pokemon?");
     else if(p->screen==PACK_USE || p->screen==PACK_PP || p->screen==PACK_QUANTITY) strcpy(info,"Use on which Pokemon?");
     else if(bag_quantity(p->bag,BAG_SHELL_BOX)) snprintf(info,sizeof(info),"Shells   %d",bag_shells(p->bag));
     else snprintf(info,sizeof(info),"Party   %d / 6",party_count(p->party));
@@ -215,14 +229,14 @@ static void display_bag(const Pack *p,bool female,int pulse) {
         int offset=n>PACK_ROWS?(148-h)*p->first[k]/(n-PACK_ROWS):0;
         fill(188,59+offset,2,h,n>PACK_ROWS?PAGE:RGB(0x607594));
     }
-    bool target=p->screen==PACK_USE || p->screen==PACK_GIVE || p->screen==PACK_PP || p->screen==PACK_QUANTITY;
+    bool target=p->screen==PACK_USE || p->screen==PACK_GIVE || p->screen==PACK_PP || p->screen==PACK_QUANTITY || p->screen==PACK_EXCHANGE;
     for(int i=0;i<PACK_ROWS;i++) {
         int y=55+i*26;
         const PartyMon *raw=party_peek(p->party,i);
         if(raw) {
             BattleMon m;
             pack_member_view(p,i,&m);
-            if(target && i==p->mon) round_rect(8,y,28,25,GILT);
+            if((target || offer) && i==p->mon) round_rect(8,y,28,25,GILT);
             if(party_is_egg(raw))mon_icon(raw,14,y+4,1,pulse);
             else {
                 monster_stamp(fb,m.species,party_shiny(raw),6,y,28,19,m.hp?pulse:0);
@@ -244,6 +258,14 @@ static void display_bag(const Pack *p,bool female,int pulse) {
         if(text_width(name,false)>105)ui_paragraph(48,y+1,105,2,name,bg,fg,false);
         else ui_left(48,y+7,name,bg,fg,text_width(name,true)<=105);
         int q=bag_stack(p->bag,k,index);
+        if(p->screen==PACK_MOVE && index==p->origin) {
+            fill(43,y+2,3,21,MINT);
+        }
+        if(k==BAG_KEY && id==p->registered) {
+            uint16_t hot=chosen?DEEP:GILT;
+            round_rect(151,y+5,29,15,hot);
+            ui_center(165,y+8,"L+R",hot,chosen?PAGE:TYPE,false);
+        }
         if(k!=BAG_KEY) {
             snprintf(info,sizeof(info),"%d",q);
             ui_right(179,y+8,info,bg,fg,false);
@@ -305,6 +327,29 @@ static void display_bag(const Pack *p,bool female,int pulse) {
             }
         }
     }
+    if(offer) {
+        menu_footer(female,"L / R   Pockets",n?"Give":"",true);
+        return;
+    }
+    if(p->screen==PACK_EXCHANGE) {
+        char name[PARTY_NAME_SIZE];
+        party_name(party_peek(p->party,p->mon),name);
+        round_rect(27,60,266,144,DEEP);
+        round_rect(29,62,262,140,PAGE);
+        snprintf(info,sizeof(info),"Swap %s's held item?",name);
+        ui_center(160,73,info,PAGE,TYPE,text_width(info,true)<238);
+        for(int i=0;i<2;i++) {
+            int y=93+34*i;
+            uint16_t id=i?p->offered:p->held;
+            ui_left(44,y+8,i?"Give":"Holding",PAGE,TYPE,false);
+            bag_icon(id,fb,96,y,1);
+            member_name(130,y+7,146,bag_display_name(id),PAGE,TYPE);
+        }
+        fill(44,158,232,1,PALE);
+        bag_yes_no(169,p->choice);
+        menu_footer(female,"Left / Right   Choose","OK",true);
+        return;
+    }
     if(p->screen==PACK_PP) {
         BattleMon m;
         pack_member_view(p,p->mon,&m);
@@ -317,6 +362,29 @@ static void display_bag(const Pack *p,bool female,int pulse) {
             words[count++]=values[j];
         }
         command_list(42,111,164,words,count,p->move);
+    }
+    if(p->screen==PACK_MOVE) {
+        snprintf(info,sizeof(info),"Place %s",bag_display_name(bag_id(p->bag,k,p->origin)));
+        menu_footer(female,info,"Place",true);
+        return;
+    }
+    if(p->screen==PACK_TOSS || p->screen==PACK_DISCARD) {
+        bool ask=p->screen==PACK_DISCARD;
+        round_rect(32,78,256,80,DEEP);
+        round_rect(34,80,252,76,PAGE);
+        bag_icon(pack_item(p),fb,45,88,1);
+        ui_left(76,93,bag_display_name(pack_item(p)),PAGE,TYPE,true);
+        snprintf(info,sizeof(info),"x %u",p->quantity);
+        ui_right(270,93,info,PAGE,TYPE,true);
+        if(ask) {
+            ui_left(48,128,"Throw away?",PAGE,TYPE,true);
+            bag_yes_no(123,p->choice);
+        } else {
+            ui_center(160,117,"Toss how many?",PAGE,TYPE,true);
+            ui_center(160,137,"Up / Down    1        Left / Right    10",PAGE,TYPE,false);
+        }
+        menu_footer(female,ask?"":"Z   Maximum","OK",true);
+        return;
     }
     if(p->screen==PACK_QUANTITY) {
         const PartyMon *raw=party_peek(p->party,p->mon);
@@ -334,6 +402,7 @@ static void display_bag(const Pack *p,bool female,int pulse) {
         menu_footer(female,"Z   Maximum","Use",true);
         return;
     }
-    menu_footer(female,target?(p->screen==PACK_PP?(bag_pp_target(pack_item(p))?"Choose a move":"Replace which move?"):"Choose a member"):
-        p->battle?"L / R    Pockets":"Z   Party     L / R   Pockets",n?"Select":"",true);
+    menu_footer(female,target?(p->screen==PACK_PP?"Choose a move":"Choose a member"):
+        p->battle?"L / R    Pockets":k==BAG_TMS || n<2?"Z   Party     L / R   Pockets":
+        "Z Party   C< Sort   C-Up Move",n?"Select":"",true);
 }

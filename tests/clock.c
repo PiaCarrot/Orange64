@@ -74,10 +74,27 @@ int main(void) {
                 int night=seconds<4*3600 || seconds>=20*3600;
                 const int coast=night?MUSIC_ROUTE_NIGHT:MUSIC_ROUTE;
                 const int early=night?MUSIC_EARLY_ORANGE_ROUTE_NIGHT:MUSIC_EARLY_ORANGE_ROUTE;
-                const int expected[AREAS]={MUSIC_VALENCIA,coast,coast,coast,
+                const int east=night?MUSIC_SOME_ROUTE_ORANGE_NIGHT:MUSIC_SOME_ROUTE_ORANGE;
+                const int cove=night?MUSIC_SQUISHY_NIGHT:MUSIC_SQUISHY;
+                const int pinkan=night?MUSIC_PINKAN_ISLAND_NIGHT:MUSIC_PINKAN_ISLAND;
+                const int expected[]={MUSIC_VALENCIA,coast,coast,coast,
                     MUSIC_SMALL_TOWN_ORANGE,early,early,MUSIC_TANGELO_JUNGLE,early,
-                    MUSIC_MIKAN_ISLAND,MUSIC_RANCH_THEME,MUSIC_NATIONAL_PARK,MUSIC_MT_MOON};
+                    MUSIC_MIKAN_ISLAND,MUSIC_RANCH_THEME,MUSIC_NATIONAL_PARK,MUSIC_MT_MOON,
+                    east,east,MUSIC_CIANWOOD_CITY,MUSIC_ROUTE_69,MUSIC_RANCH_THEME,MUSIC_MORO_ISLAND,
+                    MUSIC_CRYSTAL_CAVE,MUSIC_CRYSTAL_CAVE,MUSIC_MORO_ISLAND,
+                    MUSIC_CRYSTAL_CAVE,MUSIC_CRYSTAL_CAVE,cove,cove,pinkan,
+                    // Route 56 West through Route 59 share the coast theme.
+                    cove,cove,cove,cove,cove,cove,cove,cove,cove,cove,cove,MUSIC_MORO_ISLAND,
+                    MUSIC_UNION_CAVE,MUSIC_UNION_CAVE,MUSIC_UNION_CAVE,
+                    MUSIC_UNION_CAVE,MUSIC_UNION_CAVE,MUSIC_UNION_CAVE,
+                    MUSIC_NONE,MUSIC_NONE,
+                    MUSIC_MT_NAVEL,MUSIC_MT_NAVEL,MUSIC_MT_NAVEL,MUSIC_GYM};
+                _Static_assert(sizeof(expected)/sizeof(*expected)==AREAS,"Check each new field's music");
                 assert(island_music(&g)==expected[area]);
+                g.blood_moon=true;
+                int after=area>=FUKUHARA_1F && area<=FUKUHARA_B3F?MUSIC_BLOOD_MOON:expected[area];
+                assert(island_music(&g)==after);
+                g.blood_moon=false;
             }
             g.area=VALENCIA;
         }

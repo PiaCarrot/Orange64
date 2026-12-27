@@ -1,4 +1,4 @@
-// VS and Rocket title marks are the only bitmaps. Use the dormant HUD
+// The VS bitmap and Rocket scanlines share the dormant HUD
 // scratch space for a single 800-byte DMA, never a second scene buffer.
 enum { CARD_BYTES=800, VS_WHITE=0xffff, VS_RED=0xb001, VS_INK=1 };
 static const uint8_t *match_mark(bool rocket) {
@@ -103,6 +103,31 @@ static void match_versus(const Adventure *a,float t) {
     }
 }
 
+// DMA one pair of fixed-point edges per line. The two rounded boundaries
+// need fractional coverage, but most of the logo is a few solid spans.
+static uint16_t rocket_dim(uint16_t ink,int k) {
+    return (((ink&0xf800)*k>>8)&0xf800) | (((ink&0x7c0)*k>>8)&0x7c0) |
+           (((ink&0x3e)*k>>8)&0x3e) | 1;
+}
+
+static void rocket_span(int y,int start,int end,int shine,uint16_t ink,int fade) {
+    int a=(start+255)>>8,b=end>>8;
+    fill(76+a,40+y,b-a,1,ink);
+    if(shine>=a-20 && shine<b+20) {
+        static const uint8_t w[]={20,12,6,2};
+        static const uint16_t c[]={RGB(0xf7181c),RGB(0xff352b),RGB(0xff6043),RGB(0xffaf83)};
+        for(int i=0;i<4;i++) {
+            int l=shine-w[i],r=shine+w[i];
+            if(l<a)l=a;
+            if(r>b)r=b;
+            if(l<r)fill(76+l,40+y,r-l,1,rocket_dim(c[i],fade));
+        }
+    }
+    uint16_t *line=fb+320*(40+y)+76;
+    if(start&255)line[a-1]=rocket_dim(line[a],256-(start&255));
+    if(end&255)line[b]=rocket_dim(line[b-1],end&255);
+}
+
 static void match_rocket(float t) {
     if(t<DUEL_ROCKET_CUT) {
         // Walk the 20x18 border clockwise, then step inward.
@@ -120,13 +145,20 @@ static void match_rocket(float t) {
         }
         return;
     }
-    const uint8_t *r=match_mark(true);
-    int rows=8*(1+(int)((t-DUEL_ROCKET_CUT)*20));
-    int shade=(int)(26*(1-smooth_unit((t-1.32f)/.22f)));
+    const uint16_t *edge=(const uint16_t *)match_mark(true);
+    int rows=1+(int)((t-DUEL_ROCKET_CUT)*348);
+    int fade=(int)(256*(1-smooth_unit((t-1.32f)/.22f)));
+    int shine=(int)((t-.84f)*560)-25;
     fill(0,0,320,240,VS_INK);
-    for(int y=0;y<rows && y<80;y++)
-        for(int x=0;x<80;x++)if(r[y*10+x/8]&(128>>(x&7)))
-            fill(80+2*x,40+2*y,2,2,(shade<<11)|1);
+    int stem=edge[0];
+    for(int y=0;y<rows && y<160;y++) {
+        int left=edge[2*y],right=edge[2*y+1];
+        uint16_t red=((30-y/24)<<11) | (y<78?0x85:0x43);
+        uint16_t ink=rocket_dim(rows-y<=2?RGB(0xff6454):red,fade);
+        int gleam=shine-y/2;
+        rocket_span(y,0,left==stem?right:stem,gleam,ink,fade);
+        if(left!=stem)rocket_span(y,left,right,gleam,ink,fade);
+    }
 }
 
 void hud_versus(surface_t *frame,const Adventure *a,float age) {

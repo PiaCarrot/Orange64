@@ -61,9 +61,9 @@ static void loft_walls(void) {
 }
 
 static void loft_floor(void) {
-    house_boards(true);
-    wall(room_x(-.5f),-.356f,room_z(5.5f),8*CELL,.356f,0x714130);
-    top_tile(IT_WOVEN_RUG,2.26f,3.09f,.026f,2.44f,1.79f,0xf8faff);
+    house_boards(ROOM_HOME_2F,8,6);
+    floor_edge(0,6,8,0x714130);
+    bound_mat(IT_WOVEN_RUG,2.26f,3.09f,.026f,2.44f,1.79f,0xf8faff);
 }
 
 static void loft_stairs(void) {
@@ -87,58 +87,96 @@ static void loft_stairs(void) {
     cuboid(7,1.18f,.024f,.98f,.04f,.035f,0xffce83);
 }
 
+#pragma GCC push_options
+#pragma GCC optimize ("Os")
 static void loft_table(float x,float z,float y,float w,float d) {
-    cuboid(x,z+.061f,.005f,w+.072f,d+.056f,.011f,0x6c502f);
     for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2) {
-        float u=x+(w*.5f-.108f)*i,v=z+(d*.5f-.111f)*j;
-        cuboid(u,v,.021f,.107f,.107f,y-.116f,0x9b6037);
-        cuboid(u,v,.065f,.119f,.119f,.055f,0x593521);
+        float u=x+(w*.5f-.123f)*i,v=z+(d*.5f-.127f)*j;
+        disc(room_x(u),.033f,room_z(v),.16f,.128f,0x69402c);
+        joinery(u,v,y-.143f,.093f,0xb5723b);
     }
-    cuboid(x,z,y-.239f,w-.145f,d-.11f,.146f,0x814628);
-    cuboid(x,z,y-.117f,w,d,.066f,0xc17e43);
-    cuboid(x,z,y-.051f,w+.025f,d+.024f,.051f,0xe6b360);
-    cuboid(x,z,y,w-.072f,d-.054f,.006f,0xf1c580);
+    cuboid(x,z,y-.262f,w-.142f,d-.164f,.152f,0x714128);
+    float face=z+d*.5f-.065f;
+    for(int i=-1;i<=1;i+=2)
+        drawer_face(x+i*(w-.332f)*.25f,face,y-.271f,(w-.378f)*.5f,.156f,0xcc8143);
+    cuboid(x,z,y-.119f,w-.037f,d-.038f,.076f,0xb26935);
+    cuboid(x,z,y-.046f,w+.004f,d+.003f,.034f,0xffcb75);
+    top_tile(IT_KOA,x,z,y,w,d,0xffefc9);
 }
 
 static void loft_equipment(void) {
     loft_table(2.50f,1.01f,.869f,1.888f,.817f);
-    tube_set(2,.886f,.883f,true);
-    notebook(room_x(2.974f)-origin_x,room_z(1.15f)-origin_z,.881f);
-    volumes(3.57f,.93f,.885f,6,.873f);
+    tube_set(2,.886f,.875f,true);
+    // The notebook, clothbound books and lamp sit beside the keyboard.
+    notebook(2.974f*CELL,1.179f*CELL,.878f);
+    for(int j=0;j<5;j++) {
+        float x=2.642f+.079f*j,h=.222f+.031f*((j*2)%5);
+        Color c=(Color[]){0x3a8997,0xda6651,0xe7b434,0x576180,0x659157}[j];
+        cuboid(x,.765f,.872f,.075f,.196f,h,c);
+        wall(room_x(x-.023f),.875f+h*.753f,room_z(.872f),.059f,.023f,0xffe1a0);
+    }
+    crock(3.23f,.777f,.874f,.159f,.061f,1,.73f,0x367777,0x9dceb8);
+    cuboid(3.25f,.78f,.928f,.058f,.054f,.442f,0xa97630);
+    cuboid(3.201f,.788f,1.364f,.138f,.056f,.047f,0xb08645);
+    crock(3.135f,.82f,1.19f,.204f,.217f,.986f,.378f,0x439e97,0xffdf88);
+    disc(room_x(3.135f),1.195f,room_z(.82f),.201f,.201f,0xffce74);
     tv_stand(4);
-    fixture(IT_LOFT_BOOKCASE,5,1,.99f,.81f,2.23f,0xf2c994);
+    cabinet(5,.99f,.81f,2.23f,0xd4934e,true);
 }
 
-static void loft_bed(void) {
-    // The pillow and rolled edge of the duvet stand proud of the bed.
-    cuboid(.027f,4.525f,.006f,1.021f,1.922f,.032f,0x543627);
-    cuboid(0,4.52f,.081f,.904f,1.826f,.298f,0x8d5436);
-    wood_trim(0,4.52f,.306f,.975f,1.902f,.118f);
-    cuboid(0,4.52f,.418f,.939f,1.871f,.224f,0xf4dcb9);
-    wood_trim(0,3.569f,.06f,.965f,.075f,.922f);
-    for(int i=-1;i<=1;i+=2) {
-        cuboid(i*.411f,3.588f,.12f,.111f,.108f,.953f,0xb27343);
-        cuboid(i*.411f,3.588f,1.038f,.14f,.14f,.071f,0xf1c280);
-    }
-    cuboid(0,3.876f,.637f,.793f,.392f,.134f,0xffe5be);
-    cuboid(0,3.875f,.757f,.708f,.328f,.069f,0xfff5dc);
-    float a=room_x(-.392f),b=room_x(.392f);
-    static const Color quilt[]={0xfdeac0,0xffcf88,0xed6d3d,0xff9a50,0xffedbe,0xe4673d};
-    static const float seam[]={4.14f,4.29f,4.36f,5.01f,5.11f,5.21f,5.405f};
-    for(int j=0;j<6;j++) {
-        float v=room_z(seam[j]),t=room_z(seam[j+1]);
-        float y=j?.719f:.775f;
-        floor_rect(a,y,v,b-a,t-v,quilt[j]);
-        for(int k=0;k<2;k++) {
-            float p=k?b:a,r=room_x(k?.486f:-.486f);
-            gradient(P(p,y,v),P(p,y,t),P(r,y-.081f,t),P(r,y-.081f,v),quilt[j],shade(quilt[j],215));
-            gradient(P(r,y-.081f,v),P(r,y-.081f,t),P(r,.427f,t),P(r,.427f,v),shade(quilt[j],214),shade(quilt[j],157));
+// A continuous cross section tucks over both sides of the mattress.
+// The changing height at the top creates a folded cuff at the pillow
+// and a rounded fall at the foot, even from the low introductory lens.
+static void loft_duvet(bool pika) {
+    static const float edge[]={4.057f,4.12f,4.196f,4.251f,4.297f,4.339f,4.844f,4.994f,5.078f,5.139f,5.302f,5.373f,5.42f};
+    static const float crown[]={.714f,.809f,.822f,.791f,.725f,.741f,.749f,.74f,.744f,.747f,.737f,.719f,.677f};
+    static const Color yarn[]={0xf1d39b,0xfff3d1,0xffe5bc,0xe99c6d,0xb64229,0xf56b37,
+                               0xff8a3e,0xffdfa1,0xfff2d2,0xf16437,0xe15433,0xbf4532};
+    for(int j=0;j<12;j++) {
+        // One strip uses a pair of nine-point profiles.
+        if(count+18>BATCH)submit();
+        int start=count;
+        Color dye=yarn[j];
+        for(int end=0;end<2;end++) {
+            float high=crown[j+end],z=room_z(edge[j+end]);
+            for(int i=-4;i<=4;i++) {
+                int k=i<0?-i:i;
+                float u=(float[]){0,.289f,.407f,.471f,.484f}[k];
+                float y=k==4?.368f:k==3?high-.109f:k==2?high-.033f:k?high-.011f:high;
+                int tone=(int[]){255,248,235,202,154}[k];
+                vertex(P(room_x(i<0?-u:u),y,z),shade(dye,tone));
+            }
+        }
+        for(int i=start;i<start+8;i++) {
+            face(i,i+1,i+10);face(i,i+10,i+9);
         }
     }
-    cuboid(0,4.215f,.638f,.808f,.151f,.135f,0xffebd0);
-    cuboid(0,5.405f,.421f,.971f,.065f,.296f,0xd96332);
-    wood_trim(0,5.421f,.085f,.98f,.089f,.41f);
+    if(pika)top_tile(IT_GL_QUILT,0,4.862f,.759f,.795f,.993f,0xffffff);
+    float front=room_z(5.427f);
+    gradient(P(room_x(-.467f),.678f,front),P(room_x(.467f),.678f,front),
+             P(room_x(.472f),.36f,front+.014f),P(room_x(-.472f),.36f,front+.014f),0xdb5432,0xa3382b);
 }
+
+static void loft_bed(bool pika) {
+    floor_rect(room_x(-.446f),.027f,room_z(3.566f),1.225f,2.387f,0x563122);
+    cuboid(0,4.5f,.147f,.867f,1.797f,.219f,0x82482f);
+    wood_trim(0,4.5f,.247f,.958f,1.857f,.136f);
+    cushion(0,4.497f,.364f,.941f,1.832f,.316f,0xffebcc);
+    for(int i=-1;i<=1;i+=2) {
+        float x=i*.413f;
+        cuboid(x,3.565f,0,.116f,.112f,1.096f,0xa66436);
+        wood_trim(x,3.565f,1.041f,.146f,.14f,.094f);
+        cuboid(x,5.399f,0,.113f,.111f,.532f,0x925029);
+        wood_trim(x,5.399f,.469f,.131f,.139f,.069f);
+        cuboid(i*.467f,4.465f,.123f,.028f,1.743f,.164f,0xb57338);
+    }
+    for(int i=-2;i<=2;i++)cuboid(i*.147f,3.565f,.314f,.121f,.059f,.724f,0xba7340);
+    wood_trim(0,3.569f,.931f,.883f,.106f,.094f);
+    wood_trim(0,5.426f,.156f,.917f,.087f,.239f);
+    cushion(0,3.841f,.613f,.802f,.456f,.219f,0xffe9bb);
+    loft_duvet(pika);
+}
+#pragma GCC pop_options
 
 static void bedroom(const Game *g,const Adventure *a,surface_t *surface) {
     const Story *s=&a->story;
@@ -151,13 +189,14 @@ static void bedroom(const Game *g,const Adventure *a,surface_t *surface) {
     float yaw=.751f*reveal;
     float aim_x=3.5f-1.063f*reveal,aim_z=3.067f-.093f*reveal;
     float y=1.264f-.369f*reveal;
-    monsters_unload();
+    bool tentacool=curio_purchased(a,7) && monster_load(0,BD_TENTACOOL,false);
+    if(!tentacool)monsters_unload();
     begin_stage(g,surface,P(aim_x*CELL,y,aim_z*CELL),yaw,pitch,dist,44,false);
     loft_floor();
     loft_walls();
     loft_stairs();
     loft_equipment();
-    loft_bed();
+    loft_bed(curio_purchased(a,9));
     loft_table(4.5f,4,.854f,1.928f,.894f);
     // Keep the left side free for Mom's doll.
     notebook(4.94f*CELL,3.94f*CELL,.862f);
@@ -171,8 +210,10 @@ static void bedroom(const Game *g,const Adventure *a,surface_t *surface) {
                    4,4,.88f,.74f,.90f,0xffffff);
     }
     disc(room_x(hero->x),.044f,room_z(hero->z),.427f,.271f,0x614438);
+    if(tentacool)disc(room_x(4.482f),.882f,room_z(4.056f),.217f,.14f,0x865344);
     begin_models();
+    if(tentacool)monster_draw(0,4.482f*CELL,.887f,4.056f*CELL,-.37f,.666f,.72f);
     actors_begin();
-    room_person(g,hero,false,false,dist,0,hero,0);
+    room_person(g,hero,false,false,dist,0,hero,0,12.5f);
     finish_display();
 }

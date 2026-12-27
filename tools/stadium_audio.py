@@ -138,7 +138,7 @@ Nylon guitar|Hat short|Hat long|Snare soft|Bell mallet|Side stick|Electric bass|
 Baritone sax|Tom hit|Synth bass""".replace('\n','|').split('|')
 
 def checked_samples(data):
-    from soundfont import Sample
+    from audio.soundfont import Sample
     bank=[]
     for wave in waves(data):
         if wave.loop:
@@ -156,7 +156,7 @@ def checked_samples(data):
     return bank
 
 def export(path):
-    from soundfont import write_bank,Zone,wav
+    from audio.soundfont import write_bank,Zone,wav
     from zipfile import ZIP_DEFLATED
     from csv import writer
     from io import StringIO

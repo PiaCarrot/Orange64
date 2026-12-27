@@ -1,5 +1,6 @@
 // Close cameras share field units, the RSP vertex ring and lighting.
 // They leave the field viewport and the streamed terrain window intact.
+static float lens_bank;
 static void begin_stage(const Game *g,surface_t *surface,Pt target,
                         float bearing,float pitch,float distance,float fov,bool outdoor) {
     static T3DViewport stage;
@@ -15,7 +16,15 @@ static void begin_stage(const Game *g,surface_t *surface,Pt target,
     fm_vec3_t eye={{(eye_x-origin_x)*SCALE,eye_y*SCALE,(eye_z-origin_z)*SCALE}};
     fm_vec3_t at={{target.x*SCALE,target.y*SCALE,target.z*SCALE}};
     t3d_viewport_set_projection(&stage,T3D_DEG_TO_RAD(fov),SCALE*.3f,SCALE*112.f);
-    t3d_viewport_look_at(&stage,&eye,&at,&(fm_vec3_t){{0,1,0}});
+    // Only Wingull's point of view banks. Reset after the one viewport
+    // so a skipped flight cannot tilt the next shot or a battle.
+    fm_vec3_t up={{0,1,0}};
+    if(lens_bank) {
+        float s=sinf(lens_bank);
+        up=(fm_vec3_t){{cs*s,cosf(lens_bank),-sn*s}};
+        lens_bank=0;
+    }
+    t3d_viewport_look_at(&stage,&eye,&at,&up);
     rdpq_attach(surface,display_get_zbuf());
     t3d_frame_start();
     t3d_viewport_attach(&stage);
@@ -42,7 +51,7 @@ static void begin_models(void) {
     // Give the skinning pass its own four sectors. The CPU can work on
     // poses while Tiny3D finishes reading the ground and props. No
     // mid-frame RDP fence or simultaneous reuse of the vertex ring.
-    monsters_begin(overworld_borrow(2,RING*16),RING);
+    monsters_begin(overworld_borrow(2,STAGE_RING_BYTES),STAGE_RING_BYTES/16);
     monsters_eye(eye_x-origin_x,eye_y,eye_z-origin_z);
 }
 
@@ -91,19 +100,34 @@ static inline bool arena_background(float x,float z) {
 }
 static void glint(Pt p,float radius,float inset,Color ink);
 #include "stage_land.inc"
+#include "stage_radio.inc"
 
 static bool arena_prop(float x,float y,float z,float radius) {
     return arena_background(x,z) && in_frustum(x,y,z,radius,.385f);
 }
+#include "stage_snow.inc"
 // Lower the same moving ocean used by the field just below the level
 // combat plane. The flat tops of the reef stay aligned with planted feet.
-static bool swimming(const Battle *b,int i) {
-    const BdSpecies *s=bd_species(b->mon[i].species);
-    return s && (s->type[0]==BD_WATER || s->type[1]==BD_WATER ||
-                 s->type[0]==BD_FLYING || s->type[1]==BD_FLYING ||
-                 b->mon[i].ability==BD_LEVITATE);
-}
 #define REEF_Y (-.1171875f)
+// A radial shadow lets the ripples in the water texture show through.
+static void water_shadow(float x,float z,float radius) {
+    submit();
+    rdpq_mode_push();
+    rdpq_mode_zbuf(true,false);
+    rdpq_mode_combiner(RDPQ_COMBINER_SHADE);
+    rdpq_mode_blender(RDPQ_BLENDER_MULTIPLY);
+    const Color ink=0x081637;
+    vertex(P(x,.017f,z),ink);
+    *t3d_vertbuffer_get_color(vtx,cursor)=(ink<<8)|159;
+    for(int i=0;i<8;i++) {
+        vertex(P(x+1.23f*radius*dx[i],.017f,z+.96f*radius*dz[i]),ink);
+        *t3d_vertbuffer_get_color(vtx,cursor+1+i)=ink<<8;
+        face(0,i+1,1+((i+1)&7));
+    }
+    submit();
+    rdpq_mode_pop();
+}
+
 static void battle_reef(float x,float z,float w,float d,int k) {
     Pt rim[8];
     for(int i=0;i<8;i++) {
@@ -127,13 +151,72 @@ static void battle_reef(float x,float z,float w,float d,int k) {
     tex(BASALT,32,0,32,32,P(x-r*w,y,z-r*d),P(x+r*w,y,z-r*d),
         P(x+r*w,y,z+r*d),P(x-r*w,y,z+r*d),0xf7ffff,0xadf9ff);
 }
-static void sea_arena(const Duel *d) {
+// The arena is inside the same rock chamber used on foot. Draw a
+// sloping curtain through the far wall, then two down to the plunge pool.
+// The spray is in world space so the camera can orbit behind either side.
+static void lake_fall(float x,float z,float now,bool foam) {
+    if(!arena_background(x,z) || !in_frustum(x,2.7f,z-1,4.85f,.385f))return;
+    if(!foam) {
+        static const float rear[]={6.1f,2.16f,1.02f,0};
+        static const float rise[]={4.8f,4.8f,4.37f,0};
+        static const float width[]={1.17f,1.17f,1.2f,1.48f};
+        static const Color tint[]={0x28516f,0xdafaff,0x80daff,0xdcffff};
+        int top=(int)(-fmodf(42*now,32.f)*32);
+        if(count>BATCH-12)submit();
+        for(int k=0;k<3;k++) {
+            int base=top+(k==2?49:16)*32;
+            for(int i=1;i>=-1;i-=2) {
+                int u=(16+i*16)*32;
+                uv_point(P(x+i*width[k],rise[k],z-rear[k]),u,top,tint[k]);
+                uv_point(P(x+i*width[k+1],rise[k+1],z-rear[k+1]),u,base,tint[k+1]);
+            }
+            top=base;
+        }
+        return;
+    }
+    for(int i=0;i<10;i++) {
+        float u=x-1.35f+.30f*i;
+        float f=fmodf(now*(1.13f+.04f*(i%3))+i*.39f,1.f);
+        float w=.24f+.06f*wave_sin(now*5+i);
+        float y=.19f+.14f*f;
+        float v=z+.69f+.19f*wave_sin(now*2.9f+i);
+        gradient(P(u-w,y,z-.09f),P(u+w,y,z-.09f),P(u+w,.034f,v),P(u-w,.034f,v),
+                 0xf9ffff,0x4788d0);
+        if(i%2==0)glint(P(u,.07f+2.76f*f*(1-f),z+.8f*f),.085f*(1-f),.03f,0xcdffff);
+    }
+}
+
+static void lake_water(float now,bool falls) {
+    // Fade to indigo along the shore with two pools of reflected light.
+    for(int i=-4;i<4;i++)for(int j=-4;j<4;j++) {
+        float x=origin_x+4*i,z=origin_z+4*j;
+        if(!in_frustum(x+2,0,z+2,3.f,.385f))continue;
+        if(count>BATCH-4)submit();
+        for(int n=0;n<4;n++) {
+            int u=i+1-(n>>1),v=j+(n&1);
+            Color ink=color_mix(0x4287d6,0x182752,(int)(ease(u*u+v*v,2,9)*220));
+            if(falls && abs(u)==1 && v==-2)ink=0x91e4fe;
+            uv_point(P(origin_x+4*u,0,origin_z+4*v),u*32*32,v*28*32,ink);
+        }
+    }
+    if(falls)for(int i=-1;i<=1;i+=2)lake_fall(origin_x+i*4.5f,origin_z-8.2f,now,false);
+}
+
+#include "stage_pond.inc"
+
+static void sea_arena(const Duel *d,int terrain) {
+    const Battle *b=&d->battle;
+    bool cave=b->environment==BENV_CAVE;
+    bool falls=cave && game->area==CRYSTAL_B1F;
+    bool pond=on_pond(b);
     submit();
+    if(cave)cave_arena(terrain,d->clock,true);
     y_base=REEF_Y;
     t3d_state_set_drawflags(T3D_FLAG_SHADED|T3D_FLAG_DEPTH|T3D_FLAG_TEXTURED|T3D_FLAG_NO_LIGHT);
     rdpq_mode_filter(FILTER_BILINEAR);
     bind_ocean();
-    for(int i=-3;i<3;i++)for(int j=-3;j<3;j++) {
+    if(cave)lake_water(d->clock,falls);
+    else for(int i=-3;i<3;i++)for(int j=-3;j<3;j++) {
         int x=origin_x+16*i,z=origin_z+16*j;
         if(in_frustum(x+8,0,z+8,11.5f,.385f))open_sea(x,z,16);
     }
@@ -145,23 +228,24 @@ static void sea_arena(const Duel *d) {
         {-7,-9,9},{-6,-10,4},{-5,-9,3},{1,-17,6},{3,-16,4},
         {8,-8,6},{9,-10,11},{7,-9,3},{-8,5,8},{-7,4,4},{4,13,7},{6,14,5}
     };
-    for(unsigned i=0;i<sizeof(reef)/sizeof(*reef);i++) {
+    if(falls)for(int i=-1;i<=1;i+=2)lake_fall(origin_x+i*4.5f,origin_z-8.2f,d->clock,true);
+    if(!cave && !pond)for(unsigned i=0;i<sizeof(reef)/sizeof(*reef);i++) {
         float x=origin_x+reef[i][0],z=origin_z+reef[i][1],h=reef[i][2]*.17f;
         if(!arena_prop(x,.6f,z,2.20f))continue;
         basalt(x,z,.46f+.48f*h,.5f+.29f*h,h,i*1.2f,seed(i,45),true,1);
     }
-    for(int j=0;j<34;j++) {
+    if(!cave && !pond)for(int j=0;j<34;j++) {
         unsigned h=seed(j,561);
         int x=origin_x-9+(int)((h>>2)%18),z=origin_z-15+(int)((h>>12)%22);
         if(in_frustum(x,0,z,1.2f,.385f))ocean(x,z,'~',(h&~7u)|1u);
     }
     y_base=0;
-    const Battle *b=&d->battle;
+    if(pond)pond_banks();
     for(int i=0;i<(b->doubles?4:2);i++) {
         float x,z;
         duel_position(d,i,&x,&z);
         if(!in_frustum(origin_x+x,0,origin_z+z,2.35f,.385f))continue;
-        if(!swimming(b,i)) {
+        if(duel_footing(duel_species(d,i))==DUEL_REEF) {
             float sign=i&1?-1:1;
             battle_reef(origin_x+x-.12f*sign,origin_z+z+.17f*sign,
                         b->doubles?.88f:1.55f,b->doubles?1.38f:1.53f,i);
@@ -170,7 +254,11 @@ static void sea_arena(const Duel *d) {
 }
 
 static void battle_ground(int area,float bearing,int terrain,bool beach,const Duel *d) {
-    if(d->battle.environment==BENV_CAVE) {cave_arena(terrain,d->clock);return;}
+    if(radio_stage(d)) {radio_arena(terrain,d->clock);return;}
+    if(haunted_stage(d)) {derelict_arena(terrain,d->clock);return;}
+    int winter=winter_stage(area,d);
+    if(winter) {winter_arena(winter,terrain,d->clock);return;}
+    if(d->battle.environment==BENV_CAVE) {cave_arena(terrain,d->clock,false);return;}
     if(mikan_stage(d)) {pool_stage(d,terrain);return;}
     if(jungle_stage(d)) {jungle_arena(terrain);return;}
     float u=origin_x,v=origin_z;
@@ -308,6 +396,7 @@ static void duel_motions(const Duel *d) {
 }
 #include "versus_stage.inc"
 #include "rival_view.inc"
+#include "stage_deep.inc"
 #include "stage_trainers.inc"
 #include "stage_safari.inc"
 #include "stage_mega.inc"
@@ -317,13 +406,20 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
     bool event=b->phase==BATTLE_EVENT;
     BattleEventKind kind=event?b->event.kind:BE_NONE;
     float t=d->elapsed;
+    bool deep=b->environment==BENV_UNDERWATER;
     bool sea=b->surfing || b->fishing || b->environment==BENV_WATER;
     bool beach=b->environment==BENV_SAND;
-    bool cave=b->environment==BENV_CAVE;
+    int winter=winter_stage(g->area,d);
+    bool cave=b->environment==BENV_CAVE || winter==WINTER_ICE;
     bool gym=mikan_stage(d);
+    bool studio=radio_stage(d) || haunted_stage(d);
     bool jungle=!sea && jungle_stage(d);
-    Color penumbra=cave?0x1d132c:gym?0x828b8c:sea?0x635c62:jungle?0x38653e:beach?0xc99362:0x51864c;
-    Color shadow=cave?0x0d0618:gym?0x5b6474:sea?0x494555:jungle?0x244d32:beach?0xb27e54:0x406f47;
+    Color penumbra=deep?0x418e90:studio?0x29304c:cave?0x1d132c:gym?0x828b8c:sea?0x635c62:jungle?0x38653e:beach?0xc99362:0x51864c;
+    Color shadow=deep?0x205f70:studio?0x151f37:cave?0x0d0618:gym?0x5b6474:sea?0x494555:jungle?0x244d32:beach?0xb27e54:0x406f47;
+    if(winter) {
+        shadow=winter_shadow(winter);
+        penumbra=color_mix(shadow,winter==WINTER_PASS?0xe5ffff:0x8cd6fa,105);
+    }
     bool result=d->ending && d->trainer && b->result==BATTLE_WON;
     bool entry=result || (kind==BE_APPEARED && b->event.side!=3);
     bool reveal=kind==BE_SEND;
@@ -352,6 +448,10 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
     float tx=stand_x+(slide?5.12f*(1-progress):0)-2.72f*retreat;
     float tz=stand_z-.13f*ease(throw_time,2.03f,2.32f);
     float dir=3.55f-1.28f*ease(throw_time,.76f,1.48f)+.27f*ease(throw_time,1.88f,2.32f);
+    if(slide && b->guest_class) {
+        tx=paired_entry(progress);
+        dir-=.92f*ease(progress,.47f,.96f);
+    }
     if(entry && b->safari.active) {
         float mx,mz;
         duel_stand(d,0,&tx,&tz);
@@ -389,13 +489,15 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
             y[1]+=-1.95f*(1-progress)+1.25f*sinf(progress*3.141593f);
         } else if(slide)x[1]-=9.6f*(1-progress);
     }
+    DuelFooting footing[4]={0};
     for(int i=0;i<4;i++) {
         uint16_t id=duel_species(d,i);
         if(!id || !d->visible[i])continue;
+        if(sea || deep)footing[i]=duel_footing(id);
         if(reveal && d->incoming && i!=side)continue;
         if(capture && i!=held)continue;
         const PartyMon *appearance=duel_appearance(d,i);
-        bool ok=monster_load_gender(i,id,duel_shiny(d,i),appearance && (appearance->bytes[PM_FORM]&PARTY_FEMALE));
+        bool ok=monster_load_form(i,id,duel_shiny(d,i),appearance?appearance->bytes[PM_FORM]:0);
         assertf(ok,"Cannot load monster %d for battle",id);
         if(!(i&1) && bd_base_species(id)==BD_CHARIZARD)yaw[i]=2.201f;
         body[i]=duel_size(id);
@@ -411,10 +513,13 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
         if(effect->charging && (kind!=BE_USED || side!=i) &&
            (effect->last_move==BD_FLY || effect->last_move==BD_DIG ||
             effect->last_move==BD_DIVE || effect->last_move==BD_BOUNCE))h[i]=0;
-        if(sea && swimming(b,i)) {
+        if(deep && footing[i]!=DUEL_REEF)y[i]+=.22f+.113f*wave_sin(1.85f*d->clock+2.3f*i);
+        if(sea && footing[i]==DUEL_HOVER)y[i]+=.087f;
+        if(sea && footing[i]==DUEL_SWIM) {
             y[i]+=-.062f+.055f*sinf(d->clock*2.55f+2.3f*i);
             // Use the final scaled height on the way in and out.
             if(bd_base_species(id)==BD_GYARADOS)body[i].lift-=.31f;
+            else if(id==BD_ONIX_CRYSTAL)body[i].lift-=.072f;
         }
         doll[i]=duel_substitute(d,i);
         if(doll[i]) {
@@ -486,7 +591,7 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
     }
     for(int i=0;i<4;i++)y[i]+=body[i].lift*h[i];
     int thrower=d->demo==DUEL_PRIMA?ACT_PRIMA:ACT_ORANGE;
-    Game posed={.time=d->clock,.challenge=true,.distance=3,.dialog=-1,.throw_ball=throw_time};
+    Game posed={.time=d->clock,.underwater=deep,.challenge=true,.distance=3,.dialog=-1,.throw_ball=throw_time};
     float release_pos[3]={0};
     bool projectile=(first||swap||tutorial) && action>=DUEL_RELEASE;
     float arc=swap?DUEL_SWAP_ARC:DUEL_FIRST_ARC;
@@ -494,11 +599,13 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
     if(capture && cast>=0 && cast<.51f) {
         Game release=posed;
         release.throw_ball=DUEL_COCK+DUEL_RELEASE;
+        if(deep)release.time-=cast;
         actor_throw_grip(&release,ACT_ORANGE,dir,tx,tz,release_pos);
     }
     if(projectile && u<1) {
         Game release=posed;
         release.throw_ball=DUEL_COCK+DUEL_RELEASE;
+        if(deep)release.time-=action-DUEL_RELEASE;
         actor_throw_grip(&release,thrower,swap?2.53f:2.54f,stand_x,stand_z-.13f,release_pos);
     }
     Pt travel=P(release_pos[0]*(1-u)+x[outgoing]*u,
@@ -528,7 +635,7 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
     // Starfall is local scenery. A move may replace Misty Terrain without
     // turning off the sky. An actual storm still covers the stars.
     FieldWeather night={.age=g->weather.age+d->clock,.visible=SKY_STARFALL,.strength=1};
-    sky_battle=!cave && !gym && !b->tournament && !b->safari.active &&
+    sky_battle=!deep && !cave && !gym && winter!=WINTER_GYM && !studio && !b->tournament && !b->safari.active &&
                !sky.weather && field_starfall(g);
     if(sky_battle) {
         sky_weather=&night;
@@ -536,12 +643,15 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
         if(light.stars<196)light.stars=196;
         full_daylight=false;
     }
-    if(cave)chamber_light();
-    if(gym)full_daylight=true;
+    if(winter)winter_light(winter);
+    else if(cave)chamber_light();
+    if(gym || studio)full_daylight=true;
+    if(haunted_stage(d))derelict_light();
     sky_light(sky);
     squall_light(d);
     if(jungle)canopy_light();
-    begin_stage(g,surface,P(cam.x,cam.y,cam.z),cam.yaw,cam.pitch,cam.distance,42,!cave && !gym && !jungle);
+    if(deep)trench_light();
+    begin_stage(g,surface,P(cam.x,cam.y,cam.z),cam.yaw,cam.pitch,cam.distance,42,!deep && !cave && !gym && !jungle && !studio);
     // Project the actual camera-space centers after movement and recoil.
     for(int i=0;i<4;i++) {
         float dx=x[i]-cam.x,dy=y[i]+h[i]*body[i].center-cam.y,dz=z[i]-cam.z;
@@ -559,6 +669,11 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
             float ahead=sn*dx+cs*dz;
             float depth=cam.distance-ct*ahead-st*(y[i]+h[i]*body[i].center-cam.y);
             float radius=fminf(1.76f,h[i]*fmaxf(.40f,body[i].shadow));
+            // A submerged swimmer can fan its fins across Orange's
+            // kicking feet well outside its shadow. Keep her silhouette
+            // clear in the inspection shot, including the near 3/4 view.
+            if(deep && d->look.focus==LOOK_TRAINER)
+                radius=fminf(2.25f,fmaxf(radius,h[i]*body[i].reach)+.46f);
             if(depth<.43f || (ahead>.13f && fabsf(cs*dx-sn*dz)<radius &&
                (d->look.focus || depth<radius*1.5f)))h[i]=0;
         }
@@ -585,11 +700,12 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
         }
     }
     if((!mega || !mega_vista(t)) && (!slide || t>.48f)) {
-        if(sea) {
-            sea_arena(d);
+        if(deep)trench_arena(d->clock);
+        else if(sea) {
+            sea_arena(d,sky.terrain);
             if(trainer && (!entry || t>.60f)) {
                 if(b->surfing)surfboard(origin_x+tx,-.011f,origin_z+tz,2.69f);
-                else battle_reef(origin_x+tx,origin_z+tz,1.53f,1.06f,7);
+                else if(!on_pond(b))battle_reef(origin_x+tx,origin_z+tz,1.53f,1.06f,7);
             }
         } else battle_ground(g->area,cam.yaw,sky.terrain,beach,d);
     }
@@ -610,9 +726,11 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
         ball_spin(origin_x+travel.x,travel.y,origin_z+travel.z,.46f*(1-ease(u,.93f,1)),shell,
                   u*(first?9.424778f:12.56637f));
     }
-    if(trainer && (!entry || t>.60f))
-        disc(origin_x+tx,.008f,origin_z+tz,.41f,.28f,
-             cave?0x180e23:gym?0x755138:sea?0x6f665b:jungle?0x315d3c:0x507c3d);
+    if(trainer && (!entry || t>.60f)) {
+        if(deep)water_shadow(origin_x+tx,origin_z+tz,.51f);
+        else disc(origin_x+tx,.008f,origin_z+tz,.41f,.28f,
+                  winter?shadow:studio?0x151f37:cave?0x180e23:gym?0x755138:sea?0x6f665b:jungle?0x315d3c:0x507c3d);
+    }
     if((kind==BE_THROW && cast>=0) || kind==BE_SHAKE || kind==BE_CAUGHT) {
         float offset=cast;
         float u=kind==BE_THROW?ease(offset,0,.50f):1;
@@ -642,7 +760,9 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
         }
         ball_shell(bx,by+.019f*fabsf(rock),bz,.95f-.49f*(1-u),
                    d->ball?d->ball:BAG_POKE_BALL,spin,open);
-        disc(origin_x+x[held],.012f,origin_z+z[held],.22f,.165f,cave?0x180e23:sea?0x337e92:0x528848);
+        if(deep)water_shadow(origin_x+x[held],origin_z+z[held],.23f);
+        else disc(origin_x+x[held],.012f,origin_z+z[held],.22f,.165f,
+                  winter?shadow:studio?0x151f37:cave?0x180e23:sea?0x337e92:0x528848);
         if(kind==BE_CAUGHT && t<.79f) {
             // Three small glints emerge from the clasp and fall away.
             for(int i=-1;i<=1;i++) {
@@ -658,7 +778,7 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
         duel_position(d,held,&mx,&mz);
         safari_cast(d,release_pos,mx,mz,body[held]);
     }
-    TrainerPose line[3]={0};
+    TrainerPose line[4]={0};
     arrange_trainers(line,d,entry,progress,trainer,sea,shell);
     if(kind==BE_RECALL)ball_light(x[side],z[side],t,true);
     if(reveal)ball_light(x[side],z[side],t-duel_launch(d)+.055f,false);
@@ -715,10 +835,13 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
             float scale=moving?1-.78f*ease(y[i],.22f,3.55f):1;
             if(moving && (y[i]<-.36f || y[i]>4.4f))continue;
             float w=body[i].shadow*h[i]*scale;
-            if(sea && swimming(b,i)) {
+            if(deep)water_shadow(origin_x+x[i],origin_z+z[i],w);
+            else if(sea && footing[i]!=DUEL_REEF) {
                 y_base=REEF_Y;
-                disc(origin_x+x[i],.016f,origin_z+z[i],w,.71f*w,0x3181a3);
-                ripple(origin_x+x[i],origin_z+z[i],w+.065f*sinf(3*d->clock+i),.066f,0xf0ffff,0x24);
+                if(cave)w*=.73f;
+                water_shadow(origin_x+x[i],origin_z+z[i],w);
+                if(footing[i]==DUEL_SWIM)
+                    ripple(origin_x+x[i],origin_z+z[i],w+.065f*sinf(3*d->clock+i),.066f,0xf0ffff,0x24);
                 y_base=0;
             } else {
                 disc(origin_x+x[i],.009f,origin_z+z[i],w,.71f*w,penumbra);
@@ -758,7 +881,10 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
             splash_body(d,j,x[j],y[j],z[j],yaw[j],h[j]);
         else if(bond && j==d->attacker)
             monster_draw_pair(j,x[j],y[j],z[j],yaw[j],h[j],d->clock,leap.shift);
-        else monster_draw(j,x[j],y[j],z[j],yaw[j],h[j],d->clock);
+        else {
+            if(deep || sea || b->environment==BENV_POND)monster_swim(j,0);
+            monster_draw(j,x[j],y[j],z[j],yaw[j],h[j],d->clock);
+        }
     }
     if(projectile_fx) {
         // The emitting joint is available once the body matrices have
@@ -772,7 +898,7 @@ void scene_duel(const Game *g,Duel *d,surface_t *surface) {
     }
     actors_begin();
     if(trainer)actor_draw(&posed,thrower,tx,0,tz,dir,false,false);
-    for(int i=0;i<3;i++)if(line[i].visible)draw_trainer(d,&line[i]);
+    for(int i=0;i<4;i++)if(line[i].visible)draw_trainer(d,&line[i]);
     if(gym && !mega && (!slide || t>.9f))bath_steam(SPRING_ARENA,d->clock);
     if(d->fx.data && d->fx.charge && mesh!=FX_TRAVEL) {
         gather_charge(d,x,y,z,h,body);

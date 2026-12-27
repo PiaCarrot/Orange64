@@ -37,7 +37,8 @@ static void cast(Story *s,const Look *v,Game *g) {
         if(v->room>=ROOM_POKECENTER_2F) {
             a.islands.flags=IS_ROCKETS|(v->room==ROOM_CISSYS_HOUSE?IS_SENTA_LEFT:0);
             island_restore(&a,g);
-            if(v->room==ROOM_MIKAN_GYM && target) {
+            if((v->room==ROOM_MIKAN_GYM ||
+                (v->room>=ROOM_KINNOW_CENTER && v->room<=ROOM_KINNOW_MAIL)) && target) {
                 int i=0;
                 while(i<2+s->visitors && s->source[i]!=target)i++;
                 assert(i<2+s->visitors);

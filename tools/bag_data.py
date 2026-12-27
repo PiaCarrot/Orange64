@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 import re
 import struct
+from interface.menu_text import menu_case
+from info import descriptions
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -119,12 +121,15 @@ def catalogue(src, ids):
     descs = read("data/items/descriptions")
     name_keys = re.findall(r"^\s*localized_item_name\s+(\w+)", names, re.M)
     desc_keys = re.findall(r"^\s*dw\s+(\w+)", descs, re.M)
-    move_desc = read("data/moves/descriptions")
-    move_keys = re.findall(r"^\s*dw\s+(\w+)", move_desc, re.M)
+    # Use the same help as Fight and Summary, including the source's
+    # continuation hyphens and the N64 corrections for older effects.
+    move_notes = list(descriptions(src, False))
+    move_titles = {"PSYCHIC_M": "Psychic", "WILL_O_WISP": "Will-O-Wisp",
+                   "U_TURN": "U-Turn", "X_SCISSOR": "X-Scissor", "SOLARBEAM": "Solar Beam"}
     moves = re.findall(r"^\s*const\s+(\w+)", read("constants/move_constants"), re.M)[1:]
     move_types = re.findall(r"^\s*move\s+\w+,\s*\w+,\s*(\w+),", read("data/moves/moves"), re.M)
     assert len(name_keys) == len(desc_keys) == sum(0 < v < 0x600 for v in ids.values())
-    assert len(move_types) == len(move_keys)
+    assert len(move_types) == len(move_notes)
     for idx, (key, code) in enumerate(list(ids.items())[1:]):
         if code < 0x600:
             title = pretty(overrides.get(key) or english[name_keys[idx]])
@@ -133,15 +138,16 @@ def catalogue(src, ids):
         else:
             move = key[3:]
             n = moves.index(move)
-            text = description(move_desc, move_keys[n], english)
+            text = move_notes[n]
             kind = move_types[n]
             pos = (code - 0x600) % 92 + 1
-            title = f"{key[:2]}{pos:02d} {pretty(move.replace('_', ' '))}"
+            display = move_titles.get(move, pretty(move.replace("_", " ")))
+            title = f"{key[:2]}{pos:02d} {display}"
         if key == "POKE_BALL":
             text = re.sub(r"\bBALL\b", "Poké Ball", text)
         else:
             text = re.sub(r"\bBALL\b", "Ball", text)
-        yield key, title, tidy(text), kind
+        yield key, title, menu_case(tidy(text)), kind
 
 def pocket_icons(src):
     # DrawPocketGFX substitutes one 8x8 tile in the pocket strip. The last
@@ -375,11 +381,12 @@ def generate(src):
     for i in range(0, 32, 8):
         c.append("    " + ", ".join(f"0x{byte:02x}" for byte in held[i:i+8]) + ",")
     c.append("};")
+    from menu_pages import encode
     assert len(icons) == len(slots) * 304
     return {"src/bag_data_ids.inc": enums,
             "src/bag_data.inc": ("\n".join(c) + "\n").encode(),
             "filesystem/bag.notes": notes,
-            "filesystem/bag.icons": icons}
+            "filesystem/bag.icons": encode(icons, 304)}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

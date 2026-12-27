@@ -10,6 +10,7 @@ typedef struct {
     uint8_t critical_hits; // this slot's hits in one won, offline, non-facility battle
     bool trade, rain, inverse; // rain includes overworld storms. Inkay needs Inverse Mode.
     bool shedinja_added;   // output from a successful growth_apply
+    uint8_t item_row;      // 1-based selected stack. Zero for a scripted evolution.
 } GrowthContext;
 
 // Use a normal context (item=0, trade=false) after a level gain or eligible

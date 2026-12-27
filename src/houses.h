@@ -9,8 +9,11 @@ typedef struct {
 // Append visible-only houses beyond the water crossing. The returned count
 // excludes the live district, whose entrances and collision stay unchanged.
 int houses_refresh(NeighborHouse *neighbors,int count);
+int neighbor_style(unsigned district,const Building *lot);
 void houses_prepare(const Game *game,float eye_x,float eye_y,float eye_z,float floor_y,unsigned visible,float coast_z);
 void houses_draw(bool fading);
+void houses_upload_cliff(bool foliage);
+void houses_upload_limestone(void);
 
 // Optional textured Fly view. Use Building style IDs and shifted centers
 // in field units. False requests the regular long-distance fallback.

@@ -164,6 +164,40 @@ static void stacks(void) {
     assert(restore(&saved,&bag) && !memcmp(&bag,&saved,sizeof(bag)));
 }
 
+static void pc_stacks(void) {
+    Bag b,saved;
+    bag_init(&b);
+    assert(bag_add(&b,BAG_REVIVE,103) && bag_add(&b,BAG_BAMBOO_ROD,1));
+    assert(bag_add(&b,BAG_TM_FALSE_SWIPE,1));
+    assert(bag_transfer_stack(&b,BAG_MEDICINE,1,3));
+    assert(bag_stack(&b,BAG_MEDICINE,0)==99 && bag_stack(&b,BAG_MEDICINE,1)==1);
+    assert(bag_pc_add(&b,BAG_REVIVE,100) && bag_pc_add(&b,BAG_ORAN_BERRY,6));
+    assert(bag_transfer_stack(&b,BAG_PC,1,2));
+    assert(bag_stack(&b,BAG_PC,0)==99 && bag_stack(&b,BAG_PC,1)==2);
+    assert(bag_pc_toss(&b,1,1) && bag_stack(&b,BAG_PC,1)==1);
+    assert(bag_move(&b,BAG_PC,0,2) && bag_sort(&b,BAG_PC));
+    assert(bag_id(&b,BAG_PC,0)==BAG_ORAN_BERRY);
+    assert(bag_stack(&b,BAG_PC,1)==1 && bag_stack(&b,BAG_PC,2)==99);
+    assert(restore(&saved,&b) && !memcmp(&b,&saved,sizeof(b)));
+    assert(!bag_transfer_stack(&b,BAG_KEY,0,1) && !bag_transfer_stack(&b,BAG_TMS,0,1));
+    assert(!bag_transfer_stack(&b,BAG_PC,3,1) && !bag_transfer_stack(NULL,BAG_PC,0,1));
+    assert(!bag_pc_toss(&b,-1,1) && !bag_pc_toss(&b,1,2) && !bag_pc_toss(&b,1,0));
+    assert(!bag_transfer_stack(&b,BAG_PC,1,-1) && !bag_transfer_stack(&b,BAG_PC,1,INT_MAX));
+    assert(!bag_move(&b,BAG_PC,0,3) && !bag_sort(&b,BAG_PC+1));
+    assert(!memcmp(&saved,&b,sizeof(b)));
+    assert(bag_pc_toss(&b,1,1) && bag_count(&b,BAG_PC)==2);
+    assert(bag_stack(&b,BAG_PC,1)==99 && restore(&saved,&b));
+    bag_init(&b);
+    assert(bag_add(&b,BAG_POTION,80*99-1));
+    assert(bag_pc_add(&b,BAG_POTION,100*99-1));
+    saved=b;
+    assert(!bag_transfer_stack(&b,BAG_PC,0,2) && !bag_transfer_stack(&b,BAG_MEDICINE,0,2));
+    assert(!memcmp(&saved,&b,sizeof(b)));
+    assert(bag_transfer_stack(&b,BAG_PC,0,1) && bag_quantity(&b,BAG_POTION)==80*99);
+    assert(bag_transfer_stack(&b,BAG_MEDICINE,0,2) && bag_pc_quantity(&b,BAG_POTION)==100*99);
+    assert(restore(&saved,&b));
+}
+
 static BattleMon read_mon(const PartyMon *p) {
     BattleMon m;
     party_read(p,&m);
@@ -328,6 +362,195 @@ static void pp_and_medicine(void) {
     assert(bag_quantity(&bag,BAG_RAZZ_BERRY)==3);
 }
 
+// Check the selected-row transaction for every usable party item. The preview,
+// out-of-stock and egg paths must not change either original, even for actions
+// which rewrite stats, clear status, or begin a multi-level gain.
+static uint16_t exercised[116];
+static int tested;
+static void check_party_item(uint16_t id,PartyMon *p,bool allowed) {
+    int pocket=bag_item(id)->pocket,slot=bag_pp_target(id)?0:-1;
+    PartyMon saved=*p;
+    Bag bag;
+    bag_init(&bag);
+    assert(!bag_can_use(&bag,id,p,slot));
+    assert(!bag_use_selected(&bag,id,p,slot,1,100,1));
+    assert(!memcmp(p,&saved,sizeof saved));
+    assert(bag_add(&bag,id,101));
+    Bag before=bag;
+    PartyMon egg=*p;
+    egg.bytes[PM_FORM]|=PARTY_EGG;
+    PartyMon original=egg;
+    assert(!bag_can_use(&bag,id,&egg,slot));
+    assert(!bag_use_selected(&bag,id,&egg,slot,1,100,1));
+    assert(!memcmp(&egg,&original,sizeof egg));
+    assert(bag_can_use(&bag,id,p,slot)==allowed);
+    assert(!memcmp(&bag,&before,sizeof bag) && !memcmp(p,&saved,sizeof saved));
+    assert(bag_use_selected(&bag,id,p,slot,1,100,1)==(unsigned)allowed);
+    if(!allowed) {
+        assert(!memcmp(&bag,&before,sizeof bag) && !memcmp(p,&saved,sizeof saved));
+        return;
+    }
+    assert(bag_remove_stack(&before,pocket,1,1));
+    assert(!memcmp(&bag,&before,sizeof bag));
+    for(int i=0;i<tested;i++)if(exercised[i]==id)return;
+    assert(tested<116);
+    exercised[tested++]=id;
+}
+
+static void healing_tables(void) {
+    // data/items/heal_hp.asm plus ItemRestoreHP's fractional overrides.
+    static const struct { uint16_t id; int hp; } healing[]={
+        {BAG_FRESH_WATER,30},{BAG_SODA_POP,50},{BAG_LEMONADE,70},
+        {BAG_HYPER_POTION,120},{BAG_SUPER_POTION,60},{BAG_POTION,20},
+        {BAG_MAX_POTION,999},{BAG_FULL_RESTORE,999},{BAG_MOOMOO_MILK,100},
+        {BAG_ORAN_BERRY,10},{BAG_SITRUS_BERRY,-4},{BAG_FIGY_BERRY,-2},
+        {BAG_WIKI_BERRY,-2},{BAG_MAGO_BERRY,-2},{BAG_AGUAV_BERRY,-2},
+        {BAG_IAPAPA_BERRY,-2},{BAG_ENERGYPOWDER,60},{BAG_ENERGY_ROOT,120},
+        {BAG_RAGECANDYBAR,20},{BAG_BERRY_JUICE,20}
+    };
+    PartyMon healthy=generated(BD_CHANSEY,90);
+    int max=read_mon(&healthy).max_hp;
+    for(unsigned i=0;i<sizeof healing/sizeof *healing;i++) {
+        unsigned id=healing[i].id;
+        int n=healing[i].hp;
+        if(n<0)n=max/-n;
+        PartyMon p=healthy;
+        check_party_item(id,&p,false);
+        p.bytes[PM_HP]=p.bytes[PM_HP+1]=0;
+        check_party_item(id,&p,false);
+        p.bytes[PM_HP+1]=1;
+        check_party_item(id,&p,true);
+        assert(read_mon(&p).hp==(1+n>max?max:1+n));
+    }
+
+    // data/items/heal_status.asm. Sweep all ailments and a healthy target.
+    enum { PSN=BS_POISON|BS_TOXIC };
+    static const struct { uint16_t id; int mask; } cures[]={
+        {BAG_ANTIDOTE,PSN},{BAG_BURN_HEAL,BS_BURN},{BAG_ICE_HEAL,BS_FREEZE},
+        {BAG_AWAKENING,BS_SLEEP},{BAG_PARLYZ_HEAL,BS_PARALYSIS},
+        {BAG_FULL_HEAL,255},{BAG_FULL_RESTORE,255},{BAG_HEAL_POWDER,255},
+        {BAG_PECHA_BERRY,PSN},{BAG_CHERI_BERRY,BS_PARALYSIS},
+        {BAG_ASPEAR_BERRY,BS_FREEZE},{BAG_RAWST_BERRY,BS_BURN},
+        {BAG_CHESTO_BERRY,BS_SLEEP},{BAG_LUM_BERRY,255},
+        {BAG_PUMKIN_BERRY,BS_FREEZE},{BAG_YAGO_BERRY,BS_BURN},
+        {BAG_DRASH_BERRY,PSN},{BAG_PEWTER_ARARE,255},{BAG_SEVENTH_HEAVEN,255}
+    };
+    static const uint8_t status[]={0,1,6,BS_POISON,BS_TOXIC,BS_BURN,BS_FREEZE,BS_PARALYSIS};
+    for(unsigned i=0;i<sizeof cures/sizeof *cures;i++) {
+        for(unsigned j=0;j<sizeof status;j++) {
+            PartyMon p=healthy;
+            p.bytes[PM_STATUS]=status[j];
+            bool valid=(status[j]&cures[i].mask)!=0;
+            check_party_item(cures[i].id,&p,valid);
+            assert(p.bytes[PM_STATUS]==(valid?0:status[j]));
+        }
+    }
+    const uint16_t revive[]={BAG_REVIVE,BAG_MAX_REVIVE,BAG_REVIVAL_HERB};
+    for(int i=0;i<3;i++) {
+        PartyMon p=healthy;
+        check_party_item(revive[i],&p,false);
+        p.bytes[PM_HP]=p.bytes[PM_HP+1]=0;
+        check_party_item(revive[i],&p,true);
+        assert(read_mon(&p).hp==(i?max:max/2));
+    }
+    PartyMon shedinja=generated(BD_SHEDINJA,25);
+    shedinja.bytes[PM_HP+1]=0;
+    check_party_item(BAG_REVIVE,&shedinja,true);
+    assert(read_mon(&shedinja).hp==1);
+}
+
+static void pp_tables(void) {
+    // RestorePP, plus the documented PP Max correction.
+    const uint16_t pp[]={BAG_LEPPA_BERRY,BAG_HOPO_BERRY,BAG_ETHER,BAG_MAX_ETHER,
+                         BAG_ELIXIR,BAG_MAX_ELIXIR,BAG_PP_UP,BAG_PP_MAX};
+    for(int i=0;i<8;i++) {
+        PartyMon p=generated(BD_EEVEE,25);
+        BattleMon view=read_mon(&p);
+        view.move[0]=BD_FALSE_SWIPE;
+        view.move[1]=BD_TACKLE;
+        view.pp[0]=view.pp[1]=0;
+        party_write(&p,&view);
+        bool all=pp[i]==BAG_ELIXIR || pp[i]==BAG_MAX_ELIXIR;
+        bool max=pp[i]==BAG_MAX_ETHER || pp[i]==BAG_MAX_ELIXIR;
+        assert(bag_pp_target(pp[i])==!all);
+        check_party_item(pp[i],&p,true);
+        if(pp[i]==BAG_PP_UP)assert(p.bytes[PM_PP]==(64|7));
+        else if(pp[i]==BAG_PP_MAX)assert(p.bytes[PM_PP]==(192|21));
+        else assert(p.bytes[PM_PP]==(max?40:10));
+        assert(p.bytes[PM_PP+1]==(all?(max?party_pp_max(&p,1):10):0));
+    }
+}
+
+static void enhancements(void) {
+    // MintEffect.get_nature, sorted by the packed nature number.
+    static const uint16_t mint[]={
+        BAG_HARDY_MINT,BAG_LONELY_MINT,BAG_BRAVE_MINT,BAG_ADAMANT_MINT,BAG_NAUGHTY_MINT,
+        BAG_BOLD_MINT,BAG_DOCILE_MINT,BAG_RELAXED_MINT,BAG_IMPISH_MINT,BAG_LAX_MINT,
+        BAG_TIMID_MINT,BAG_HASTY_MINT,BAG_SERIOUS_MINT,BAG_JOLLY_MINT,BAG_NAIVE_MINT,
+        BAG_MODEST_MINT,BAG_MILD_MINT,BAG_QUIET_MINT,BAG_BASHFUL_MINT,BAG_RASH_MINT,
+        BAG_CALM_MINT,BAG_GENTLE_MINT,BAG_SASSY_MINT,BAG_CAREFUL_MINT,BAG_QUIRKY_MINT
+    };
+    PartyMon p=generated(BD_BULBASAUR,25);
+    p.bytes[PM_PERSONALITY]=PARTY_SHINY|0x20;
+    for(int i=0;i<25;i++) {
+        check_party_item(mint[i],&p,true);
+        assert(p.bytes[PM_PERSONALITY]==(PARTY_SHINY|0x20|i));
+    }
+    p.bytes[PM_PERSONALITY]=PARTY_SHINY|0x60|3;
+    check_party_item(BAG_ABILITY_UP,&p,true);
+    assert(p.bytes[PM_PERSONALITY]==(PARTY_SHINY|3));
+    check_party_item(BAG_ABILITY_PLUS,&p,true);
+    assert(p.bytes[PM_PERSONALITY]==(PARTY_SHINY|0x40|3));
+    check_party_item(BAG_ABILITY_UP,&p,false);
+    check_party_item(BAG_ABILITY_PLUS,&p,false);
+    p.bytes[PM_FORM]=PARTY_FEMALE;
+    check_party_item(BAG_PINKAN_BERRY,&p,true);
+    assert(p.bytes[PM_FORM]==(PARTY_FEMALE|PARTY_PINK));
+    check_party_item(BAG_PINK_CURE,&p,true);
+    assert(p.bytes[PM_FORM]==PARTY_FEMALE);
+
+    for(unsigned id=BAG_RAZZ_BERRY;id<=BAG_BELUE_BERRY;id++) {
+        p.bytes[PM_HAPPINESS]=70;
+        check_party_item(id,&p,true);
+        assert(p.bytes[PM_HAPPINESS]==(id<=BAG_PINAP_BERRY?90:80));
+        p.bytes[PM_HAPPINESS]=255;
+        check_party_item(id,&p,false);
+    }
+    const unsigned xp[]={100,800,3000,10000,30000};
+    for(int i=0;i<5;i++) {
+        p=generated(BD_BULBASAUR,25);
+        check_party_item(BAG_EXP_CANDY_XS+i,&p,true);
+        assert(read_mon(&p).exp==bd_xp(BD_BULBASAUR,25)+xp[i]);
+    }
+    p=generated(BD_BULBASAUR,25);
+    check_party_item(BAG_RARE_CANDY,&p,true);
+    assert(read_mon(&p).exp==bd_xp(BD_BULBASAUR,26));
+}
+
+static void selected_stacks(void) {
+    Bag bag;
+    bag_init(&bag);
+    assert(bag_add(&bag,BAG_RARE_CANDY,102) && bag_add(&bag,BAG_POTION,7));
+    PartyMon p=generated(BD_EEVEE,25);
+    Bag before=bag;
+    PartyMon saved=p;
+    assert(!bag_remove_selected(&bag,BAG_RARE_CANDY,1,4));
+    assert(!bag_use_selected(&bag,BAG_RARE_CANDY,&p,-1,4,100,1));
+    assert(!bag_use_selected(&bag,BAG_RARE_CANDY,&p,-1,3,25,1));
+    assert(!bag_use_selected(&bag,BAG_POTION,&p,-1,2,100,2));
+    assert(!memcmp(&bag,&before,sizeof bag) && !memcmp(&p,&saved,sizeof p));
+    // RemoveItemFromPocket stops on the first ID match when the row moved.
+    assert(bag_move(&bag,BAG_MEDICINE,1,0));
+    before=bag;
+    assert(!bag_remove_selected(&bag,BAG_RARE_CANDY,2,4));
+    assert(!bag_remove_selected(&bag,BAG_RARE_CANDY,INT_MAX,4));
+    assert(!memcmp(&bag,&before,sizeof bag));
+    assert(bag_remove_selected(&bag,BAG_RARE_CANDY,2,1));
+    assert(bag_remove_selected(&bag,BAG_RARE_CANDY,-1,1));
+    assert(bag_stack(&bag,BAG_MEDICINE,0)==1 && bag_stack(&bag,BAG_MEDICINE,1)==99);
+    assert(bag_stack(&bag,BAG_MEDICINE,2)==7 && bag_id(&bag,BAG_MEDICINE,2)==BAG_POTION);
+}
+
 static void stat_changes(void) {
     const uint16_t vitamins[]={BAG_HP_UP,BAG_PROTEIN,BAG_IRON,BAG_CARBOS,BAG_CALCIUM,BAG_ZINC};
     const uint16_t reduce[]={BAG_POMEG_BERRY,BAG_KELPSY_BERRY,BAG_QUALOT_BERRY,
@@ -338,6 +561,13 @@ static void stat_changes(void) {
     bag_init(&bag);
     for(int k=0;k<6;k++) {
         PartyMon p=generated(BD_BULBASAUR,100);
+        check_party_item(vitamins[k],&p,true);
+        check_party_item(reduce[k],&p,true);
+        assert(!read_mon(&p).ev[k]);
+        p.bytes[PM_EVS+k]=12;
+        check_party_item(reset[k],&p,true);
+        assert(!read_mon(&p).ev[k]);
+        p=generated(BD_BULBASAUR,100);
         BattleMon base=read_mon(&p);
         assert(bag_add(&bag,vitamins[k],5) && bag_add(&bag,reduce[k],2) && bag_add(&bag,reset[k],2));
         assert(!bag_use(&bag,reduce[k],&p,-1) && !bag_use(&bag,reset[k],&p,-1));
@@ -414,7 +644,45 @@ static void bottle_caps(void) {
     assert(bag_train(&bag,NULL,1)==BAG_TRAIN_INVALID);
 }
 
+static void machine_labels(void) {
+    Bag bag;
+    bag_init(&bag);
+    for(int i=0;i<BAG_TM_SIZE;i++) {
+        uint16_t id=BD_FIRST_TMHM_ITEM+i;
+        assert(bag_add(&bag,id,1));
+        const char *label=bag_display_name(id);
+        assert(strlen(label)>5 && !strcmp(label+5,bd_move(bd_tm_move(id))->name));
+        assert(!strstr(bag_item(id)->description,"- "));
+    }
+    const Bag original=bag;
+    unsigned total=0;
+    for(int species=1;species<=BD_NUM_POKEMON;species++) {
+        PartyMon m=generated(species,38);
+        for(int i=0;i<BAG_TM_SIZE;i++) {
+            uint16_t id=BD_FIRST_TMHM_ITEM+i,move=bd_tm_move(id);
+            LessonStatus label=bag_lesson(&bag,id,&m);
+            bool known=false;
+            int slot=-1;
+            for(int j=0;j<BD_MOVE_SLOTS;j++) {
+                uint16_t old=party_move_id(&m,j);
+                if(old==move)known=true;
+                if(!bd_hm_move(old))slot=j;
+            }
+            if(known)assert(label==LESSON_KNOWN);
+            PartyMon copy=m;
+            bool learned=bag_use(&bag,id,&copy,slot);
+            assert(learned==(label==LESSON_OPEN || label==LESSON_REPLACE));
+            assert(learned==bag_can_teach(&bag,id,&m));
+            if(learned)assert(bag_lesson(&bag,id,&copy)==LESSON_KNOWN);
+            else assert(!memcmp(&m,&copy,sizeof(m)));
+            ++total;
+        }
+    }
+    assert(!memcmp(&original,&bag,sizeof(bag)));
+    printf("Checked %u machine labels against actual teaching, all discs retained.\n",total);
+}
 static void teaching(void) {
+    machine_labels();
     Bag bag;
     bag_init(&bag);
     const unsigned compatible[]={135,173,187,43,43,43,0,0,0,13,0,0,0,0,0,59,126};
@@ -449,6 +717,7 @@ static void teaching(void) {
     BattleMon m=read_mon(&p);
     m.move[0]=BD_CUT;m.move[1]=BD_FLY;m.move[2]=BD_STRENGTH;m.move[3]=BD_ROCK_SMASH;
     party_write(&p,&m);
+    assert(bag_lesson(&bag,BAG_TM_FALSE_SWIPE,&p)==LESSON_LOCKED);
     assert(!bag_can_tutor(&p,BD_FLAMETHROWER) && !bag_can_teach(&bag,BAG_TM_FALSE_SWIPE,&p));
     m.move[3]=BD_GROWL;
     party_write(&p,&m);
@@ -461,6 +730,60 @@ static void teaching(void) {
     assert(bag_use(&bag,BAG_TM_FALSE_SWIPE,&p,3) && bag_quantity(&bag,BAG_TM_FALSE_SWIPE)==1);
     p.bytes[PM_FORM]|=PARTY_EGG;
     assert(!bag_tutor(&p,BD_FLAMETHROWER,3) && !bag_can_tutor(&p,BD_FLAMETHROWER));
+}
+
+static void field_actions(void) {
+    // data/mon_menu.asm in IslandWalker, excluding Cancel.
+    static const uint16_t moves[]={BD_CUT,BD_FLY,BD_SURF,BD_DIVE,BD_STRENGTH,BD_FLASH,
+        BD_WATERFALL,BD_WHIRLPOOL,BD_DIG,BD_TELEPORT,BD_SOFTBOILED,BD_HEADBUTT,
+        BD_ROCK_SMASH,BD_MILK_DRINK,BD_SWEET_SCENT,BD_DEFOG,BD_ROCK_CLIMB};
+    static const uint16_t machines[]={BAG_HM_CUT,BAG_HM_FLY,BAG_HM_SURF,BAG_HM_DIVE,
+        BAG_HM_STRENGTH,BAG_TM_FLASH,BAG_HM_WATERFALL,BAG_HM_WHIRLPOOL,BAG_TM_DIG,
+        0,0,0,BAG_HM_ROCK_SMASH,0,0,0,BAG_HM_ROCK_CLIMB};
+    uint16_t out[BAG_FIELD_MOVES];
+    Bag all,none;
+    bag_init(&all);bag_init(&none);
+    assert(sizeof(moves)/sizeof(*moves)==BAG_FIELD_MOVES && sizeof(machines)==sizeof(moves));
+    for(int k=0;k<BAG_FIELD_MOVES;k++) {
+        unsigned id=machines[k];
+        assert(bag_field_disc(moves[k])==id);
+        if(id)assert(bd_tm_move(id)==moves[k] && bag_add(&all,id,1));
+    }
+    assert(!bag_field_moves(&all,NULL,true,out) && !bag_field_disc(0));
+    for(int i=1;i<=BD_NUM_POKEMON;i++) {
+        PartyMon p=generated(i,10);
+        BattleMon m=read_mon(&p);
+        memset(m.move,0,sizeof m.move);
+        party_write(&p,&m);
+        assert(!bag_field_moves(&none,&p,true,out));
+        int n=bag_field_moves(&all,&p,true,out),count=0;
+        assert(bag_field_moves(&all,&p,true,NULL)==(n>0));
+        for(int k=0;k<BAG_FIELD_MOVES;k++) {
+            bool ok=machines[k] && bd_can_learn_tm(i,moves[k]);
+            if(moves[k]==BD_FLY && (i==BD_PIKACHU || i==BD_PIKACHU_PARTNER || i==BD_EEVEE_PARTNER))ok=true;
+            if(moves[k]==BD_SURF && i==BD_GHOLDENGO)ok=true;
+            if(ok)assert(count<n && out[count++]==moves[k]);
+        }
+        assert(count==n);
+        p.bytes[PM_FORM]|=PARTY_EGG;
+        assert(!bag_field_moves(&all,&p,true,out));
+    }
+    PartyMon p=generated(BD_MEW,40);
+    BattleMon m=read_mon(&p);
+    for(int k=0;k<BAG_FIELD_MOVES;k++) {
+        m.move[0]=m.move[1]=moves[k];
+        m.move[2]=BD_MILK_DRINK;
+        m.move[3]=BD_SOFTBOILED;
+        party_write(&p,&m);
+        bool heal=moves[k]==BD_MILK_DRINK || moves[k]==BD_SOFTBOILED;
+        bool blocked=bd_hm_move(moves[k]) && moves[k]!=BD_ROCK_SMASH;
+        int n=bag_field_moves(&none,&p,true,out);
+        assert(n==(blocked || heal?1:2) && out[0]==(blocked?BD_MILK_DRINK:moves[k]));
+        assert(bag_field_moves(&none,&p,false,out)==(!blocked && !heal));
+        n=bag_field_moves(&all,&p,true,out);
+        assert(n>0 && n<=BAG_FIELD_MOVES && out[0]==moves[k]);
+        for(int i=0;i<n;i++)for(int j=0;j<i;j++)assert(out[i]!=out[j]);
+    }
 }
 
 static void field_machine(void) {
@@ -644,14 +967,20 @@ int main(void) {
     transfers();
     layout();
     collection();
-    stacks();
+    stacks();pc_stacks();
     held_exchange();
     restore_team();
     pp_and_medicine();
+    selected_stacks();
+    healing_tables();
+    pp_tables();
+    enhancements();
     stat_changes();
+    assert(tested==116);
+    puts("All 116 direct party items passed preview, selected-stack use, egg and no-stock checks.");
     bottle_caps();
     teaching();
-    field_machine();
+    field_machine();field_actions();
     actions();
     icons();
     printf("Bag checks passed (%zu bytes, %d item records and icons)\n",sizeof(Bag),(int)bag_num_items());

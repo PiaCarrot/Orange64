@@ -17,7 +17,9 @@ enum IslandAction {
     TRACEY_WALK, BUG_CRY, BUG_SHOVE, BUG_CALL, CROSS_NOTICE, CROSS_EXIT, JENNY_EXIT,
     CLIMB_ASK, CLIMB_START, USE_DIG, DIG_IN, DIG_REVEAL,
     HEAL_NOTICE, TRACEY_TURN, TRACEY_GONE, SENTA_GONE, CISSY_AFTER, SIMON_TURN, SIMON_END,
-    LINK_OFFLINE
+    LINK_OFFLINE, HOME_APPLIANCE, HOME_ROTOM, WAVE_RULES, WAVE_START,
+    POWER_ASK, POWER_ACTIVE, FALL_ASK, FALL_START, TREE_ASK, TREE_CLEAR,
+    TREE_HIT, SMASH_HIT, SMASH_DONE, WHIRL_ASK, WHIRL_CLEAR, GIFT_NAME
 };
 static void island_answer(Adventure *a,Game *g,int choice);
 // Freeze input while field actors move. No empty dialogue panel and no
@@ -99,14 +101,26 @@ static const IslandGift gifts[]={
         ISLE_ChikoritaMikanText,ISLE_ChikoritaMikanText2,ISLE_ChikoritaPartyFullText,ISLE_ReceivedChikoritaText},
     {ROOM_OUTSIDE,BD_LAPRAS_PARTNER,0,0,0,ISLE_LaprasText,0,ISLE_LaprasPartyFullText,ISLE_ReceivedLaprasText}
 };
-static void island_receive(Adventure *a,Game *g) {
+static void island_receive(Adventure *a,Game *g,const char *nickname) {
     Story *s=&a->story;
     int index=s->offer;
     assert((unsigned)index<IS_COUNT(gifts));
     const IslandGift *p=&gifts[index];
     if(index==3 && (a->islands.flags&IS_LAPRAS))return;
     if(index!=3 && (a->island_gifts&(1u<<index)))return;
-    int result=adventure_gift(a,g,p->mon);
+    // GivePoke checks room before asking. Commit the gift only once, with
+    // its final nickname, even when it goes straight to the PC.
+    if(s->script!=GIFT_NAME && !a->menu.skip_nicknames) {
+        if(party_count(&a->party)>=PARTY_CAPACITY && !boxes_prepare(&a->boxes)) {
+            tell(a,p->full,END_ISLE);
+            return;
+        }
+        s->script=GIFT_NAME;
+        say_for(a,LINE_NICKNAME,p->mon);
+        return;
+    }
+    s->naming=false;
+    int result=adventure_named_gift(a,g,p->mon,nickname);
     if(result==2) {tell(a,p->full,END_ISLE);return;}
     if(index==3) {
         a->islands.flags|=IS_LAPRAS;
@@ -162,6 +176,16 @@ static void island_inspect(Adventure *a,Game *g,int x,int z) {
 
 #include "indoor_events.inc"
 #include "island_tasks.inc"
+#include "southern.inc"
+#include "southern_shops.inc"
+#include "kinnow_service.inc"
+#include "navel_gym.inc"
+// A direct interaction prefers a member that has learned the move. The
+// Field menu instead keeps its explicit choice through the last animation.
+static int field_slot(const Adventure *a,int move) {
+    return a->story.field_pick?a->story.field_pick-1:bag_field_user(&a->bag,&a->party,move);
+}
+#include "eastern.inc"
 #include "island_journey.inc"
 
 static void island_talk(Adventure *a,Game *g,int place,int object,bool bg) {
@@ -213,6 +237,11 @@ static void island_talk(Adventure *a,Game *g,int place,int object,bool bg) {
             return;
         }
     }
+    if(kinnow_service(a,g,room,object,bg))return;
+    if(navel_gym_talk(a,g,area,room,object,bg))return;
+    if(eastern_talk(a,g,area,room,object,bg))return;
+    if(stall_job(a,g,area,room,object,bg))return;
+    if(east_talk(a,g,area,room,object,bg))return;
     if(island_plot(a,g,area,room,object,bg))return;
     if(island_job(a,g,area,room,object,bg))return;
     IslandLine code=island_default(area,room,bg,object);
@@ -221,6 +250,9 @@ static void island_talk(Adventure *a,Game *g,int place,int object,bool bg) {
 }
 
 static void island_wait(Adventure *a,Game *g,float dt) {
+    eastern_motion(a,g,dt);
+    north_motion(a,g,dt);
+    east_walk(a,g,dt);
     Story *s=&a->story;
     if(a->mode==PLAY_ROOM && indoor_wait(a,g,dt))return;
     s->wait=fmaxf(0,s->wait-dt);
@@ -236,6 +268,7 @@ static void island_wait(Adventure *a,Game *g,float dt) {
 static void island_answer(Adventure *a,Game *g,int choice) {
     Story *s=&a->story;
     if(s->talk_line && island_next(s->talk_line)) {
+        if(s->script==E_HOME)crystal_speaker(g,1);
         passage(a,island_next(s->talk_line),s->extra,s->script,s->stage);
         return;
     }
@@ -243,9 +276,38 @@ static void island_answer(Adventure *a,Game *g,int choice) {
     s->script=END_ISLE;
     s->talk_line=0;
     bool yes=choice==0;
+    if(navel_gym_answer(a,g,action))return;
+    if(action>=FUKU_MEET && action<EASTERN_END) {eastern_answer(a,g,action,yes);return;}
+    if(stall_answer(a,g,action,choice))return;
+    if(action>=E_WORKSHOP && action<=E_SAFE) {east_answer(a,g,action,yes);return;}
     switch(action) {
     case END_ISLE:break;
-    case GIVE_MON:if(yes)island_receive(a,g);break;
+    case HOME_APPLIANCE: {
+        if(!s->values[choice])break;
+        int index=s->values[choice]-1,slot;
+        PartyMon *raw=party_at(&a->party,index);
+        uint16_t move=growth_appliance(raw,s->object-1,&slot);
+        if(!move) {tell(a,ISLE_RotomFormChangeFailedText,END_ISLE);break;}
+        // Re-using the same appliance returns Rotom to its ordinary form.
+        // Show the exact move replacement before changing the party record.
+        BattleMon mon;
+        party_read(raw,&mon);
+        const BdMove *old=bd_move(mon.move[slot]);
+        char note[96];
+        if(old)snprintf(note,sizeof(note),"Replace %s with %s?",old->name,bd_move(move)->name);
+        else snprintf(note,sizeof(note),"Teach Rotom %s?",bd_move(move)->name);
+        s->offer=index;
+        caption(a,NULL,note,HOME_ROTOM,true);
+        break;
+    }
+    case HOME_ROTOM:
+        if(yes && curio_purchased(a,s->object)) {
+            uint16_t id=growth_rotom(&a->party,s->offer,s->object-1);
+            if(id) {dex_see(&a->book,id,true);g->cry=id;}
+            tell(a,id?ISLE_RotomFormChangeSucceededText:ISLE_RotomFormChangeFailedText,END_ISLE);
+        }
+        break;
+    case GIVE_MON:if(yes)island_receive(a,g,NULL);break;
     case LAPRAS_SURF:tell(a,ISLE_GetSurfHMText,GIVE_SURF);break;
     case GIVE_SURF:
         if(!bag_quantity(&a->bag,BAG_HM_SURF)) {

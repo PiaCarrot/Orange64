@@ -10,6 +10,7 @@
 #include <t3d/t3d.h>
 
 #include "house_mesh.h"
+#include "packet_dma.h"
 #include "atlas.h"
 #define P(x,y,z) ((V){(x),(y),(z)})
 // A single fixed arena replaces all per-building allocations and the
@@ -23,12 +24,15 @@ typedef struct {
 } Model;
 static Model models[BUILDING_MAX];
 static T3DMat4FP shifts[BUILDING_MAX] __attribute__((aligned(16)));
-static uint8_t house_cache[HOUSE_CACHE] __attribute__((aligned(16)));
-static uint16_t house_pages[HOUSE_PAGES][HOUSE_PAGE_BYTES/2] __attribute__((aligned(16)));
+// The normal atlas already contains every texture. Only a machine that
+// couldn't reserve it needs the smaller, per-district mesh buffer.
+typedef uint16_t HousePage[HOUSE_PAGE_BYTES/2];
+enum { HOUSE_PAGE_DATA=HOUSE_PAGES*HOUSE_PAGE_BYTES };
+static uint8_t *house_cache;
+static HousePage *house_pages;
 static unsigned active,translucent;
 static int model_count;
 static NeighborHouse *adjacent;
-static bool loaded_pages;
 
 float home_ridge(void) {
     return building_count?models[0].ground+models[0].peak+.154f:0;
@@ -40,6 +44,10 @@ static void read_packet(void *out,pi_addr_t at,unsigned size) {
 
 static const Building *site(int i) {
     return i<building_count?buildings+i:&adjacent[i-building_count].lot;
+}
+
+int neighbor_style(unsigned district,const Building *lot) {
+    return house_variant(district,lot);
 }
 
 typedef struct {
@@ -61,8 +69,6 @@ static HouseAtlas *atlas;
 
 static void decode_model(Model *m,const HouseRecord *p,uint8_t *packet,float ground) {
     unsigned prefix=(p->runs*4+15)&~15u;
-    assert(p->runs && p->runs<=MAX_RUNS && p->quads<=MAX_QUADS &&
-           p->bytes==prefix+64*p->quads);
     *m=(Model){.mesh=(T3DVertPacked *)(packet+prefix),.runs=(const HouseRun *)packet,
                .draws=p->runs,.ground=ground,.eave=p->eave*(1.f/4096),.peak=p->peak*(1.f/4096)};
     _Static_assert(MATERIALS<=32,"house material bit set");
@@ -84,39 +90,69 @@ static void position_model(Model *m,T3DMat4FP *shift,float x,float y,float z) {
     m->ground=y;
 }
 
+enum { HOUSE_PREFIX=sizeof(HouseDirectory)+HOUSE_PAGE_DATA, HOUSE_TAIL=96 };
+static unsigned mesh_size(const HouseRecord *p,unsigned file_size) {
+    unsigned bytes=((p->runs*4+15u)&~15u)+64*p->quads;
+    assert(p->runs && p->runs<=MAX_RUNS && p->quads && p->quads<=MAX_QUADS &&
+           !(p->offset&15) && p->offset>=HOUSE_PREFIX && p->offset<=file_size &&
+           p->bytes && p->bytes<=file_size-p->offset && p->bytes<=bytes &&
+           packet_room(bytes,p->bytes==bytes?0:p->bytes)<=(bytes+HOUSE_TAIL));
+    return bytes;
+}
+
+// All styles live in the same allocation as before. Place the whole packed
+// bank at the top and expand forward. No second copy of the bank is needed.
+static void open_houses(pi_addr_t bank,unsigned length) {
+    HouseBank header __attribute__((aligned(16)));
+    read_packet(&header,bank,sizeof(header));
+    assert(header.id==HOUSE_PACKED && header.bytes>=length && !(header.bytes&15) &&
+           header.bytes<=HOUSE_PREFIX+HOUSE_STYLES*(MAX_QUADS*64+MAX_RUNS*4) &&
+           header.pages==HOUSE_PAGES && header.styles==HOUSE_STYLES);
+    if(get_memory_size()>=8*1024*1024)atlas=memalign(16,sizeof(*atlas)+header.bytes+HOUSE_TAIL);
+    if(!atlas) {
+        house_pages=memalign(16,HOUSE_PAGE_DATA+HOUSE_CACHE+HOUSE_TAIL);
+        assertf(house_pages,"No memory for the local building cache");
+        house_cache=(uint8_t *)(house_pages+HOUSE_PAGES);
+        read_packet(house_pages,bank+sizeof(HouseDirectory),HOUSE_PAGE_DATA);
+        return;
+    }
+    atlas->count=0;
+    uint8_t *source=atlas->data+header.bytes+HOUSE_TAIL-length;
+    read_packet(source,bank,length);
+    memmove(atlas->data,source,HOUSE_PREFIX);
+    house_pages=(HousePage *)(atlas->data+sizeof(HouseDirectory));
+    const HouseDirectory *dir=(HouseDirectory *)atlas->data;
+    unsigned cursor=HOUSE_PREFIX,next=HOUSE_PREFIX;
+    for(int i=0;i<HOUSE_STYLES;i++) {
+        const HouseRecord *p=dir->entry+i;
+        unsigned bytes=mesh_size(p,length);
+        uint8_t *packet=atlas->data+cursor,*block=source+p->offset;
+        assert(p->offset==next && cursor+bytes<=header.bytes &&
+               block+((p->bytes+15u)&~15u)>=packet+bytes+HOUSE_TAIL);
+        if(p->bytes==bytes)memmove(packet,block,bytes);
+        else if(decompress_lz4_full_inplace(block,p->bytes,packet,bytes)!=(int)bytes)
+            assertf(false,"Bad building style %d",i);
+        decode_model(&atlas->style[i],p,packet,0);
+        cursor+=bytes;
+        next+=(p->bytes+15u)&~15u;
+    }
+    assert(cursor==header.bytes && next==length);
+    data_cache_hit_writeback(atlas->data,header.bytes);
+}
+
 int houses_refresh(NeighborHouse *neighbors,int count) {
     // Region transitions retire all queued RSP reads before calling us.
     HouseDirectory fallback __attribute__((aligned(16)));
     pi_addr_t bank=dfs_rom_addr("houses.bin");
     int length=dfs_rom_size("houses.bin");
-    assert(bank && length>=(int)(sizeof(fallback)+sizeof(house_pages)) && !(length&15));
-    bool fresh=false;
-    if(!atlas && get_memory_size()>=8*1024*1024) {
-        atlas=memalign(16,sizeof(*atlas)+length);
-        if(atlas) {
-            read_packet(atlas->data,bank,length);
-            atlas->count=0;
-            fresh=true;
-        }
-    }
+    _Static_assert(!(sizeof(fallback)&15) && !(HOUSE_PAGE_DATA&15),"house DMA alignment");
+    assert(bank && length>=HOUSE_PREFIX && !(length&15));
+    if(!house_pages)open_houses(bank,length);
     if(!atlas) {
         count=0;
         read_packet(&fallback,bank,sizeof(fallback));
     }
     const HouseDirectory *dir=atlas?(HouseDirectory *)atlas->data:&fallback;
-    const HouseBank *header=&dir->header;
-    assert(header->id==HOUSE_ID && header->bytes==(unsigned)length &&
-           header->pages==HOUSE_PAGES && header->styles==HOUSE_STYLES);
-    if(fresh) {
-        memcpy(house_pages,atlas->data+sizeof(*dir),sizeof(house_pages));
-        data_cache_hit_writeback(house_pages,sizeof(house_pages));
-        loaded_pages=true;
-        for(int i=0;i<HOUSE_STYLES;i++) {
-            const HouseRecord *p=dir->entry+i;
-            assert(!(p->offset&15) && p->offset<=header->bytes && p->bytes<=header->bytes-p->offset);
-            decode_model(&atlas->style[i],p,atlas->data+p->offset,0);
-        }
-    }
     adjacent=neighbors;
     model_count=building_count+count;
     assert((unsigned)model_count<=BUILDING_MAX);
@@ -128,38 +164,39 @@ int houses_refresh(NeighborHouse *neighbors,int count) {
         bool outer=i>=building_count;
         const Building *s=site(i);
         Model *m=models+i;
-        assert((unsigned)s->style<HOUSE_STYLES);
-        const HouseRecord *p=dir->entry+s->style;
+        int style=outer?s->style:house_variant(field_district,s);
+        assert((unsigned)style<HOUSE_STYLES);
+        const HouseRecord *p=dir->entry+style;
         if(outer) {
             Building *b=&neighbors[i-building_count].lot;
             b->w=p->w;b->d=p->d;b->entry=p->entry;
         }
         assertf(s->w==p->w && s->d==p->d && s->entry==p->entry,
-                "Site %d style %d dimensions %d/%d/%d expected %d/%d/%d",i,s->style,
+                "Site %d style %d dimensions %d/%d/%d expected %d/%d/%d",i,style,
                 s->w,s->d,s->entry,p->w,p->d,p->entry);
         float ground=outer?neighbors[i-building_count].ground:ground_y(s->x+s->w*.5f,s->z+s->d*.5f);
+        // A mountain rises behind the facade. The threshold is the
+        // reference plane for a tunnel, even when its roof is buried.
+        if(!outer && s->style==CAVE_STYLE)ground=ground_y(s->x+s->entry+.5f,s->z+s->d+.5f);
         if(atlas) {
-            *m=atlas->style[s->style];
+            *m=atlas->style[style];
             position_model(m,shifts+i,s->x-WIDTH/2,ground,s->z+s->d-HEIGHT/2);
             continue;
         }
-        int prior=first[s->style];
+        int prior=first[style];
         if(prior>=0) {
             const Building *b=site(prior);
             *m=models[prior];
             position_model(m,shifts+i,s->x-b->x,ground,s->z-b->z);
             continue;
         }
-        first[s->style]=i;
-        if(!loaded_pages && s->style>=BEACH_STYLE) {
-            read_packet(house_pages,bank+sizeof(*dir),sizeof(house_pages));
-            loaded_pages=true;
-        }
-        assert(!(p->offset&15) && p->offset<=header->bytes && p->bytes<=header->bytes-p->offset &&
-               cursor+p->bytes<=sizeof(house_cache));
+        first[style]=i;
+        unsigned bytes=mesh_size(p,length);
+        assert(cursor+bytes<=HOUSE_CACHE);
         uint8_t *packet=house_cache+cursor;
-        read_packet(packet,bank+p->offset,p->bytes);
-        cursor+=p->bytes;
+        if(!packet_fetch(packet,bytes+HOUSE_TAIL,bank+p->offset,bytes,p->bytes<bytes?p->bytes:0))
+            assertf(false,"Bad local style %d",style);
+        cursor+=bytes;
         decode_model(m,p,packet,ground);
         int dx=(s->x-WIDTH/2)*SCALE,dy=lroundf(ground*SCALE),dz=(s->z+s->d-HEIGHT/2)*SCALE;
         for(int j=0;j<p->quads*4;j++) {
@@ -171,20 +208,37 @@ int houses_refresh(NeighborHouse *neighbors,int count) {
     return count;
 }
 
+static void facade_page(int page,const rdpq_texparms_t *sampler) {
+    uint16_t *data=house_pages[page];
+    rdpq_mode_tlut(TLUT_RGBA16);
+    rdpq_tex_upload_tlut(data,0,16);
+    surface_t img=surface_make_linear(data+16,FMT_CI4,64,32);
+    rdpq_tex_upload(TILE0,&img,sampler);
+}
+
 static void exterior_material(int mat) {
-    if(mat>=CERAMIC && mat<=CLAPBOARD) {
-        uint16_t *data=house_pages[mat-CERAMIC];
-        rdpq_mode_tlut(TLUT_RGBA16);
-        rdpq_tex_upload_tlut(data,0,16);
-        surface_t img=surface_make_linear(data+16,FMT_CI4,64,32);
-        rdpq_tex_upload(TILE0,&img,NULL);
+    if((mat>=CERAMIC && mat<=CAVE_ROCK) || mat==DISTRICT_SIGNS) {
+        facade_page(mat==DISTRICT_SIGNS?4:mat==CAVE_ROCK?5:mat-CERAMIC,NULL);
     } else {
         int page=mat==GLASS?DETAIL:mat==HANGAR_GLASS?HANGAR_TRIM:mat;
-        unsigned slot=page==CAVE_ROCK?ATLAS_BORDER:page==HEDGE?ATLAS_BORDER+2:
+        unsigned slot=page==HEDGE?ATLAS_BORDER+2:
                       page>=HANGAR_ROOF?ATLAS_HANGAR+page-HANGAR_ROOF:
                       page>=IVY_RAIL?ATLAS_IVY+page-IVY_RAIL:page;
         atlas_upload(slot,NULL);
     }
+}
+
+// The exposed ledges use the same stone as the two cave portals.
+void houses_upload_cliff(bool foliage) {
+    assert(house_pages);
+    facade_page(foliage?6:5,NULL);
+}
+
+// Ridge geometry has world-space UVs. Repeat over the whole rock face.
+void houses_upload_limestone(void) {
+    assert(house_pages);
+    rdpq_texparms_t sampler={.s={.repeats=REPEAT_INFINITE},.t={.repeats=REPEAT_INFINITE}};
+    facade_page(5,&sampler);
 }
 
 // Use clearance along Orange's sight line, including the pitch of the
@@ -256,7 +310,10 @@ void houses_prepare(const Game *g,float ex,float ey,float ez,float floor_y,unsig
         if (!(visible&(1u<<i)))continue;
         Model *m=&models[i];
         const Building *s=site(i);
-        m->alpha=i>=building_count || g->costume<0?255:opacity(s,m,g,P(ex,ey,ez),floor_y);
+        // The entrance is cut directly into the contour of eastern
+        // mountains by the same portal routine as the inside threshold.
+        if(i<building_count && field_district>=DIST_FUKUHARA && s->style==CAVE_STYLE)continue;
+        m->alpha=i>=building_count || g->costume<0 || g->cable?255:opacity(s,m,g,P(ex,ey,ez),floor_y);
         if (!m->alpha) continue;
         if (m->alpha<255) translucent|=1u<<i;
         else active|=1u<<i;
@@ -308,7 +365,7 @@ static void draw_models(Model *list,T3DMat4FP *offset,int size,unsigned mask,boo
                     if(mat==GLASS || mat==LANTERN)
                         light_ink(color_mix(light.stone,0xffcb64,light.lamps),
                                   color_mix(light.ambient,0x431800,light.lamps));
-                    else if(mat==SIGNS)
+                    else if(mat==SIGNS || mat==DISTRICT_SIGNS)
                         light_ink(color_mix(light.stone,0xffefd1,light.lamps*3/4),
                                   color_mix(light.ambient,0x29140b,light.lamps/2));
                     else if(mat==IVY_BLUE || mat==HANGAR_GLASS)

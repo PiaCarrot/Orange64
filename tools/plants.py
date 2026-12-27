@@ -15,7 +15,7 @@ import sys
 import numpy as np
 from PIL import Image
 from convert_explorer import simplify, unit, restore_uv, weld_uv
-from mesh_io import stripify
+from formats.mesh_io import stripify
 
 BASE=Path(__file__).resolve().parents[1]
 

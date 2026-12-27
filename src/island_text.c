@@ -3,11 +3,7 @@
 #include "world.h"
 #include <stdint.h>
 #include <string.h>
-#ifdef __mips__
-#include <libdragon.h>
-#else
-#include <stdio.h>
-#endif
+#include "word_archive.h"
 
 typedef struct {
     uint16_t start;
@@ -43,31 +39,12 @@ IslandLine island_next(IslandLine line) {
     return ISLE_NONE;
 }
 
-// IWT1 header followed by a big-endian index (word offset, byte count).
-// Keep the entire index in DragonFS. A read needs one header, one cache line
-// from the index and one 16-byte-aligned slice containing just this passage.
-enum { FIRST_ROW=(16+4*(ISLE_COUNT-1)+15)&~15, MAX_ROW=736 };
+enum { MAX_ROW=736 };
+#if !defined(__mips__) && !defined(IW_CART_WORDS)
+// Keep host tools and fixtures on the original IWT1 authoring bank.
+#include <stdio.h>
+enum { FIRST_ROW=(16+4*(ISLE_COUNT-1)+15)&~15 };
 static unsigned read16(const uint8_t *s) {return (unsigned)s[0]*256+s[1];}
-
-#ifdef __mips__
-typedef pi_addr_t Source;
-static unsigned bank_open(Source *s) {
-    static pi_addr_t base;
-    static int bytes;
-    if (!base) {
-        bytes=dfs_rom_size("island.bin");
-        base=dfs_rom_addr("island.bin");
-    }
-    *s=base;
-    return base && bytes>0 ? (unsigned)bytes : 0;
-}
-static bool bank_read(Source s,unsigned offset,void *dest,unsigned bytes) {
-    data_cache_hit_invalidate(dest,bytes);
-    dma_wait_finished(dma_read_async(dest,s+offset,bytes));
-    return true;
-}
-static void bank_close(Source s) {(void)s;}
-#else
 #ifndef ISLAND_FILE
 #define ISLAND_FILE "filesystem/island.bin"
 #endif
@@ -126,6 +103,11 @@ bool island_read(IslandLine line,char *text,unsigned capacity,char speaker[24],
     if (!text || !capacity || !speaker || line<=ISLE_NONE || line>=ISLE_COUNT)
         return false;
 
+#if defined(__mips__) || defined(IW_CART_WORDS)
+    uint8_t row[MAX_ROW];
+    unsigned size=word_record(WORD_STORY,ISLE_COUNT-1,(unsigned)line-1,row,sizeof row);
+    bool ok=size>=3 && fill(row,size,text,capacity,speaker,player,extra);
+#else
     _Alignas(16) uint8_t meta[16];
     _Alignas(16) uint8_t row[MAX_ROW+16];
     Source file;
@@ -146,6 +128,7 @@ bool island_read(IslandLine line,char *text,unsigned capacity,char speaker[24],
         }
     }
     bank_close(file);
+#endif
     if (!ok) text[0]=0;
     return ok;
 }

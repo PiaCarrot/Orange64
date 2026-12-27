@@ -3,7 +3,7 @@ from pathlib import Path
 from library import library
 import argparse
 import re
-from score_names import SCORES, DEFINITION, SFX_STEMS
+from audio.score_names import SCORES, DEFINITION, SFX_STEMS
 
 
 def generate(root):

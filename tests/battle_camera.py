@@ -1,4 +1,4 @@
-"""A controller-only replay on the ordinary 4 MiB playtest cartridge.
+"""A controller-only replay on the ordinary 8 MiB playtest cartridge.
 
 Hold L, rotate and zoom via the analogue stick, cycle live subjects on R,
 then release back to the same command. Captures use the untouched VI and

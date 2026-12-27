@@ -1,16 +1,21 @@
 """Small, headless ParaLLEl N64 adapter for controller and scanout tests."""
 from ctypes import *
 import os
+import sys
 from pathlib import Path
 
-root=Path(os.getenv('IW_CORE_DIR','.sdk/test')).resolve()
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from library import optional_sdk
+
+root=(Path(os.environ['IW_CORE_DIR']).expanduser().resolve() if os.getenv('IW_CORE_DIR')
+      else optional_sdk('test/parallel_n64_libretro.so').parent)
 lib=CDLL(str(root/'parallel_n64_libretro.so'))
 class Var(Structure):
  _fields_=[('key',c_char_p),('value',c_char_p)]
 class Info(Structure):
  _fields_=[('path',c_char_p),('data',c_void_p),('size',c_size_t),('meta',c_char_p)]
 options={b'parallel-n64-gfxplugin':b'angrylion',b'parallel-n64-rspplugin':b'parallel',b'parallel-n64-angrylion-multithread':b'off',b'parallel-n64-cpucore':b'dynamic_recompiler'}
-memory=int(os.getenv('IW_DRAM','4'))
+memory=int(os.getenv('IW_DRAM','8'))
 assert memory in (4,8)
 options[b'parallel-n64-disable_expmem']=b'disabled' if memory==4 else b'enabled'
 refdir=str(root).encode()
@@ -84,7 +89,7 @@ def local_clock(value):
  os.environ['TZ']='IWK%s%02d:%02d:%02d'%('-' if gap<0 else '+',hours,tail//60,tail%60)
  time.tzset()
 
-def start(rom,audio_path=None):
+def start(rom,audio_path=None,*,image=None):
  global buttons,audio_out,buf,info
  lib.retro_set_environment(env)
  lib.retro_set_video_refresh(video)
@@ -96,8 +101,14 @@ def start(rom,audio_path=None):
  audio_out=open(audio_path,'wb') if audio_path else None
  lib.retro_init()
  path=Path(rom).absolute()
- buf=create_string_buffer(path.read_bytes())
- info=Info(str(path).encode(),cast(buf,c_void_p),path.stat().st_size,None)
+ # Keep one writable copy, including when a diagnostic supplies sparse
+ # test markers without writing a full cartridge image to disk.
+ if image is None:
+  with path.open('rb') as file:
+   image=bytearray(os.fstat(file.fileno()).st_size)
+   if file.readinto(image)!=len(image):raise EOFError(path)
+ buf=(c_ubyte*len(image)).from_buffer(image)
+ info=Info(str(path).encode(),cast(buf,c_void_p),len(image),None)
  if os.getenv("IW_TIME"):local_clock(os.environ["IW_TIME"])
  assert lib.retro_load_game(byref(info))
  lib.retro_set_controller_port_device(0,1)

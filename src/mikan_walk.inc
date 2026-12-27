@@ -1,6 +1,18 @@
 #pragma GCC push_options
 #pragma GCC optimize ("Os")
 
+// The south end of the Thicket looks back down a trail that continues
+// for eight units on the neighbouring map. Ease the lens above the bend
+// before that view runs out, in either direction. Neither yaw nor the
+// player's hand-set pitch and zoom are changed here.
+static float bamboo_approach(const Game *g) {
+    bool thicket=g->area==THICKET;
+    float x=g->x-(thicket?CANE_SOUTH_X:CANE_NORTH_X);
+    float z=g->z-(thicket?CANE_SOUTH_Z:CANE_NORTH_Z);
+    if(z< -6.5f || z>4 || fabsf(x)>4.5f)return 0;
+    return ease(z,-6.5f,-.22f)*(1-ease(z,2.4f,4))*(1-ease(fabsf(x),2,4.5f));
+}
+
 // The close bridge view already has all of Mikan behind it. Remember
 // each bay's fixed railing on expanded hardware. Pack all four sides
 // once so turning the camera never rebuilds a post.
@@ -116,23 +128,43 @@ static void bath_bridge(void) {
     if(!rail_spans || !long_view())submit();
 }
 
+// When the lens turns north from a side angle, the outer corners of
+// the shot can see past the eight-unit copy of the neighbouring trail.
+// Continue its low leaves across the join with the distant bamboo bank.
+static void bamboo_fringe(void) {
+    if(!in_view(CANE_NORTH_X,2,0,7))return;
+    for(int i=-3;i<=3;i++) {
+        float x=CANE_NORTH_X+2*i,y=ground_y(x,0);
+        if(!in_view(x,y+.6f,-.7f,2.64f))continue;
+        float end=1.75f+.23f*(i&3),a=y+.16f+.16f*(i&1);
+        tex(TROPICAL,32,0,32,32,P(x-1.71f,y+1.19f,-2.95f),P(x+1.38f,y+1.25f,-2.95f),
+            P(x+end,a,.69f),P(x-1.53f,a+.09f,.61f),0xcdf2a7,0x85b16c);
+        tex(CANE_BOW,16,0,48,32,P(x-1.52f,y+.57f,.25f),P(x+1.51f,y+.44f,.51f),
+            P(x+1.28f,y+1.77f,-1.85f),P(x-1.27f,y+1.61f,-1.77f),0xeaffb7,0x98c770);
+    }
+}
+
 // Peg stems to the sheltered sides of each original bamboo floor block,
 // leaving all openings, forks and dead ends at their GBC coordinates.
 // The canopy parts above Orange and closes behind her, hiding distant
 // corners even from a high camera. Reuse the Thicket's small leaf page.
 static void bamboo_roof(void) {
-    if(eye_z>58 || eye_x<82)return;
+    bool thicket=field_district==DIST_THICKET;
+    if(thicket?eye_z<105:eye_z>58 || eye_x<82)return;
+    if(!thicket)bamboo_fringe();
     float focus=ground_y(game->x,game->z)+1.28f;
     float rise=1/fmaxf(.2f,eye_y-focus);
-    for(int z=10;z<36;z+=4) for(int x=106;x<168;x+=4) {
-        if(fabsf(x-eye_x)>22 || fabsf(z-eye_z)>22 || !bamboo_walk(x,z) ||
+    // Draw the same last bend from the south edge of the Thicket.
+    for(int z=thicket?CANE_SOUTH_Z+2:10;z<(thicket?CANE_SOUTH_Z+4:36);z+=4)
+    for(int x=thicket?CANE_SOUTH_X-12:106;x<=(thicket?CANE_SOUTH_X:166);x+=4) {
+        if(fabsf(x-eye_x)>22 || fabsf(z-eye_z)>22 || (!thicket && !bamboo_walk(x,z)) ||
            !in_view(x,ground_y(x,z)+1.98f,z,4.55f))continue;
         for(int j=0;j<8;j+=2) {
             int u=dx[j],v=dz[j];
             if(!forest(tile(x+u*3,z+v*3)))continue;
             for(int k=-1;k<=1;k+=2) {
                 float a=x+2.097f*u+k*v*1.03f,b=z+2.097f*v-k*u*1.03f;
-                int seed=(x*13+z*17+j*3+k*7)>>1;
+                int seed=(x*13+z*17+j*3+k*7-(thicket?CANE_SHIFT_X*13+CANE_SHIFT_Z*17:0))>>1;
                 float y=ground_y(a,b),t=y+3.43f+.09f*(seed&7);
                 float h=a-eye_x,m=b-eye_z;
                 if(h*h+m*m>400)continue;
@@ -158,6 +190,15 @@ static void bamboo_roof(void) {
                         P(end+a1*v,t+.32f,back-a1*u),
                         P(l+a1*v,t+.03f,r-a1*u),P(l-a1*v,t+.07f,r+a1*u),
                         0xe8ffbd,0xaccf82);
+                }
+                // As a branch parts at the bend, leave a compact sprig
+                // on its stem instead of an almost edge-on leaf plane.
+                if((thicket || (z==10 && x>=150)) && cover<.16f) {
+                    float w=.36f+.84f*cover;
+                    tex(CANE_BOW,16,0,48,32,P(l-w*v,t+.25f,r+w*u),P(l+w*v,t+.25f,r-w*u),
+                        P(l+w*(u+v),t-.22f,r+w*(v-u)),P(l+w*(u-v),t-.22f,r+w*(v+u)),
+                        0xf8ffbd,0x92cc83);
+                    continue;
                 }
                 tex(CANE_BOW,16,0,48,32,P(l-1.28f*v,t+.43f,r+1.28f*u),
                     P(end-1.17f*v,t+.02f,back+1.17f*u),

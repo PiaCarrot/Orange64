@@ -9,17 +9,17 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
-from library import library
+from library import library, use_sdk_packages
 import re
-import sys
 from shutil import which
 from subprocess import check_output, run, PIPE, DEVNULL
 import wave
 
-from score_names import DRIVER_CUES as CUES
+from audio.score_names import DRIVER_CUES as CUES
+from qa_temp import scratch, scratch_env
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT/'.sdk'/'synth'))
+use_sdk_packages('synth')
 import mido
 RATE = 44100
 ENCODED = 24000
@@ -42,7 +42,9 @@ def jobs(captures, source):
     """
     rows = []
     for title, stem in CUES:
-        text = (source/(stem+'.asm')).read_text(encoding='utf-8-sig')
+        local = ROOT/'art'/'music'/(stem+'.asm')
+        path = local if local.is_file() else source/(stem+'.asm')
+        text = path.read_text(encoding='utf-8-sig')
         entry = re.search(r'^((?:Music|Sfx)_[A-Za-z0-9_]+):', text, re.M)[1]
         with wave.open(str(recording(captures, title)), 'rb') as wav:
             duration = wav.getnframes()/wav.getframerate()
@@ -70,12 +72,14 @@ def capture(work, source, core, track_list):
     deps = core/'target'/'release'/'deps'
     rlib = max(deps.glob('libvibe_emu_core-*.rlib'), key=lambda p: p.stat().st_mtime_ns)
     tool = work/'record'
-    run([which('rustc') or Path.home()/'.cargo/bin/rustc', '--edition=2021', '-O',
-         Path(__file__).with_suffix('.rs'), '-L', 'dependency='+str(deps),
-         '--extern', 'vibe_emu_core='+str(rlib), '-o', tool], check=True)
-    (work/'jobs.tsv').write_text(track_list)
-    with (work/'capture.log').open('w') as log:
-        run([tool, source, work, work/'jobs.tsv'], stdout=log, check=True)
+    with scratch('ensemble-gbc-') as tmp:
+        env = scratch_env(tmp)
+        run([which('rustc') or Path.home()/'.cargo/bin/rustc', '--edition=2021', '-O',
+             Path(__file__).with_suffix('.rs'), '-L', 'dependency='+str(deps),
+             '--extern', 'vibe_emu_core='+str(rlib), '-o', tool], env=env, check=True)
+        (work/'jobs.tsv').write_text(track_list)
+        with (work/'capture.log').open('w') as log:
+            run([tool, source, work, work/'jobs.tsv'], stdout=log, env=env, check=True)
 
 
 def levels(pcm):
@@ -144,7 +148,10 @@ def encode(title, wav_path, raw_path, dest, ffmpeg, midi):
     channels = 2 if side else 1
     # Keep every panned part. Give the encoder room for intersample peaks.
     # One constant gain covers the entire performance, including its rests.
-    gain = min(rms/source_rms, 24900/peak)
+    # Yambera's peak is the DAC startup at 5 ms, nearly twice the
+    # loudest attack. Keep the transient and check decoded peaks below.
+    ceiling = 28500 if title in ('Yambera', 'Yambera-Night') else 24900
+    gain = min(rms/source_rms, ceiling/peak)
     output = dest/(title+'.mp3')
     base = [ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin']
     filters = ('pan=mono|c0=0.5*c0+0.5*c1,' if channels == 1 else '') + f'volume={gain:.9f}'
@@ -206,7 +213,7 @@ def main():
         rows[title] = encode(title, recording(args.captures, title), work/(title+'.raw'),
                              dest, args.ffmpeg, args.scores/(title+'.mid'))
     size = sum((dest/(title+'.mp3')).stat().st_size for title in tracks)
-    assert size < 32*1024*1024
+    assert size < 40*1024*1024  # Separate browser album only. No MP3s on the cartridge.
     print(f'{len(tracks)} CGB recordings, {size:,} B, {sum(v["channels"]==2 for v in rows.values())} stereo')
     if not args.titles:
         (dest/'tracks.json').write_text(json.dumps(rows, separators=(',', ':'))+'\n')

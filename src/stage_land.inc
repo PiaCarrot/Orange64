@@ -1,14 +1,13 @@
 // The camera moves continuously. Only the visible list, wind and lights
 // change each frame. Bake the same fixed-point quads once on first sight.
-static Clearing *const land=&tree_storage.stage;
 enum { LAND_RUNS=14+8+7*2+41 };
 static struct {
     const T3DVertPacked *mesh;
     uint8_t next,quads;
 } spans[LAND_RUNS+1];
-static uint8_t head[13],runs;
+static uint8_t head[BASALT+1],runs;
 static void queue_span(int page,const T3DVertPacked *mesh,unsigned n) {
-    assert(n>0 && n<=16 && page<13 && runs<LAND_RUNS);
+    assert(n>0 && n<=16 && (unsigned)page<=BASALT && runs<LAND_RUNS);
     int j=++runs;
     spans[j].mesh=mesh;
     spans[j].next=head[page];
@@ -49,12 +48,12 @@ static void ground_quad(T3DVertPacked *dst,int i,int j,bool beach,int terrain) {
     quad_vertices(dst,beach?32:0,0,beach?32:16,beach?32:16,P(a,0,c),P(b,0,c),P(b,0,d),P(a,0,d),top,low);
 }
 static void clearing_init(void) {
-    if(!in_clearing) {
+    if(grove_use!=GROVE_BATTLE) {
         for(int i=0;i<7;i++)land->palm[i].prepared=0;
         for(int i=0;i<41;i++)land->shrub[i].facing=0;
         memset(land->waves,0,sizeof(land->waves));
         land->terrain=255;
-        in_clearing=true;
+        grove_use=GROVE_BATTLE;
     }
 }
 static void prepare_clearing(bool beach,int terrain,bool reverse) {
@@ -131,6 +130,8 @@ static void chamber_light(void) {
     light.stone=0xb1abd7;
     light.bounce=0x291a36;
     light.actor=0xd4c4de;
+    light.water=0xb6deff;
+    light.reflection=0x0c1f37;
 }
 
 static void slab_corner(T3DVertPacked *q,int n,int i,int j,Color c) {
@@ -209,7 +210,32 @@ static void arena_floor_rows(void) {
         if(hi>=lo)arena_quads(land->ground[i]+2*lo,hi-lo+1);
     }
 }
-static void cave_arena(int terrain,float now) {
+// Fold the rim of the lake into the chamber wall, leaving a ledge under
+// each cascade. These use the wall texture already resident in TMEM.
+static void lake_ledge(float x,float z) {
+    if(!arena_background(x,z) || !in_frustum(x,2.7f,z-1,4.85f,.385f))return;
+    static const float edge[][3]={
+        {-3.28f,5.99f,4.18f},{-2.13f,2.72f,5.18f},{-1.42f,1.94f,4.64f},
+        {-1.08f,2.62f,4.41f},{.64f,2.50f,4.26f},{1.52f,1.80f,4.61f},
+        {2.45f,2.93f,4.89f},{3.18f,5.99f,4.54f}
+    };
+    for(int j=0;j<7;j++) {
+        if(count>BATCH-12)submit();
+        int gain=156+(int)(seed(j,49)&79);
+        for(int k=0;k<3;k++)for(int side=1;side>=0;side--) {
+            const float *e=edge[j+side];
+            float u=x+e[0],v=z-e[1];
+            Pt p[]={P(u,e[2]+.64f,z-6.5f),P(u,e[2],v),
+                    P(u,e[2]*.34f,v+.54f),P(u,-.22f,v+.89f)};
+            static const Color ink[]={0x47395d,0x9583ae,0x55426d,0x251934};
+            int s=(j%3*15+side*20)*32;
+            uv_point(p[k],s,0,shade(ink[k],gain));
+            uv_point(p[k+1],s,31*32,shade(ink[k+1],gain));
+        }
+    }
+}
+
+static void cave_arena(int terrain,float now,bool flooded) {
     clearing_init();
     if(land->terrain!=16+terrain) {
         land->terrain=16+terrain;
@@ -222,7 +248,11 @@ static void cave_arena(int terrain,float now) {
     rdpq_mode_filter(FILTER_BILINEAR);
     t3d_state_set_drawflags(T3D_FLAG_SHADED|T3D_FLAG_DEPTH|T3D_FLAG_TEXTURED|T3D_FLAG_NO_LIGHT);
     cavern_material();
-    arena_floor_rows();
+    if(!flooded)arena_floor_rows();
+    else if(game->area==CRYSTAL_B1F) {
+        for(int i=-1;i<=1;i+=2)lake_ledge(origin_x+i*4.5f,origin_z-8.2f);
+        submit();
+    }
     light_ink(light.stone,light.ambient);
     for(int i=0;i<8;i++) {
         int j=(i+1)&7;
@@ -239,10 +269,11 @@ static void cave_arena(int terrain,float now) {
         if(!arena_background(x,z) || !in_frustum(x,h*.5f,z,1.52f,.385f))continue;
         float nx=-p[0]*.05f,nz=-p[1]*.05f,r=.16f*h;
         int glow=(int)(ease(wave_sin(now*2.844f+i*4.11f),.71f,.99f)*245);
-        cavern_prism(x,0,z,h,r,nx*r,nz*r,p[3],glow);
+        float base=flooded?-.18f:0;
+        cavern_prism(x,base,z,h,r,nx*r,nz*r,p[3],glow);
         for(int j=-1;j<=1;j+=2) {
             float s=j*r;
-            cavern_prism(x+s*nz*1.3f,0,z-s*nx*1.3f,h*(j>0?.72f:.53f),r*.64f,
+            cavern_prism(x+s*nz*1.3f,base,z-s*nx*1.3f,h*(j>0?.72f:.53f),r*.64f,
                 nx*r+nz*s*.72f,nz*r-nx*s*.72f,p[3],glow/2);
         }
         if(glow>136)

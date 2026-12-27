@@ -8,21 +8,19 @@ static float stick_travel(float v,bool digital) {
 }
 static void excursion_end(Adventure *a,Game *g,int landing_id) {
     Mount m=g->mount;
+    if(m.kind==RIDE_DIVE && landing_id>=AREAS && !deep_surface(a,g,&m)) {
+        g->mount.alert=1.2f;g->mount.y=-3.14f;g->mount.vertical=0;
+        g->sfx=SFX_WRONG;return;
+    }
     g->mount=(Mount){0};
     g->speed=g->gait=g->bank=g->ride=g->stride=g->still_time=0;
     g->nearby=g->dialog=-1;
     g->wake_count=g->print_count=0;
-    if(landing_id>=0 && landing_id<ALTERING_CAVE) {
+    if(m.kind==RIDE_FLY && (unsigned)landing_id<AREAS && sky_landable(&g->visited,landing_id)) {
         field_arrive(g,landing_id);
         island_flags(a,g);
-        g->sfx=SFX_SURF_LAND;
+        g->sfx=SFX_FLY;
     } else if(m.kind==RIDE_DIVE) {
-        // The entry point and each exit were collision checked in the
-        // original district. Use that exact projection to rejoin the sea.
-        if(landing_id>=AREAS && landing_id<AREAS+m.openings) {
-            Opening o=m.opening[landing_id-AREAS];
-            g->x+=o.x;g->z+=o.z;
-        }
         g->dir=g->facing=m.heading;
         g->yaw=m.heading-3.14159265f;
         g->sailing=true;
@@ -38,39 +36,52 @@ static void excursion_end(Adventure *a,Game *g,int landing_id) {
 }
 static void walk_hideaway(Adventure *a,Game *g,Controls c,float dt) {
     Mount *m=&g->mount;
-    bool cove=m->kind==RIDE_COVE;
+    unsigned bit=clearings[m->place-AREAS].fruit;
     if(m->alert>1.84f) {
         if(m->alert<=2.24f && m->alert+dt>2.24f)g->sound=GOT;
         return;
     }
-    float x=stick_travel(c.right,c.digital),z=-stick_travel(c.up,c.digital);
+    float x=c.right,z=-c.up;
     float n=hypotf(x,z);
-    if(n>.02f) {
+    float travel=0;
+    if(n>STICK_CENTER) {
         float turn=atan2f(x,z)-g->dir;
-        g->dir+=atan2f(sinf(turn),cosf(turn))*fminf(1,dt*14);
-        float step=(c.fast?6.f:3.65f)*dt/fmaxf(1,n);
+        g->dir+=atan2f(sinf(turn),cosf(turn))*fminf(1,dt*16);
+        float step=stick_speed(n)*dt/n;
         float u=m->dx+x*step,v=m->dz+z*step;
         float radius=hypotf(u,v);
         float scale=radius>5.7f?5.7f/radius:1;
         u*=scale;v*=scale;
-        g->phase+=hypotf(u-m->dx,v-m->dz)*3.12f;
+        // Slide around the waiting partner rather than walking through it.
+        float bx=u+2,bz=v-2.5f,d=hypotf(bx,bz);
+        if(d<1.16f && d>.001f) {
+            u=-2+1.16f*bx/d;v=2.5f+1.16f*bz/d;
+        }
+        travel=hypotf(u-m->dx,v-m->dz);
         m->dx=u;m->dz=v;
     }
-    g->stride+=(fminf(1,n)-g->stride)*fminf(1,dt*11);
-    g->gait+=((c.fast?1:0)-g->gait)*fminf(1,dt*8);
-    bool fruit=!(m->fruit&(cove?1:2)) && hypotf(m->dx-2,m->dz+2)<1.6f;
+    Footfall foot=advance_stride(g,travel,dt);
+    if(foot.hit>=0)g->sound=STEP;
+    g->stride+=(fminf(1,g->speed/1.24f)-g->stride)*fminf(1,dt*12);
+    g->gait+=(foot.run-g->gait)*fminf(1,dt*9);
+    bool fruit=!(m->fruit&bit) && hypotf(m->dx-2,m->dz+2)<1.6f;
     bool bird=hypotf(m->dx+2,m->dz-2.5f)<2.8f;
     m->hint=fruit?1:bird?2:0;
     if(!c.action || m->clock<.45f)return;
     if(fruit) {
         g->dir=atan2f(2-m->dx,-2-m->dz);
-        g->stride=g->gait=0;
-        a->islands.flags|=cove?IS_ORANGE_COVE:IS_ORANGE_GROVE;
-        m->fruit=a->islands.flags>>30;
+        g->speed=g->stride=g->gait=0;
+        switch(bit) {
+        case FRUIT_COVE:a->islands.flags|=IS_ORANGE_COVE;break;
+        case FRUIT_GROVE:a->islands.flags|=IS_ORANGE_GROVE;break;
+        case FRUIT_SUNBURST:a->islands.east|=EAST_ORANGE_SUNBURST;break;
+        case FRUIT_PINKAN:a->islands.east|=EAST_ORANGE_PINKAN;break;
+        }
+        m->fruit=sky_oranges(&a->islands);
         m->hint=0;m->alert=2.8f;g->sfx=SFX_READ_TEXT_2;
     } else if(bird) {
         m->kind=RIDE_FLY;m->clock=0;m->dx=m->dz=m->alert=0;
-        m->hint=0;g->stride=g->gait=0;g->sfx=SFX_RAZOR_WIND;
+        m->hint=0;g->speed=g->stride=g->gait=0;g->sfx=SFX_RAZOR_WIND;
     }
 }
 static void airborne(Adventure *a,Game *g,Controls c,float dt) {
@@ -81,17 +92,23 @@ static void airborne(Adventure *a,Game *g,Controls c,float dt) {
     float closest=1e7f;
     int place=SKY_SEA;
     for(int k=0;k<SKY_PLACES;k++) {
-        if(k==ALTERING_CAVE)continue;
+        if(!sky_waypoint(k))continue;
         float d2=reef_dist2(m->x,m->z,fly_landing(k));
         if(d2<closest) {closest=d2;place=k;}
     }
-    m->place=closest<67.f*67.f?place:SKY_SEA;
-    m->hint=closest<18*18;
+    int next=closest<67.f*67.f?place:SKY_SEA;
+    bool near=closest<18*18;
+    if(next!=m->place || (near && !m->hint))m->alert=0;
+    m->place=next;
+    m->hint=near?(sky_landable(&g->visited,place)?1:2):0;
     if(!c.action)return;
-    if(!m->hint) {m->alert=1.8f;g->sfx=SFX_WRONG;return;}
+    if(m->hint!=1) {m->alert=1.8f;g->sfx=SFX_WRONG;return;}
     if(place<AREAS) {excursion_end(a,g,place);return;}
+    m->powered=false;m->blend=0;
     m->kind=place==SKY_ORCHARD?RIDE_COVE:RIDE_GLADE;
-    g->ride=g->bank=g->gait=g->stride=0;
+    g->ride=g->bank=g->gait=g->stride=g->phase=g->speed=0;
+    g->still_time=g->long_idle_mix=0;
+    g->spin=(Spin){0};
     m->portrait=m->tilt=0;
     m->hint=0;m->dx=0;m->dz=2.4f;m->clock=m->look=m->alert=m->bank=m->velocity=m->vertical=0;
     m->y=SKY_FLOOR+1;m->pitch=0;
@@ -101,49 +118,69 @@ static void airborne(Adventure *a,Game *g,Controls c,float dt) {
 static void swim_reef(Adventure *a,Game *g,Controls c,float dt) {
     Mount *m=&g->mount;
     float r=dt*m->velocity;
-    m->x+=r*sinf(m->heading);m->z+=r*cosf(m->heading);
-    float dist=hypotf(m->x,m->z);
-    if(dist>REEF_RADIUS) {
-        m->x*=REEF_RADIUS/dist;m->z*=REEF_RADIUS/dist;
-        m->velocity*=.77f;
-    }
-    float best=1e7f;int index=0;
-    for(int i=0;i<m->openings;i++) {
-        float d=reef_dist2(m->x,m->z,m->opening[i]);
-        if(d<best) {best=d;index=i;}
-    }
-    float gap=sqrtf(best)-REEF_WINDOW;
+    float old_x=m->x,old_z=m->z;
+    if(deep_step(g,m,r))return;
+    float gap=deep_edge(m->place,m->x,m->z)+.79f;
     float roof=-.38f-2.64f*ride_ease(gap*.40f);
     // Keep flippers above the rolling seabed even when pitched down.
     float clearance=m->tow?1.40f:m->species==BD_GYARADOS || m->species==BD_WAILORD?3.41f:
                     m->species==BD_LAPRAS || m->species==BD_LAPRAS_PARTNER?2.90f:2.46f;
-    float floor=reef_clearance(g->area,m->x,m->z)+clearance;
+    float floor=reef_clearance(m->place,m->x,m->z)+clearance;
     m->y+=m->vertical*dt;
     if(m->y<floor) {m->y=floor;m->vertical=fmaxf(0,m->vertical);}
     if(m->y>roof) {m->y=roof;m->vertical=fminf(0,m->vertical);}
     m->hint=gap<0;
     if(!m->hint && c.rise && m->y>-3.24f)m->alert=.7f;
-    if(m->hint && m->y>-.82f && m->clock>.75f)excursion_end(a,g,AREAS+index);
+    if(m->hint && m->y>(m->tow?-.88f:-1.63f) && m->clock>.75f) {
+        excursion_end(a,g,AREAS);return;
+    }
+    if(deep_interact(a,g,c.action))return;
+    // Swimming a whole cell counts as a step. Kelp is the submerged
+    // encounter zone. Cruise above the fronds to avoid a battle.
+    m->shallows+=hypotf(m->x-old_x,m->z-old_z);
+    if(m->shallows>=4) {
+        m->shallows-=4;
+        if(!counted_step(a,g))return;
+        if(m->y<-7 && deep_at(m->place,m->x,m->z)=='g')
+            adventure_wild(a,g);
+    }
 }
 static void excursion_update(Adventure *a,Game *g,Controls c,float dt) {
     Mount *m=&g->mount;
     g->time+=dt;
-    m->clock+=dt;m->alert=fmaxf(0,m->alert-dt);
+    if(m->kind==RIDE_DIVE && m->dive_action) {
+        m->clock+=dt;
+        deep_strike(a,g,c,dt);
+        return;
+    }
     if(m->returning) {
         if(c.action)excursion_end(a,g,-1);
         else if(c.cancel || c.start) {m->returning=false;g->sfx=SFX_READ_TEXT_2;}
         return;
     }
     if(c.start) {m->returning=true;g->sfx=SFX_MENU;return;}
-    if(m->kind==RIDE_COVE || m->kind==RIDE_GLADE) {walk_hideaway(a,g,c,dt);return;}
+    m->clock+=dt;m->alert=fmaxf(0,m->alert-dt);
+    if(in_hideaway(m)) {walk_hideaway(a,g,c,dt);return;}
     bool air=m->kind==RIDE_FLY;
     float turn=stick_travel(c.right,c.digital);
     float push=stick_travel(c.up,c.digital);
     float climb=(int)c.rise-(int)c.descend;
     float forward=air?(c.fast?43.f:24.f):(c.fast?9.f:5.2f)*m->pace;
+    if(air && m->mega) {
+        // Charge on a deliberate forward boost. A short feather of B or a
+        // hovering turn should not thrash the model cache or play the cue.
+        bool accelerate=c.fast && push>.42f;
+        m->blend=accelerate?fminf(1,m->blend+dt*2.6f):fmaxf(0,m->blend-dt*2.15f);
+        if(!m->powered && m->blend>=.55f) {
+            m->powered=true;
+            g->sfx=SFX_MEGA_TRANSFORMATION;
+        } else if(m->powered && m->blend<.20f)m->powered=false;
+        if(accelerate && m->powered)forward+=39.f*ride_ease((m->blend-.55f)/.45f);
+    }
     float speed=push*forward*(push<0?.49f:1);
     float v=air?climb*10:climb*5.4f;
-    float smooth=fminf(1,dt*(air?4:3.15f));
+    // Prompt braking keeps small landing circles approachable at full speed.
+    float smooth=fminf(1,dt*(air?(m->velocity>speed && m->velocity>43.f?8:4):3.15f));
     m->velocity+=(speed-m->velocity)*smooth;
     m->vertical+=(v-m->vertical)*smooth;
     m->pitch+=(-climb*(air?.27f:.52f)-m->pitch)*smooth;

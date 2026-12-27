@@ -78,20 +78,8 @@ static unsigned pick(uint32_t *seed, unsigned *used) {
     return i;
 }
 
-static uint16_t original_item(uint16_t species, uint16_t item) {
-    // engine/battle/mega_evolution.asm, OriginalTimelineTrainerItem.
-    if (!bd_mega(species, item)) return item;
-    switch (item) {
-    case BD_BLASTOISINITE: return BD_RINDO_BERRY;
-    case BD_DRAGALGITE: return BD_SHUCA_BERRY;
-    case BD_GENGARITE: return BD_AIR_BALLOON;
-    case BD_CHARIZARDITE_X: case BD_CHARIZARDITE_Y: return BD_CHARCOAL;
-    default: return BD_LEFTOVERS;
-    }
-}
-
 static bool member(Party *out, const Trainer *t, const uint8_t *p, unsigned flags,
-                   unsigned owner, uint32_t *seed, unsigned options) {
+                   unsigned owner, uint32_t *seed, bool challenge) {
     uint8_t level = p[0];
     uint16_t species = read16(p+1);
     p += 3;
@@ -105,7 +93,6 @@ static bool member(Party *out, const Trainer *t, const uint8_t *p, unsigned flag
     m.item = 0;
     if (flags & TR_ITEM) {
         m.item = read16(p);
-        if (options & TRAINER_ORIGINAL_TIMELINE) m.item = original_item(species, m.item);
         p += 2;
     }
     if (flags & TR_MOVES) {
@@ -134,7 +121,7 @@ static bool member(Party *out, const Trainer *t, const uint8_t *p, unsigned flag
 
     // GetTrainerIVs uses wOtherTrainerClass (the left class for a pair)
     // while the individual moves, abilities, EVs and held items stay local.
-    if (t->challenge || (options & TRAINER_MAX_IVS)) memset(m.iv, 31, 6);
+    if (t->challenge || challenge) memset(m.iv, 31, 6);
     else memcpy(m.iv, trainer_ivs[class_traits[t->class_id-1] & 127], 6);
     battle_recalc(&m);
     m.hp = m.max_hp;
@@ -160,7 +147,7 @@ static bool member(Party *out, const Trainer *t, const uint8_t *p, unsigned flag
     return party_add(out, &mon);
 }
 
-bool trainer_party_mode(unsigned i, Party *out, uint32_t seed, unsigned options) {
+bool trainer_party_mode(unsigned i, Party *out, uint32_t seed, bool challenge) {
     const Trainer *t = trainer_at(i);
     if (!t || !out) return false;
     party_init(out);
@@ -171,7 +158,7 @@ bool trainer_party_mode(unsigned i, Party *out, uint32_t seed, unsigned options)
         unsigned n = owner ? t->count-t->split : (t->split ? t->split : t->count);
         for (unsigned slot = 0; slot < n; ++slot) {
             unsigned idx = t->tournament && t->split ? pick(&seed, &used) : slot;
-            if (!member(out, t, p + stride(flags)*idx, flags, owner, &seed, options)) {
+            if (!member(out, t, p + stride(flags)*idx, flags, owner, &seed, challenge)) {
                 party_init(out);
                 return false;
             }
@@ -181,5 +168,5 @@ bool trainer_party_mode(unsigned i, Party *out, uint32_t seed, unsigned options)
 }
 
 bool trainer_party(unsigned i, Party *out, uint32_t seed) {
-    return trainer_party_mode(i, out, seed, 0);
+    return trainer_party_mode(i, out, seed, false);
 }

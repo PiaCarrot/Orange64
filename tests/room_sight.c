@@ -4,11 +4,11 @@
 #include "room_fixture.h"
 
 static bool skip_hero;
-void __real_actor_draw_step(const Game *,int,float,float,float,float,bool,bool,bool,float,bool);
+void __real_actor_draw_step(const Game *,int,float,float,float,float,bool,bool,bool,float,FieldStance);
 void __wrap_actor_draw_step(const Game *g,int role,float x,float y,float z,float dir,
-                            bool speaks,bool far,bool across,float step,bool swim) {
+                            bool speaks,bool far,bool across,float step,FieldStance stance) {
     if(!skip_hero || role!=ACT_ORANGE)
-        __real_actor_draw_step(g,role,x,y,z,dir,speaks,far,across,step,swim);
+        __real_actor_draw_step(g,role,x,y,z,dir,speaks,far,across,step,stance);
 }
 
 static Game game;
@@ -19,7 +19,10 @@ static void picture(const Look *v,int state,int seat) {
     skip_hero=state==0;
     scene_story(&game,&a,f);
     uint16_t *pixels=f->buffer;
-    unsigned words[]={0x9c1,serial,v->room,v->x+32*v->z,state,seat};
+    // Six 12-bit marks fit the top row. Carry the high bits of the
+    // position index in the state word, reserving its two low bits.
+    unsigned words[]={0x9c1,serial,state==2?ROOM_COUNT:v->room,v->x+64*v->z,
+                      (serial>>12)*4+state,seat};
     for(int k=0;k<6;k++)for(int i=0;i<12;i++) {
         uint16_t c=words[k]&(1u<<i)?0xffff:1;
         for(int x=0;x<4;x++)pixels[12+k*48+i*4+x]=c;
@@ -28,10 +31,8 @@ static void picture(const Look *v,int state,int seat) {
 }
 
 static bool occupied(const Story *s,int x,int z) {
-    const StoryActor *actors[]={&s->host,&s->helper,s->visitor,s->visitor+1,
-                               s->visitor+2,s->visitor+3,s->visitor+4};
     for(int i=0;i<2+s->visitors;i++) {
-        const StoryActor *m=actors[i];
+        const StoryActor *m=i==0?&s->host:i==1?&s->helper:&s->visitor[i-2];
         if(m->role && m->x==x && m->z==z)return true;
     }
     return false;

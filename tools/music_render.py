@@ -1,8 +1,8 @@
 """Make optional desktop listening copies. The N64 plays these MIDI scores live."""
 import numpy as np
 import sys,wave
-from pathlib import Path
-from arrange import BASE,OUT,NAMES
+from arrange import OUT,NAMES
+from library import library, preview_root
 from tinysoundfont import Synth
 import mido
 
@@ -51,15 +51,20 @@ def write_wav(path,sig,rate):
 
 def audition():
     print('A: Stadium bank. B: original instruments. C: mixed set.')
+    drafts=preview_root()
+    drafts.mkdir(parents=True,exist_ok=True)
     for choice in ('stadium','original','mix'):
-        bank=BASE/'build'/(choice+'.sf2') if choice!='mix' else OUT/'IslandWalker64.sf2'
+        bank=drafts/(choice+'.sf2') if choice!='mix' else OUT/'IslandWalker64.sf2'
+        if choice!='mix' and not bank.is_file():
+            bank=library('build/'+choice+'.sf2')
         for i,name in enumerate(NAMES):
             mix,marks=render(OUT/(name+'.mid'),bank)
             mix/=np.sqrt(np.mean(mix**2))/.144
             sample=np.concatenate([mix[int(t*RATE):int((t+4.)*RATE)] for t in [0,11,30]])
             out=np.convolve(sample.mean(axis=1),np.hanning(7)/3,mode='same')[::3]
             print(choice,name,marks,round(abs(mix).max(),3))
-            write_wav(BASE/'build'/f'{choice}{i}.wav',out,RATE//3)
+            write_wav(drafts/f'{choice}{i}.wav',out,RATE//3)
+    print('Listening copies in',drafts)
 
 def room(sig):
     """Early reflections, followed by a soft, diffuse room around the lead."""
@@ -87,7 +92,7 @@ def room(sig):
     return out
 
 def preview(only=()):
-    from score_names import GBC_TRACKS as TRACKS
+    from audio.score_names import GBC_TRACKS as TRACKS
     for i,name in enumerate(TRACKS):
         if only and name not in only:continue
         mix,sections=render(OUT/(name+'.mid'),OUT/'IslandWalker64.sf2')

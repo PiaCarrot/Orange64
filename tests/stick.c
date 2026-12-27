@@ -153,6 +153,21 @@ static void mikan_walk(int hz) {
     for(int i=0;i<hz;i++)update(&g,(Controls){.orbit=1},dt);
     assert(g.grove==0 && g.yaw>yaw+1.7f);
 
+    // Enter while looking back up the slope. Even the maximum frame
+    // interval after the sector load should only begin the turn.
+    g.x=114;g.z=135.98f;g.yaw=3.f;g.crossing=false;
+    update(&g,stick(0,80),dt);
+    assert(g.area==MIKAN && g.crossing);
+    g.crossing=false;
+    update(&g,(Controls){0},.125f);
+    assert(g.yaw>2.8f && g.yaw<3 && g.grove>0);
+    for(int i=0;i<hz;i++) {
+        float prior=g.yaw;
+        update(&g,(Controls){0},dt);
+        assert(g.yaw>=0 && g.yaw<=prior);
+    }
+    assert(g.yaw==0 && g.grove==1);
+
     // Both spans can be crossed end to end. A sideways run meets the
     // guardrail rather than dropping onto water through the handrail.
     for(int i=0;i<2;i++) {

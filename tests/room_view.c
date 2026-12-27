@@ -37,6 +37,54 @@ static const Look looks[]={
     {ROOM_ROUTE_52_GATE,9,5,1},{ROOM_ROUTE_52_GATE,7,4,0},
     {ROOM_ROUTE_52_GATE,8,9,0},{ROOM_ROUTE_52_GATE,8,9,1},
     {ROOM_ROUTE_51_GATE,9,5,1},{ROOM_ROUTE_53_GATE,9,5,1},
+    // The radio floors use 40-column source coordinates. Visit each
+    // disconnected wing and alternate lab, workshop and cabin banks.
+    {ROOM_ABANDONED_HOUSE,4,3,0},{ROOM_MANDARIN_HOUSE,4,5,0},
+    {ROOM_CUT_MASTER_HOUSE,3,5,0},{ROOM_NAME_RATER_HOUSE,4,5,0},
+    {ROOM_MANDARIN_CENTER,4,4,0},{ROOM_MANDARIN_MART,3,5,0},
+    {ROOM_RADIO_B1,38,2,0},{ROOM_RADIO_B1,29,3,0},{ROOM_RADIO_B1,38,10,0},
+    {ROOM_RADIO_B1,34,15,0},{ROOM_RADIO_B1,35,22,0},{ROOM_RADIO_B1,23,37,0},
+    {ROOM_RADIO_B1,9,33,0},{ROOM_RADIO_B1,8,27,0},{ROOM_RADIO_B1,15,10,0},
+    {ROOM_RADIO_B1,8,12,0},{ROOM_RADIO_B1,4,18,0},{ROOM_RADIO_B1,1,3,0},
+    {ROOM_RADIO_B1,35,31,0},{ROOM_RADIO_B1,35,37,0},
+    {ROOM_RADIO_B2,7,12,0},{ROOM_RADIO_B2,7,6,0},
+    {ROOM_RADIO_LOBBY,3,10,0},{ROOM_RADIO_LOBBY,8,7,0},{ROOM_RADIO_LOBBY,3,3,0},
+    {ROOM_MILLSWEET_LAB,5,6,0},{ROOM_MILLSWEET_LAB,10,3,0},{ROOM_MILLSWEET_LAB,5,8,0},
+    {ROOM_MAGIKARP_HOUSE,3,5,0},{ROOM_SUNBURST_CENTER,4,5,0},
+    {ROOM_MATEOS_HOUSE,5,6,0},{ROOM_MATEOS_HOUSE,8,10,0},{ROOM_MATEOS_HOUSE,2,7,0},
+    {ROOM_GLASSBLOWERS_HOUSE_1,4,6,0},{ROOM_GLASSBLOWERS_HOUSE_2,4,6,0},
+    {ROOM_CURIO_SHOP,6,5,0},{ROOM_CURIO_SHOP,6,8,0},{ROOM_SUNBURST_HOUSE,4,5,0},
+    {ROOM_ROUTE_55_MANIACS_HOUSE,4,5,0},{ROOM_PINKAN_HOUSE,3,5,0},
+    {ROOM_RADIO_B1,8,12,0},{ROOM_MILLSWEET_LAB,5,6,0},{ROOM_PINKAN_HOUSE,3,5,0},
+    // Cross each new gate, the two stations and the snowy town.
+    {ROOM_FUKUHARA_CENTER,5,6,0},{ROOM_ROUTE_56_GATE,6,7,0},
+    {ROOM_ROUTE_57_GATE,5,7,0},{ROOM_SHELL_HOUSE,6,7,0},
+    {ROOM_ROUTE_58_GATE,5,6,0},{ROOM_NAVEL_LOWER,6,8,0},
+    {ROOM_NAVEL_UPPER,6,8,0},{ROOM_NAVEL_HOUSE,6,7,0},
+    {ROOM_NAVEL_CENTER,5,6,0},{ROOM_NAVEL_MART,5,7,0},
+    {ROOM_ROUTE_59_GATE,6,7,0},{ROOM_NAVEL_LOWER,6,8,0},
+    {ROOM_NAVEL_UPPER,6,8,0},{ROOM_SHELL_HOUSE,6,7,0},
+    {ROOM_NAVEL_LOWER,6,5,0},{ROOM_NAVEL_UPPER,6,5,0},
+    // Meet Quackenpoker beside the workbench and from the center aisle.
+    {ROOM_MILLSWEET_LAB,5,3,1},{ROOM_MILLSWEET_LAB,6,4,1},
+    // Kinnow's entrances, both sides of its extra aisle and every local.
+    {ROOM_KINNOW_CENTER,2,7,0},{ROOM_KINNOW_CENTER,3,3,1},
+    {ROOM_KINNOW_CENTER,1,6,2},{ROOM_KINNOW_CENTER,9,5,3},
+    {ROOM_KINNOW_MART,3,7,0},{ROOM_KINNOW_MART,3,3,1},
+    {ROOM_KINNOW_MART,8,2,2},{ROOM_KINNOW_MART,5,3,3},{ROOM_KINNOW_MART,11,3,0},
+    {ROOM_KINNOW_SKATE,4,7,0},{ROOM_KINNOW_SKATE,2,3,1},
+    {ROOM_KINNOW_SKATE,7,3,2},{ROOM_KINNOW_SKATE,2,5,3},{ROOM_KINNOW_SKATE,7,2,0},
+    {ROOM_KINNOW_MAIL,3,7,0},{ROOM_KINNOW_MAIL,7,3,1},
+    {ROOM_KINNOW_MAIL,2,2,2},{ROOM_KINNOW_MAIL,7,5,3},{ROOM_KINNOW_MAIL,8,5,0},
+    // The two free stools on the short side of the table need a
+    // different angle from Orange's seat beside the Lass.
+    {ROOM_KINNOW_CENTER,0,7,2},{ROOM_KINNOW_CENTER,7,6,3},
+    {ROOM_KINNOW_CENTER,7,7,3},{ROOM_KINNOW_CENTER,8,4,3},
+    // Switch just the bed between frames, then restore the same view.
+    // This exercises both directions of the single-page floor update.
+    {ROOM_CURIO_SHOP,6,8,0},{ROOM_CURIO_SHOP,6,8,0},{ROOM_CURIO_SHOP,6,8,0},
+    // Show each delivery and make sure it left its display at the shop.
+    {ROOM_HOME_1F,5,5,0},{ROOM_HOME_2F,3,3,0},{ROOM_CURIO_SHOP,6,5,0},
 };
 enum { TICKS=6, SHOTS=sizeof(looks)/sizeof(*looks) };
 int main(void) {
@@ -53,7 +101,13 @@ int main(void) {
         surface_t *f=display_get();
         if(!tick) {
             memset(&a.story,0,sizeof(a.story));
+            a.islands.curio=shot>=SHOTS-3?0x2fc:shot==SHOTS-5?1<<9:0;
             cast(&a.story,&looks[shot],&g);
+            if(shot==SHOTS-2) {
+                a.story.room_reveal=3;
+                a.prima=true;
+                a.doll=BD_PIKACHU_PARTNER;
+            }
         }
         g.time=9.82f+.0333333f*tick;
         uint32_t start=TICKS_READ();

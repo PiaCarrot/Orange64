@@ -17,8 +17,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from pbr_effects import Source, members, u32, OUT
-from pbr_geometry import decode, _draw
-from pbr_poses import PoseDecoder
+from creatures.pbr_geometry import decode, _draw
+from creatures.pbr_poses import PoseDecoder
 
 
 def static_mesh(data, model):

@@ -8,8 +8,16 @@ static void cane_spray(T3DVertPacked *mesh,int slot,Pt centre,unsigned i,float k
     float lift=(((i>>2)&1)?-.22f:.22f)*k;
     // Angle the boughs into a roof on the puzzle side, so the same
     // leaf texture remains visible under the nearly vertical camera.
-    float q=field_district==DIST_MIKAN?.732f:0;
-    if(q)h*=.47f;
+    float roof=field_district==DIST_MIKAN;
+    // The same stems occur on both sides of the open walk. Lean them
+    // progressively into the ceiling in the shared stretch of forest.
+    bool thicket=field_district==DIST_THICKET;
+    float u=x-(thicket?CANE_SOUTH_X:CANE_NORTH_X);
+    float v=z-(thicket?CANE_SOUTH_Z:CANE_NORTH_Z);
+    if((roof || thicket) && fabsf(u)<12 && fabsf(v)<10)
+        roof=ease(v,-6.5f,1.5f);
+    float q=.732f*roof;
+    h*=1-.53f*roof;
     palm_quad(mesh,slot,16,0,48,32,
         P(x-a-b*q,y+h-lift,z-b+a*q),P(x+a-b*q,y+h+lift,z+b+a*q),
         P(x+a+b*q,y-h+lift,z+b-a*q),P(x-a+b*q,y-h-lift,z-b-a*q),tone,shade(tone,201));
@@ -59,6 +67,8 @@ static int16_t cane_strip[] __attribute__((aligned(16)))={
 enum { CANE_COUNT=sizeof(cane_strip)/sizeof(*cane_strip) };
 
 static void bake_canes(T3DVertPacked *mesh,float x,float y,float z,float k,unsigned h,int side) {
+    // Match the orientation as well as the scale selected by init_woods.
+    if(thicket_bend(x,z))h=seed((int)x-CANE_SHIFT_X-WEST,(int)z-CANE_SHIFT_Z);
     for(int j=0;j<2;j++) {
         int dir=((h>>12)&3)+4*j;
         float a=.43f*k*dx[dir],b=.43f*k*dz[dir];

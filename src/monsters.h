@@ -7,6 +7,10 @@
 // The four battle actors share the two existing terrain staging areas.
 // Load or release them between completed frames.
 bool monster_load(int side, uint16_t species, bool shiny);
+void monster_swim(unsigned side,float pull);
+bool monster_load_form(int side,uint16_t species,bool shiny,uint8_t form);
+bool monster_load_helper(int side,uint16_t species,bool shiny,uint8_t form);
+bool monster_load_ride(uint16_t species,bool shiny,uint8_t form);
 bool monster_load_gender(int side,uint16_t species,bool shiny,bool female);
 // Wingull and the beach encounter must coexist with every terrain slot.
 bool monster_load_field(int side, uint16_t species, bool shiny);
@@ -63,6 +67,7 @@ float monster_center_height(unsigned side);
 // Use a steady zero pulse for fainted members. No model slots are needed.
 void monster_stamp(uint16_t *fb,uint16_t species,bool shiny,int x,int y,int width,int height,int pulse);
 
+// Requires filesystem/monster.icons in the cartridge manifest.
 // Draw either of the two 16x16 IslandWalker party icon frames, top left at
 // (x,y). The UI owns the 320x240 RGBA5551 framebuffer and cache management.
 void monster_icon(uint16_t *fb, uint16_t species, bool shiny, int x, int y, int scale, int frame);

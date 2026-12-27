@@ -3,6 +3,7 @@
 #include "overworld.h"
 #include "pack.h"
 #include "info.h"
+#include "encounter.h"
 #include "monsters.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,6 +119,25 @@ static void text_palette(uint16_t pen[16],uint16_t bg,unsigned ink) {
                ((((bg&0x07c0)*b+(ink&0x07c0)*a)>>4)&0x07c0) | 1;
     }
 }
+static void sex_icon(int x,int y,bool female);
+// Dollar is the formatter token for Poké Dollars. A double bar below
+// the bowl stays legible in both font sizes, even on a 320-wide frame.
+static void money_glyph(int x,int baseline,bool body,const uint16_t pen[16]) {
+    static const uint32_t big[]={
+        0x0fffff90,0x0fd005fb,0x0fd000ff,0x0fd005fb,0x0fffff90,
+        0x0fd00000,0xffffff40,0x0fd00000,0xffffff40,0x0fd00000
+    };
+    static const uint32_t small[]={
+        0x0fffe500,0x0f603f00,0x0f605f00,0x0ffff300,0x0f600000,
+        0xfffff300,0x0f600000,0xffffff00,0x0f600000
+    };
+    int h=body?10:9;
+    for(int j=0;j<h;j++) {
+        unsigned row=body?big[j]:small[j];
+        for(int i=0;i<(body?8:6);i++,row<<=4)
+            if(row>>28)fill(x+i,baseline-h+j+1,1,1,pen[row>>28]);
+    }
+}
 static int ink_text(int x,int y,const char *s,uint16_t bg,bool body,unsigned ink) {
     uint16_t pen[16];
     if(bg)text_palette(pen,bg,ink);
@@ -125,6 +145,23 @@ static int ink_text(int x,int y,const char *s,uint16_t bg,bool body,unsigned ink
     y+=body?10:8;
     for(;*s;s++) {
         char c=*s;
+        if(c=='$') {
+            if(bg)money_glyph(x,y,body,pen);
+            x+=body?9:7;
+            continue;
+        }
+        if((unsigned char)c==0xe2) {
+            const unsigned char *p=(const unsigned char *)s;
+            if(p[1]==0x99 && (p[2]==0x80 || p[2]==0x82)) {
+                bool female=p[2]==0x80;
+                if(bg)sex_icon(x+1,y-9,female);
+                x+=female?9:10;s+=2;continue;
+            }
+            if(p[1]==0x80 && p[2]==0xa6) {
+                x+=ink_text(x,y-(body?10:8),"...",bg,body,ink);
+                s+=2;continue;
+            }
+        }
         if ((unsigned char)c==0xc3 && (unsigned char)s[1]==0xa9) {c=127;s++;}
         const Glyph *g=glyph(c,body);
         const uint8_t *mask=(const uint8_t *)dialogue_font+g->offset;
@@ -149,10 +186,37 @@ static int print_text(int x,int y,const char *s,uint16_t bg,bool body) {
 }
 static int text_width(const char *s,bool body) {return print_text(0,0,s,0,body);}
 
+// No RSP, DFS, heap or sound dependencies. This screen has to run
+// even on the original base memory configuration.
+void hud_memory_pak(surface_t *surface) {
+    fb=surface->buffer;
+    fill(0,0,320,240,TAB);
+    fill(0,19,320,2,SUN);
+    fill(0,21,320,22,RGB(0xc94213));
+    ink_text(22,26,"ISLAND WALKER",RGB(0xc94213),true,PAGE);
+    ink_text(267,27,"N64",RGB(0xc94213),false,SUN);
+    fill(134,61,52,24,RGB(0x89929b));
+    fill(139,64,42,21,RGB(0x30384a));
+    fill(133,55,54,8,CORAL);
+    fill(135,55,50,2,RGB(0xff8581));
+    for(int x=138;x<185;x+=5)fill(x,58,2,4,RGB(0x6c1e25));
+    for(int x=141;x<181;x+=3)fill(x,83,2,4,SUN);
+    fill(143,67,34,13,PAGE);
+    ink_text(148,68,"8 MB",PAGE,false,TAB);
+    const char *line[]={"Expansion Pak required","Turn the console off and install an",
+                        "Expansion Pak, then restart the game.",
+                        "In an emulator, select 8 MB of memory."};
+    for(int i=0;i<4;i++) {
+        int y=(int[]){100,130,146,184}[i];
+        ink_text(160-text_width(line[i],true)/2,y,line[i],TAB,true,i?PAGE:SUN);
+    }
+    fill(113,170,94,1,LAGOON);
+}
+
 // Use the dialogue typeface and a soft, cool shadow. Bake each name once
 // into a single IA8 texture. The intensity channel mixes the two colors,
 // and the alpha channel holds their combined coverage.
-enum { NAME_W=112, NAME_H=16, NAME_TOP=38, LINE_Y=54, LINE_HALF=67 };
+enum { NAME_W=144, NAME_H=16, NAME_TOP=38, LINE_Y=54, LINE_HALF=67 };
 static int title_area=-1;
 static uint8_t title_mask[NAME_H][NAME_W] __attribute__((aligned(16)));
 _Static_assert(NAME_W*NAME_H<=4096,"Location name must fit in one TMEM upload");
@@ -311,11 +375,48 @@ void hud_travel(const Game *g,surface_t *surface) {
     fb=surface->buffer;
     draw_map(g,surface,true);
 }
-static void field_label(int x,int y,const char *s) {
-    label(x-1,y,s,INK,1);label(x+1,y,s,INK,1);
-    label(x,y-1,s,INK,1);label(x,y+1,s,INK,1);
-    label(x+1,y+1,s,INK,1);label(x,y,s,PAPER,1);
+static void ui_button(int x,int y,char c,uint16_t bg,uint16_t color);
+static void field_button(char key,const char *action,int right) {
+    // Match room prompts on the field and keep the short verbs stable.
+    int w=text_width(action,true);
+    int width=w+34<65?65:w+34;
+    int left=right-width;
+    round_rect(left,201,width,18,TAB);
+    ui_button(left+12,204,key,TAB,key=='A'?RGB(0x9ed9ff):RGB(0x80efb4));
+    ink_text(left+23+(width-30-w)/2,204,action,TAB,true,PAGE);
 }
+static void field_prompt(char key,const char *action) {
+    field_button(key,action,303);
+}
+// The text always sits on the same paper. Keep decoration within the
+// rectangle already reserved by the dialogue, battle and field caches.
+static struct {uint16_t dark,light;} const frames[TEXT_FRAMES]={
+    [FRAME_CLASSIC]={TAB,PAGE}, [FRAME_LAGOON]={RGB(0x12568f),RGB(0x5ce0e1)},
+    [FRAME_ORANGE]={RGB(0xb43a09),RGB(0xffc033)}, [FRAME_FOREST]={RGB(0x166251),RGB(0x9ad955)},
+    [FRAME_DUSK]={RGB(0x652a81),RGB(0xf291bd)}
+};
+static unsigned text_frame;
+void hud_frame(unsigned frame) {text_frame=frame<TEXT_FRAMES?frame:FRAME_CLASSIC;}
+static void dialogue_pattern(int x,int y,int w,int h,unsigned frame) {
+    if(!frame)return;
+    uint16_t dark=frames[frame].dark,light=frames[frame].light;
+    fill(x+4,y,w-8,2,dark);
+    fill(x+4,y+h-2,w-8,2,dark);
+    for(int i=0;i<2;i++) {
+        int p=i?x+w-4:x;
+        fill(p+1,y+2,2,h-4,light);
+        for(int j=0;j<2;j++) {
+            int q=j?y+h-6:y;
+            round_rect(p-1,q,6,6,dark);
+            fill(p+1,q+2,2,2,light);
+        }
+    }
+}
+
+static void dialogue_trim(int x,int y,int w,int h) {
+    dialogue_pattern(x,y,w,h,text_frame);
+}
+
 // The RDP has completed the 3D scene. Reuse the depth buffer for
 // dialogue until the next frame clears it.
 static void draw_message(int index,surface_t *surface) {
@@ -332,11 +433,12 @@ static void draw_message(int index,surface_t *surface) {
         round_rect(x-2,13,w+4,47,RGB(0x84879a));
         round_rect(x-1,12,w+2,46,RGB(0xe6e7ed));
         round_rect(x,13,w,44,PAGE);
+        dialogue_trim(x,13,w,44);
         if(s->type==LOCAL) {
             int name=text_width(s->label,false);
             int tab=name+24<66?66:name+24;
-            fill(x-6,0,tab,15,TAB);
-            print_text(x-6+(tab-name)/2,3,s->label,TAB,false);
+            fill(x-6,0,tab,15,frames[text_frame].dark);
+            print_text(x-6+(tab-name)/2,3,s->label,frames[text_frame].dark,false);
         }
         assert(text_width(s->line1,true)<=w-32 && text_width(s->line2,true)<=w-32);
         print_text(x+17,text_y,s->line1,PAGE,true);
@@ -355,6 +457,17 @@ static void draw_message(int index,surface_t *surface) {
     rdpq_detach_wait();
 }
 static void hud_excursion(const Game *g);
+static void ride_hint(int middle,int y,const char *s,bool active);
+static const char *sky_orange_total(unsigned fruit) {
+    static const char *const totals[]={
+        "Sky Oranges   0 / 5","Sky Orange found!   1 / 5","Sky Oranges   2 / 5",
+        "Sky Oranges   3 / 5","Sky Oranges   4 / 5","Sky Oranges   5 / 5"
+    };
+    unsigned n=0;
+    for(fruit&=FRUIT_COVE|FRUIT_GROVE|FRUIT_RAIL|FRUIT_SUNBURST|FRUIT_PINKAN;
+        fruit;fruit&=fruit-1)n++;
+    return totals[n];
+}
 void hud_draw(const Game *g,surface_t *surface) {
     fb=surface->buffer;
     if(on_excursion(g)) {hud_excursion(g);return;}
@@ -365,23 +478,44 @@ void hud_draw(const Game *g,surface_t *surface) {
                         spots[g->dialog].type>=TREE)) return;
     if (g->dialog>=0) {
         draw_message(g->dialog,surface);
-    } else if (g->nearby>=0 || g->mount.hint) {
-        static const char *const prompt[]={
-            [SIGN]="READ",[LOCAL]="TALK",[SHELL]="TAKE",[ITEM]="TAKE",
-            [BERRY]="PICK",[BURIED]="DIG",[DIG]="SEARCH",[TREE]="CUT",[WHIRLPOOL]="WHIRLPOOL",[DOOR]="CHECK",
-            [CREATURE]="GREET",[SMASH]="SMASH",[DEPTH]="DIVE"
-        };
-        const char *action=g->nearby<0?(g->mount.hint==PACK_DIVE?"DIVE":"SURF"):
-                           dig_required(g,g->nearby)?"DIG":prompt[spots[g->nearby].type];
-        int x=282-strlen(action)*6;
-        for(int i=-8;i<=8;i++) {
-            int w=8;
-            while(w*w+i*i>72) w--;
-            fill(x-w,210+i,w*2+1,1,INK);
-            if(w>1 && i*i<64) fill(x-w+1,210+i,w*2-1,1,i<-2?RGB(0x689cee):RGB(0x2c5db7));
+    } else if(riding_circuit(g)) {
+        if(g->mount.alert>0) {
+            if(g->mount.alert<RAIL_GRAB_SECONDS-.22f)
+                ride_hint(160,202,sky_orange_total(g->mount.fruit),true);
+        } else if(rail_orange_in_reach(g)) {
+            ride_hint(160,202,"A   Grab!",true);
+        } else if(!g->hop && next_rail_jump(g->mount.circuit)<8.5f) {
+            if(rail_orange_ahead(g)) {
+                field_button('B',"Kickflip",303-text_width("Grab in air",true)-39);
+                field_prompt('A',"Grab in air");
+            } else field_prompt('B',"Kickflip");
         }
-        label(x-2,207,"A",PAPER,1);
-        field_label(x+12,207,action);
+    } else if (!g->hop && on_rail(g)=='V') {
+        static const char *const jump[]={
+            [RAIL_LEFT]="+ Left to hop", [RAIL_RIGHT]="+ Right to hop",
+            [RAIL_UP]="+ Up to hop", [RAIL_DOWN]="+ Down to hop"
+        };
+        const char *hop=jump[rail_jump_control(g)];
+        field_prompt('B',hop);
+        if(circuit_entry(g))field_button('A',"Sea loop",303-text_width(hop,true)-39);
+    } else if(g->area==NAVEL_GYM && navel_gym_target(g)) {
+        field_prompt('A',navel_gym_target(g)<0?"Cable car":"Switch");
+    } else if(boutique_door(g)) {
+        field_prompt('A',"Boutique");
+    } else if (g->nearby>=0 || g->mount.hint || facing_waterfall(g)) {
+        // Do not flash a second prompt in the brief gap between shoves.
+        if(g->assist.kind==ASSIST_PUSH && g->assist.area==g->area &&
+           g->nearby==g->assist.object && g->time-g->assist.contact<1.21f)return;
+        static const char *const prompt[]={
+            [SIGN]="Read",[LOCAL]="Talk",[SHELL]="Take",[ITEM]="Take",
+            [BERRY]="Pick",[BURIED]="Dig",[DIG]="Search",[TREE]="Cut",[WHIRLPOOL]="Whirlpool",[DOOR]="Check",
+            [CREATURE]="Greet",[SMASH]="Smash",[DEPTH]="Check",[BOULDER]="Push",[MONUMENT]="Check"
+        };
+        const char *action=facing_waterfall(g)?"Waterfall":g->nearby<0?
+            (g->mount.hint==PACK_BOARD?"Skate":g->mount.hint==PACK_LOAN?"Borrow board":
+             g->mount.hint==PACK_DIVE?"Dive":"Surf"):
+                           dig_required(g,g->nearby)?"Dig":prompt[spots[g->nearby].type];
+        field_prompt('A',action);
     }
 }
 
@@ -394,9 +528,12 @@ void hud_draw(const Game *g,surface_t *surface) {
 #include "transition.inc"
 #include "mart_view.inc"
 #include "trials_view.inc"
+#include "pond_view.inc"
 #include "story_view.inc"
 #include "save_view.inc"
+#include "start_view.inc"
 #include "records_view.inc"
+#include "transfer_view.inc"
 #include "growth_view.inc"
 #include "expedition_view.inc"
 
@@ -440,3 +577,8 @@ void hud_hardware(surface_t *frame,time_t stamp) {
     label(160-3*(int)strlen(line),14,line,audio_starves()?SUN:PAPER,1);
 }
 #endif
+
+#include "key_view_hud.inc"
+#include "opening_cast_hud.inc"
+#include "opening_hud.inc"
+#include "boutique.inc"

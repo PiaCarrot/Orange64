@@ -2,6 +2,7 @@
 // selects the trainer, even if the two partners have swapped positions.
 int duel_owner(const Duel *d,int slot) {
     if((unsigned)slot>=4)return -1;
+    if(slot==2 && d->battle.guest_class)return 3;
     if(!(slot&1))return 0;
     if(!d->trainer)return -1;
     if(d->trainer->split && d->battle.index[slot]!=BATTLE_NO_SLOT)
@@ -11,6 +12,11 @@ int duel_owner(const Duel *d,int slot) {
 
 void duel_stand(const Duel *d,int owner,float *x,float *z) {
     float distance=d->home.distance;
+    if(owner==3) {
+        *x=fmaxf(2.83f,.54f*(distance-4.26f)+.59f);
+        *z=4.26f;
+        return;
+    }
     if(!owner) {
         if(d->battle.safari.active) {duel_position(d,0,x,z);return;}
         *x=fminf(-2.83f,-.56f*(distance-4.26f)-.59f);
@@ -32,14 +38,14 @@ static Lens team_shot(const Duel *d,int slot) {
     duel_stand(d,owner,&x,&z);
     duel_position(d,slot,&mx,&mz);
     float t=d->elapsed;
-    float side=owner?1.f:-1.f;
-    float a=owner?.051f:2.69f;
+    float side=(slot&1)?1.f:-1.f;
+    float a=owner==3?-2.69f:owner?.051f:2.69f;
     Lens draw={x-.18f*side,1.15f,z,a,.055f,4.14f};
     Lens release={x-.19f*side,1.27f,z,a+.20f,.034f,4.65f};
     // Frame the thrower beside the landing point. If their marks line
     // up, look across the lane until even an open wing clears the face.
     Lens landing=portrait_view(d,slot,3.10f,.173f,4.27f);
-    if(owner) {
+    if(owner && owner!=3) {
         float gap=fabsf(mx-x);
         float range=fmaxf(1.4f,mz-z);
         float reach=fminf(3.48f,.44f*landing.distance+.46f);
@@ -69,8 +75,9 @@ static Lens order_shot(const Duel *d,int actor) {
         return (Lens){x-.10f,1.46f,z,-.32f-.13f*u,.016f,3.04f-.27f*u};
     }
     float u=smooth01(clamp01(d->order_time/DUEL_ORDER));
-    float dir=owner?.203f:1.805f;
-    return (Lens){x+(owner?-.14f:.047f),1.39f-.118f*u,z-(owner?0:.15f),
+    float dir=owner==3?-1.805f:owner?.203f:1.805f;
+    float eye=!owner && d->battle.environment==BENV_UNDERWATER?1.49f:1.39f;
+    return (Lens){x+(owner?-.14f:.047f),eye-.118f*u,z-(owner?0:.15f),
                   dir+(owner?.165f:-.195f)*u,.022f,3.32f+.38f*u};
 }
 
@@ -89,7 +96,7 @@ static Lens sideline(const Duel *d,float t) {
     float cs=cosf(yaw),sn=sinf(yaw),ct=cosf(pitch),st=sinf(pitch);
     float left=0,right=0,x,z;
     bool duo=d->battle.doubles;
-    for(int i=0;i<(d->trainer->partner_class?3:2);i++) {
+    for(int i=0;i<(d->battle.guest_class?4:d->trainer->partner_class?3:2);i++) {
         duel_stand(d,i,&x,&z);
         frame_bounds(&left,&right,x,z,2.29f,.49f,cs,sn,ct,st);
     }

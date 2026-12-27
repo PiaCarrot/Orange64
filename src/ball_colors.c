@@ -1,4 +1,5 @@
 #include "ball_colors.h"
+#include "bag.h"
 
 // The battle animation palette supplies the base colors. Many entries in
 // data/battle_anims/ball_colors.asm share a placeholder olive, so the
@@ -114,6 +115,21 @@ static const Finish finish[]={
 };
 _Static_assert(sizeof(finish)/sizeof(finish[0])==40,"IslandWalker Ball pocket");
 
+static uint32_t paint_shade(uint32_t color,unsigned light,unsigned glint) {
+    // Mix the colored surface and glint with three integer multiplies.
+    unsigned shade=light>glint?light-glint:0;
+    uint32_t rb=((color&0xff00ffu)*shade>>8)&0xff00ffu;
+    uint32_t g=((color&0x00ff00u)*shade>>8)&0x00ff00u;
+    return rb+g+glint*0x010101u;
+}
+
+uint32_t pickup_lid(uint16_t item,uint32_t rgb) {
+    if (item<BAG_TM_FOCUS_PUNCH || item>=BAG_HM_CUT) return rgb;
+    // The red mesh bakes brightness into red and the white glint into green.
+    unsigned light=(rgb>>16)&255, green=(rgb>>8)&255;
+    return paint_shade(0xffde13,light,green>40?green-40:0);
+}
+
 uint32_t ball_color(uint16_t ball_id,int vertex_index,uint32_t rgb) {
     unsigned id=(unsigned)ball_id-0x0200u, i=(unsigned)vertex_index;
     if (id==3 || id>=sizeof(finish)/sizeof(finish[0]) || i>=124) return rgb;
@@ -136,10 +152,5 @@ uint32_t ball_color(uint16_t ball_id,int vertex_index,uint32_t rgb) {
         light=i<72?256:i<82?210:i<96?172:i<110?227:256;
     }
     if (!paint) return rgb;
-    // Mix the colored surface and glint with three integer multiplies.
-    unsigned shade=light>glint?light-glint:0;
-    uint32_t color=ink[paint];
-    uint32_t rb=((color&0xff00ffu)*shade>>8)&0xff00ffu;
-    uint32_t g=((color&0x00ff00u)*shade>>8)&0x00ff00u;
-    return rb+g+glint*0x010101u;
+    return paint_shade(ink[paint],light,glint);
 }

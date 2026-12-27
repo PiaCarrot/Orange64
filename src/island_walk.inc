@@ -8,15 +8,31 @@ typedef struct {uint8_t room,x,z,id;} Furnishing;
 static bool island_room(int room) {
     return room>=ROOM_POKECENTER_2F && room<ROOM_COUNT;
 }
-static bool clinic(int room) {
-    return room==ROOM_TANGELO_CENTER || room==ROOM_ROUTE_52_CENTER || room==ROOM_MIKAN_CENTER;
-}
+static bool clinic(int room) { return pokemon_center(room); }
 int island_interior_music(int room,const Game *g) {
     if(clinic(room) || room==ROOM_POKECENTER_2F ||
        room==ROOM_TRADE_CENTER || room==ROOM_COLOSSEUM || room==ROOM_TIME_CAPSULE)
         return MUSIC_POKEMON_CENTER;
     switch(room) {
-        case ROOM_TANGELO_MART:case ROOM_MIKAN_MART:return MUSIC_POKEMON_MART;
+        case ROOM_TANGELO_MART:case ROOM_MIKAN_MART:case ROOM_MANDARIN_MART:case ROOM_NAVEL_MART:
+        case ROOM_KINNOW_MART:
+            return MUSIC_POKEMON_MART;
+        case ROOM_ABANDONED_HOUSE:return MUSIC_NONE;
+        case ROOM_MANDARIN_HOUSE:case ROOM_CUT_MASTER_HOUSE:case ROOM_NAME_RATER_HOUSE:
+        case ROOM_RADIO_LOBBY:return MUSIC_CIANWOOD_CITY;
+        case ROOM_RADIO_B1:case ROOM_RADIO_B2:return MUSIC_RATICATE_RADIO;
+        case ROOM_MILLSWEET_LAB:case ROOM_MAGIKARP_HOUSE:case ROOM_ROUTE_55_MANIACS_HOUSE:
+            return MUSIC_RANCH_THEME;
+        case ROOM_MATEOS_HOUSE:case ROOM_GLASSBLOWERS_HOUSE_1:case ROOM_GLASSBLOWERS_HOUSE_2:
+        case ROOM_SUNBURST_HOUSE:return MUSIC_MORO_ISLAND;
+        case ROOM_CURIO_SHOP:return MUSIC_IMAKUNI_THEME;
+        case ROOM_ROUTE_57_GATE:case ROOM_SHELL_HOUSE:
+        case ROOM_KINNOW_MAIL:case ROOM_KINNOW_SKATE:return MUSIC_SMALL_TOWN_ORANGE;
+        case ROOM_ROUTE_56_GATE:case ROOM_ROUTE_58_GATE:case ROOM_ROUTE_59_GATE:
+        case ROOM_NAVEL_LOWER:case ROOM_NAVEL_UPPER:case ROOM_NAVEL_HOUSE:
+            return island_period(&g->clock)==IW_NITE?MUSIC_SQUISHY_NIGHT:MUSIC_SQUISHY;
+        case ROOM_PINKAN_HOUSE:return island_period(&g->clock)==IW_NITE?
+            MUSIC_PINKAN_ISLAND_NIGHT:MUSIC_PINKAN_ISLAND;
         case ROOM_MIKAN_GYM:return MUSIC_GYM;
         case ROOM_RANCH_HOUSE:case ROOM_RANCH_BARN:return MUSIC_RANCH_THEME;
         case ROOM_THICKET_HOUSE:case ROOM_CISSYS_HOUSE:return MUSIC_NATIONAL_PARK;
@@ -33,13 +49,22 @@ int island_interior_music(int room,const Game *g) {
     }
 }
 static StoryActor *resident_actor(Story *s,int n) {
-    assert(n>0 && n<=7);
+    assert(n>0 && (unsigned)n<=IS_COUNT(s->source));
     return n==1?&s->host:n==2?&s->helper:&s->visitor[n-3];
 }
 static bool present(const Adventure *a,const Resident *r,int period) {
     uint32_t flags=a->islands.flags;
     if(!(r->periods&(1<<period)))return false;
+    if(r->room>=ROOM_ABANDONED_HOUSE && north_hidden(a,-1,r->room,r->id))return false;
+    if(r->room==ROOM_CURIO_SHOP && r->id<8 && curio_purchased(a,r->id))return false;
     switch(r->room) {
+    case ROOM_NAVEL_UPPER:
+        if(r->id==5)return bag_shells(&a->bag)>=20 && !(a->islands.east&EAST_RANGI);
+        break;
+    case ROOM_MATEOS_HOUSE:
+        if(r->id==5 || r->id==7)return !(a->islands.east&EAST_MATEO);
+        if(r->id==4 || r->id==8)return a->islands.east&EAST_PASSION;
+        break;
     case ROOM_POKECENTER_2F:return r->id!=3;
     case ROOM_TRADE_CENTER:case ROOM_COLOSSEUM:return false;
     case ROOM_TANGELO_CENTER:
@@ -77,7 +102,7 @@ static void island_cast(Adventure *a,const Game *g) {
         const Resident *r=&residents[i];
         if(r->room!=s->room || !present(a,r,s->period))continue;
         if(!r->role) {s->props|=1u<<r->id;continue;}
-        assert(people<7);
+        assert((unsigned)people<IS_COUNT(s->source));
         s->source[people++]=r->id;
         StoryActor *m=resident_actor(s,people);
         int seat=indoor_chair(s->room,r->x,r->z);
@@ -96,6 +121,29 @@ static int island_prop(const Story *s,int x,int z) {
     }
     return 0;
 }
+// Keep the Itemfinder and the actual interaction in sync. A radio prize
+// uses north.items, independent of the first three room pickups.
+enum { BG_NORMAL, BG_HIDDEN, BG_TAKEN };
+static int room_pickup(const Adventure *a,const Furnishing *r) {
+    unsigned taken;
+    if(r->room==ROOM_ROUTE_51_GATE && r->id==3)taken=a->islands.flags&IS_NET;
+    else if(r->room==ROOM_TANGELO_MART && r->id==1)taken=a->islands.flags&IS_PREMIER;
+    else if(r->room==ROOM_RANCH_BARN && r->id==1)taken=a->islands.flags&IS_REVIVE;
+    else if(r->room==ROOM_RADIO_B1 && r->id==13)taken=a->north.items&(1u<<3);
+    else if(r->room==ROOM_RADIO_B2 && r->id==1)taken=a->north.items&(1u<<4);
+    else return BG_NORMAL;
+    return taken?BG_TAKEN:BG_HIDDEN;
+}
+bool story_itemfinder(const Adventure *a) {
+    const Story *s=&a->story;
+    int x=roundf(s->hero.x),z=roundf(s->hero.z);
+    for(unsigned i=0;i<IS_COUNT(furnishings);i++) {
+        const Furnishing *r=&furnishings[i];
+        if(r->room==s->room && itemfinder_range(r->x-x,r->z-z) &&
+           room_pickup(a,r)==BG_HIDDEN)return true;
+    }
+    return false;
+}
 static int island_bg(const Adventure *a,int x,int z) {
     int room=a->story.room;
     if(room==ROOM_HANGAR) {
@@ -108,9 +156,7 @@ static int island_bg(const Adventure *a,int x,int z) {
     for(unsigned i=0;i<IS_COUNT(furnishings);i++) {
         const Furnishing *r=&furnishings[i];
         if(r->room!=room || x!=r->x || z!=r->z)continue;
-        if(room==ROOM_ROUTE_51_GATE && r->id==3 && (a->islands.flags&IS_NET))continue;
-        if(r->id==1 && ((room==ROOM_TANGELO_MART && (a->islands.flags&IS_PREMIER)) ||
-                        (room==ROOM_RANCH_BARN && (a->islands.flags&IS_REVIVE))))continue;
+        if(room_pickup(a,r)==BG_TAKEN)continue;
         return r->id;
     }
     return 0;
@@ -121,11 +167,55 @@ static void hide_person(Game *g,int area,int index) {
     if(i<0)i=shore_find(area,CREATURE,index);
     if(i>=0)g->hidden|=UINT64_C(1)<<i;
 }
+static void sync_feeder(const Islands *m,Game *g) {
+    int block=field_district==DIST_PINKAN?m->pinkan_block:
+              field_district==DIST_CAVE?m->cave_block:0;
+    g->feeder=block>=BAG_GRASSY_BLOCK && block<=BAG_CRUNCHYBLOCK?
+              1+block-BAG_GRASSY_BLOCK:0;
+}
+static bool cleared_tree(const Adventure *a,const Spot *p,const ShoreEvent *e) {
+    if(p->type!=TREE)return false;
+    if(e->area==SUNBURST)return (a->islands.east&EAST_TREES)!=0;
+    return e->area==MANDARIN && p->x==shore_x(MANDARIN,8) &&
+           p->z==shore_z(MANDARIN,24) && north_granny_helped(a);
+}
 void island_flags(Adventure *a,Game *g) {
-    g->hidden=0;
+    sync_feeder(&a->islands,g);
+    g->peer_hidden=g->hidden=0;
+    if(field_district==DIST_SUNBURST) {
+        // The south beach is visible before the port changes banks.
+        for(int i=0,n=shore_count(DIST_MANDARIN);i<n;i++) {
+            const ShoreEvent *e;
+            const Spot *p=shore_object(DIST_MANDARIN,i,&e);
+            if(e->area!=MANDARIN)continue;
+            if(((p->type==LOCAL || p->type==CREATURE) &&
+                north_hidden(a,MANDARIN,ROOM_OUTSIDE,e->index)) ||
+               cleared_tree(a,p,e))
+                g->peer_hidden|=UINT64_C(1)<<i;
+        }
+    }
     a->story.interact_area=g->area;
     a->story.period=island_period(&g->clock);
     const Islands *m=&a->islands;
+    g->blood_moon=(m->east&EAST_BLOOD_MOON)!=0;
+    if(eastern_shore(field_district)) {
+        g->peer_hidden=COAST_STAGED;
+        if(m->east&EAST_DANNY_CAVE)g->peer_hidden|=COAST_DANNY_CAVE;
+        if(m->east&EAST_DANNY_GYM)g->peer_hidden|=COAST_DANNY_GYM;
+    }
+    switch(field_district) {
+    case DIST_FUKUHARA_CAVE:
+        if(m->east&EAST_FUKUHARA_TRACEY)hide_person(g,FUKUHARA_1F,1);
+        hide_person(g,FUKUHARA_2F,1);
+        hide_person(g,FUKUHARA_B1F,1); // GBC debug warp to Golden Island
+        break;
+    case DIST_FUKUHARA_PAST:
+        if(m->east&EAST_TRAVEL_COMPLETE)hide_person(g,FUKUHARA_2F_PAST,1);
+        break;
+    case DIST_MT_NAVEL:
+        hide_person(g,NAVEL_2F,1); // Cross skates in on the trigger
+        break;
+    }
     if(field_district==DIST_TANGELO) {
         for(int i=1;i<=3;i++)if(i!=m->marill+1 || (m->flags&IS_ROCKETS))hide_person(g,TANGELO,i);
         if(m->flags&IS_ROCKETS)for(int i=4;i<=8;i++)hide_person(g,TANGELO,i);
@@ -136,6 +226,36 @@ void island_flags(Adventure *a,Game *g) {
         hide_person(g,JUNGLE,10);
         int t=island_period(&g->clock);
         if(t!=IW_EVE && t!=IW_NITE)hide_person(g,JUNGLE,15);
+    }
+    if(field_district==DIST_SUNBURST) {
+        if(m->east&EAST_MATEO) {
+            hide_person(g,SUNBURST,9);
+            hide_person(g,SUNBURST,10);
+        }
+        hide_person(g,SUNBURST,11);
+        hide_person(g,SUNBURST,12);
+        if(radio_layout(a)&RADIO_EMPTY)hide_person(g,SUNBURST,13);
+    } else if(field_district==DIST_CRYSTAL) {
+        if(m->east&EAST_1F)for(int j=1;j<=2;j++)hide_person(g,CRYSTAL_1F,j);
+        if(m->east&EAST_B1F_END) {
+            for(int j=1;j<=2;j++)hide_person(g,CRYSTAL_B1F,j);
+            hide_person(g,CRYSTAL_GATE,1);
+        }
+        if(!(m->east&EAST_B1F) || (m->east&EAST_ONIX))hide_person(g,CRYSTAL_B1F,3);
+        if(!(m->east&EAST_PASSION))hide_person(g,CRYSTAL_GATE,2);
+        field_crystal_pass(m->east&EAST_B1F_END);
+    }
+    if(field_district>=DIST_SUNBURST && shore_events) {
+        for(int i=0;i<spot_count;i++) {
+            int type=spots[i].type;
+            const ShoreEvent *e=&shore_events[i];
+            if((type==LOCAL || type==CREATURE) &&
+               (north_hidden(a,e->area,ROOM_OUTSIDE,e->index) ||
+                (eastern_shore(field_district) && coast_person_hidden(g,e->area,e->index))))
+                g->hidden|=UINT64_C(1)<<i;
+            if(cleared_tree(a,spots+i,e))g->taken|=UINT64_C(1)<<i;
+        }
+        field_restore_obstacles(g);
     }
     if(g->nearby>=spot_count || (g->nearby>=0 && shore_hidden(g,g->nearby)))g->nearby=-1;
 }
@@ -152,7 +272,9 @@ void island_restore(Adventure *a,Game *g) {
 static void island_land(Adventure *a,Game *g,int area,int index) {
     const ShoreWarp *p=shore_exit(area,index);
     assert(p);
+    uint16_t dig_warp=shore_dig_entry(g,area,index);
     field_arrive(g,area);
+    g->dig_warp=dig_warp;
     island_flags(a,g);
     float dir=p->side=='U'?UP:p->side=='R'?LEFT:p->side=='L'?RIGHT:p->side=='S'?UP:DOWN;
     g->x=shore_x(area,p->x)+.03f;
@@ -172,10 +294,20 @@ static void island_land(Adventure *a,Game *g,int area,int index) {
     a->mode=PLAY_FIELD;
 }
 // Teleport remembers the last Center entered, even without treatment.
-// Dig and Escape Rope instead use this cave's single reverse warp.
+// Dig and Escape Rope share the last outdoor entrance. Single-exit caves,
+// direct field arrivals and older records have a safe default on each map.
 void island_return(Adventure *a,Game *g,bool teleport) {
     if(!teleport) {
-        const ShoreWarp *exit=shore_exit(ALTERING_CAVE,1);
+        const ShoreWarp *exit=shore_dig_exit(g->area,g->dig_warp);
+        if(!exit) {
+            int mouth=g->area;
+            switch(g->district) {
+            case DIST_CRYSTAL:if(mouth!=CRYSTAL_GATE)mouth=CRYSTAL_1F;break;
+            case DIST_FUKUHARA_CAVE:if(mouth>=FUKUHARA_B1F)mouth=FUKUHARA_1F;break;
+            case DIST_MT_NAVEL:mouth=NAVEL_1F;break;
+            }
+            exit=shore_exit(mouth,1);
+        }
         island_land(a,g,shore_by_id(exit->to),exit->index);
     } else if(clinic(a->islands.center)) {
         const IndoorWarp *exit=indoor_at(a->islands.center,1);
@@ -208,8 +340,10 @@ static void island_enter(Adventure *a,Game *g,int room,int index) {
     enter(a,g,room,p->x,p->z,dir);
     island_cast(a,g);
 }
+static bool eastern_door(Adventure *a,Game *g,int area,int index);
 static void island_door(Adventure *a,Game *g,int i) {
     const ShoreEvent *e=shore_events+i;
+    if(eastern_door(a,g,e->area,e->index))return;
     const ShoreWarp *p=shore_exit(e->area,e->index);
     assert(p);
     int room=indoor_by_map(p->to);
@@ -226,7 +360,11 @@ static bool island_warp(Adventure *a,Game *g,const IndoorWarp *w,Controls c) {
     if(!w)return false;
     bool outward=w->target==ROOM_OUTSIDE && w->index!=255;
     int surface=indoor_collision(room,w->x,w->z);
-    if(outward || w->z==indoor_height(room)-1) {
+    if(room==ROOM_RADIO_LOBBY || room==ROOM_RADIO_B1) {
+        surface=radio_collision(room,w->x,w->z,radio_layout(a));
+        if(surface==IN_WALL || surface==IN_FLOOR)return false;
+    }
+    if(outward || (w->z==indoor_height(room)-1 && surface!=IN_WARP_PANEL)) {
         if(surface==IN_WARP_CARPET_LEFT || (w->x==0 && w->z<indoor_height(room)-1)) {if(c.right>-.16f || s->hero.x>.13f)return false;}
         else if(surface==IN_WARP_CARPET_RIGHT || w->x==indoor_width(room)-1) {if(c.right<.16f || s->hero.x<w->x-.13f)return false;}
         else if(w->z<=2) {if(c.up<.16f || s->hero.z>w->z+.13f)return false;}
@@ -254,7 +392,6 @@ static bool island_warp(Adventure *a,Game *g,const IndoorWarp *w,Controls c) {
         int area=shore_by_id(w->map);
         if(area<0) {
             s->door_lock=true;
-            a->notice="Route 53 is beyond this stretch of the islands.";
             g->sfx=SFX_BUMP;
             return true;
         }
@@ -262,6 +399,8 @@ static bool island_warp(Adventure *a,Game *g,const IndoorWarp *w,Controls c) {
     } else {
         if(room==ROOM_MIKAN_GYM && w==indoor_at(room,4))return false;
         island_enter(a,g,w->target,w->index);
+        if(surface==IN_WARP_PANEL && (room==ROOM_RADIO_B1 || room==ROOM_RADIO_B2))
+            g->sfx=SFX_WARP_FROM;
     }
     return true;
 }

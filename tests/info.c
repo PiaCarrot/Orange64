@@ -52,15 +52,19 @@ static void coverage(void) {
 
 static void descriptions(void) {
     assert(!strcmp(info_move(BD_POUND), "Pounds with forelegs or tail."));
+    const char *surf=info_move(BD_SURF),*tomb=info_move(BD_ROCK_TOMB);
+    assert(strstr(surf,"allies") && strstr(tomb,"Speed"));
+    assert(info_move(BD_SURF)==surf && info_move(BD_ROCK_TOMB)==tomb);
+    assert(strstr(info_move(BD_WHIRLPOOL),"4-5 turns"));
     assert(!strcmp(info_move(BD_HYDRO_PUMP), "A powerful water-type attack."));
     assert(!strcmp(info_move(BD_FALSE_SWIPE), "Leaves the foe with at least 1HP."));
     assert(!strcmp(info_move(BD_METRONOME), "Randomly uses any Pokémon move."));
     assert(!strcmp(info_move(BD_WAVE_CRASH), "A strong hit that also hurts the user."));
     assert(!strcmp(info_move(BD_HELPING_HAND), "Boosts an ally's move this turn."));
     assert(!strcmp(info_ability(BD_NO_ABILITY), "No special ability."));
-    assert(!strcmp(info_ability(BD_MAGNET_PULL), "Prevents STEEL Pokémon's escape."));
-    assert(!strcmp(info_ability(BD_INSOMNIA), "Prevents SLEEP."));
-    assert(!strcmp(info_ability(BD_VITAL_SPIRIT), "Prevents SLEEP."));
+    assert(!strcmp(info_ability(BD_MAGNET_PULL), "Prevents Steel Pokémon's escape."));
+    assert(!strcmp(info_ability(BD_INSOMNIA), "Prevents sleep."));
+    assert(!strcmp(info_ability(BD_VITAL_SPIRIT), "Prevents sleep."));
     // Preserve the late IDs despite the source's commented InnardsOut pointer.
     assert(!strcmp(info_ability(BD_WONDER_SKIN), "Foe's status moves have 50% accuracy."));
     assert(!strcmp(info_ability(BD_INNARDS_OUT), "Fainting hurts the attacker equally."));
@@ -83,7 +87,7 @@ static void dex(void) {
     assert(!strcmp(d->category, "Flame") && d->weight == 1105 && d->weight_us == 2436);
     assert(!strcmp(d->text, "Its vast power turns its body black and makes its flames burn an intense blue."));
     d = info_dex(BD_STEELIX_CRYSTAL_MEGA);
-    assert(!strcmp(d->category, "Iron Snake") && strstr(d->text, "CRYSTAL CAVE"));
+    assert(!strcmp(d->category, "Iron Snake") && strstr(d->text, "Crystal Cave"));
     d = info_dex(BD_MARSHADOW_ZENITH);
     assert(!strcmp(d->category, "Gloomdwell") && strstr(d->text, "pinnacle of its power."));
     assert(!strcmp(move, "Has a high critical hit ratio."));

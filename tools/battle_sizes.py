@@ -14,6 +14,7 @@ from struct import unpack_from
 import numpy as np
 
 from attack_points import BANKS, ROOT, read_model, project
+from formats.monster_compact import read_alias
 from monster_motion import expand_bank
 
 
@@ -22,7 +23,7 @@ def bank(name):
     data = expand_bank((ROOT / 'filesystem' / (name + '.bin')).read_bytes())
     magic, count, species, lookup, version = unpack_from('>4sHHII', data)
     assert magic == b'IWM1' and version == 4 and lookup == (count + 1) * 16
-    return data, data[lookup:lookup + 2*species:2]
+    return data, tuple(read_alias(data, lookup + 2*i)[0] for i in range(species))
 
 
 def model(species):

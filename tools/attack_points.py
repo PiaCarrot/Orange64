@@ -9,6 +9,7 @@ from struct import unpack_from
 import argparse
 import numpy as np
 from pack_ground import expand_lz4
+from formats.monster_compact import read_alias
 from monster_motion import expand_bank
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -127,7 +128,7 @@ def generate():
             lookup=unpack_from(">I",bank,8)[0]
             bits=bytearray(552//8+1)
             for species in range(1,553):
-                if bank[lookup+species*2]:bits[species//8]|=1<<(species%8)
+                if read_alias(bank,lookup+species*2)[0]:bits[species//8]|=1<<(species%8)
             out.append("static const uint8_t form_models[]={"+",".join(map(str,bits))+"};")
         out.append(f"static const AttackPoint {name}_points[]={{")
         for i in range(1,count+1):

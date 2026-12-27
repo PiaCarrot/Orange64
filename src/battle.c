@@ -61,7 +61,8 @@ static bool chance(Battle *b,int percent) {
 enum {
     SEND, ENTRY, CHOOSE, MEGA, ACTION, USE_MOVE, RESOLVE, HIT, AFTER_HIT,
     SECONDARY, END_MOVE, ITEMS, END_ACTION, RESIDUAL, SHAKE, XP, LEVEL, LEARN,
-    REPLACE, RECALL, CHECK_FAINT, BOSS_CHOICE, SAFARI_MENU, SAFARI_REPLY, DONE, FINISHED
+    REPLACE, ASK_NEXT, RETURN_TO_MENU, SHIFT_RECALL, SHIFT_SEND, RECALL, CHECK_FAINT, BOSS_CHOICE,
+    SAFARI_MENU, SAFARI_REPLY, DONE, FINISHED
 };
 enum {
     HEAL_POTION, HEAL_ORAN, HEAL_SITRUS, HEAL_DRAIN, HURT_SEED, HURT_RECOIL,
@@ -108,11 +109,16 @@ static int position(const Battle *b,int t,int slot) {
 static Party *side_party(const Battle *b,int s) {
     return team(s)?b->enemy:b->party;
 }
+static bool guest_lane(const Battle *b,int s) {
+    return s==RIGHT && b->guest_class;
+}
 static PartyMon *record(Battle *b,int s) {
+    if (guest_lane(b,s)) return &b->wild_partner;
     if (team(s) && !b->trainer) return s==WILD?&b->wild:&b->wild_partner;
     return party_at(side_party(b,s),b->index[s]);
 }
 static const PartyMon *read_record(const Battle *b,int s) {
+    if (guest_lane(b,s)) return &b->wild_partner;
     if (team(s) && !b->trainer) return s==WILD?&b->wild:&b->wild_partner;
     return party_peek(side_party(b,s),b->index[s]);
 }
@@ -144,6 +150,8 @@ static int reserve(const Battle *b,int t) {
 }
 bool battle_remaining(const Battle *b,bool opponent) {
     int t=opponent?WILD:PLAYER;
+    // DoublesProcessFaint checks the player's six even with a guest standing.
+    if (b && b->guest_class && !opponent) return alive(b,PLAYER) || reserve(b,t)>=0;
     return b && (living(b,t) || reserve(b,t)>=0);
 }
 static int gender(const Battle *b,int s) {
@@ -294,6 +302,7 @@ static void eevium_moves(BattleMon *m) {
 }
 
 static int replacement_slot(const Battle *b,int s) {
+    if (guest_lane(b,s)) return -1;
     int start=0,end=party_count(side_party(b,s));
     if (b->trainer_split && team(s)) {
         if (s==WILD) end=min_i(end,b->trainer_split);

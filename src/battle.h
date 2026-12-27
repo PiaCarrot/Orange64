@@ -22,7 +22,7 @@ enum {
 };
 typedef enum {
     BATTLE_IDLE, BATTLE_EVENT, BATTLE_CHOICE, BATTLE_SWITCH_REQUIRED,
-    BATTLE_LEARN_REQUIRED, BATTLE_DONE
+    BATTLE_LEARN_REQUIRED, BATTLE_SHIFT_OFFER, BATTLE_DONE
 } BattlePhase;
 typedef enum {
     BATTLE_ONGOING, BATTLE_WON, BATTLE_LOST, BATTLE_FLED, BATTLE_CAUGHT
@@ -63,7 +63,7 @@ typedef struct {
 // Battler indices interleave teams. 0 / 2 are the player's left / right
 // positions. 1 / 3 are the opposing positions. A team is index & 1, its
 // partner is index ^ 2. An empty position has index == BATTLE_NO_SLOT.
-enum { BATTLE_POSITIONS=4, BATTLE_NO_SLOT=255 };
+enum { BATTLE_POSITIONS=4, BATTLE_GUEST_SLOT=PARTY_CAPACITY, BATTLE_NO_SLOT=255 };
 enum { SAFARI_BALLS=30 };
 typedef struct {
     uint8_t balls, factor, escape, eating, angry;
@@ -126,6 +126,7 @@ typedef struct {
     uint16_t move, item;
     int8_t slot, target, priority;
     bool mega;
+    int16_t bag_row; // selected pocket row, or -1 for an item chosen by ID
 } BattleChoice;
 
 typedef struct {
@@ -146,6 +147,9 @@ typedef struct {
     uint32_t rng;
     unsigned turn;
     bool trainer, doubles;
+    // In a story pair, wild_partner holds the visiting trainer's private
+    // member. No slot, held item, or EXP in the player's party is borrowed.
+    uint8_t guest_class;
     uint8_t trainer_split; // set before begin for a pair of trainers (e.g. 3 + 3)
     uint8_t trainer_class[2]; // one-based source AI profiles, owner then partner
     uint8_t mega_mask[2]; // allowed party slots per team, defaults to all
@@ -163,7 +167,11 @@ typedef struct {
     uint8_t period; // wTimeOfDay for Morning Sun, Synthesis and Moonlight
     // engine/battle/core.asm pays participants, then eligible reserves.
     bool exp_share:1, sharing:1, shared_member:1;
+    bool fixed_trap:1; // Scripted encounter in the past. Must fight or catch.
     bool trainer_id_known:1; // distinguish a real OT 0000 from an isolated battle
+    bool shift_style:1; // enable after begin to offer a free switch in trainer singles
+    bool switched:1; // a player replacement has already occurred this turn
+    bool inverse:1; // Inverse Mode, set after begin before entrance abilities
     bool night, fishing, surfing, cave, caught_species;
     uint16_t caught_count, trainer_id, coins;
     const char *player_name; // optional field name for item, Ball and prize messages
@@ -198,9 +206,9 @@ typedef struct {
     uint8_t entered, called, attack_type, attack_category, turn_order[4];
     uint8_t redirect_rank[4], gas_mask; // relative ability age and current suppressions
     uint16_t wish_hp[4], future_move[4];
-    uint16_t lost_item[2][6], knocked_off[2][6], recovery_id[12];
-    uint8_t recycle_owner[2][6], recovery_owner[12];
-    uint8_t trick_owner[2][6], disguise_broken[2][6];
+    uint16_t lost_item[2][7], knocked_off[2][7], recovery_id[13];
+    uint8_t recycle_owner[2][7], recovery_owner[13];
+    uint8_t trick_owner[2][7], disguise_broken[2][6];
     // One delayed attack per source column. The target is a field position,
     // the user is a party member, and damage is rolled only on arrival.
     uint8_t wish[4], future[4], future_user[4], future_target[4], healing_wish[4];
@@ -232,6 +240,8 @@ bool battle_must_struggle(const Battle *b);
 // ignore slot. A potion treats the active member. Invalid actions leave
 // the current choice intact. Without a usable move, any slot uses Struggle.
 // For BATTLE_LEARN, slot 0..3 replaces an old move and -1 declines.
+// BATTLE_SHIFT_OFFER accepts BATTLE_SWITCH with a reserve or -1 to stay.
+// At BATTLE_SWITCH_REQUIRED, query BATTLE_RUN for a wild KO escape attempt.
 bool battle_can_choose(const Battle *b,BattleAction action,int slot);
 bool battle_choose(Battle *b,BattleAction action,int slot);
 bool battle_advance(Battle *b);
@@ -245,6 +255,7 @@ void battle_text(const Battle *b,char line0[36],char line1[36]);
 // BATTLE_BALL accepts the full item ID, or 0 for a normal Poké Ball.
 // Undo only withdraws an unexecuted first choice while choosing the second.
 bool battle_begin_trainer(Battle *b,Party *enemy,bool doubles);
+bool battle_begin_guest(Battle *b,Party *enemy,const PartyMon *ally,uint8_t guest_class);
 bool battle_begin_double(Battle *b,const PartyMon *first,const PartyMon *second);
 // A Safari encounter has no player battler. Pass the session's remaining
 // Ball count, then keep b->safari.balls after the encounter.
@@ -253,4 +264,11 @@ uint8_t battle_target_mask(const Battle *b,int move_slot);
 bool battle_can_mega(const Battle *b,int battler);
 bool battle_can_target(const Battle *b,BattleAction action,int slot,int target,uint16_t item,bool mega);
 bool battle_choose_target(Battle *b,BattleAction action,int slot,int target,uint16_t item,bool mega);
+// Queue the highlighted stack for this battler. Opening the Bag for the
+// other position in doubles may change the cursor before this action runs.
+// Unlike the capture command, a confirmed Bag throw against a Trainer
+// spends the Ball and the turn, but can never start a capture.
+bool battle_choose_item(Battle *b,uint16_t item,int row,int slot,int move);
+// Run menu feedback is available even when the Trainer command is illegal.
+bool battle_menu_run(Battle *b);
 bool battle_undo(Battle *b);

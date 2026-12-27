@@ -7,16 +7,16 @@ asset conversion. Only the packed mesh and N64 textures ship in the ROM.
 """
 from io import BytesIO
 from pathlib import Path
-from library import library
+from library import library, use_sdk_packages
 import sys
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 import numpy as np
 from PIL import Image
 from rig import weights,weighted,BONES,JOINT,CHIN,HEAD_SCALE
-from cast import Model, ART, BODY, HEAD, TAIL, LEG_L, LEG_R, FOOT_L, FOOT_R
+from characters.cast import Model, ART, BODY, HEAD, TAIL, LEG_L, LEG_R, FOOT_L, FOOT_R
 
-sys.path.insert(0, str(ART.parent/'.sdk'/'mesh'))
+use_sdk_packages('mesh')
 import fast_simplification as simplify
 
 # Each page is exactly one TMEM load. The two eye materials use a combined

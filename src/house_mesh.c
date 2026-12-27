@@ -256,12 +256,16 @@ static void flat_roof(float w,float d,float e) {
 #include "ivy_lab.inc"
 #include "hangar.inc"
 #include "island_facades.inc"
+#include "pinkan_facades.inc"
+#include "east_facades.inc"
 
 int house_model(Part *out,const Building *s,float *eave,float *peak) {
     parts=out;
     side=ALL;
     total=0;
-    if(s->style>=BEACH_STYLE)island_facade(s,eave,peak);
+    if(s->style>=GROVE_STORE)east_facade(s,eave,peak);
+    else if(s->style>=ABANDONED_STYLE)pinkan_facade(s,eave,peak);
+    else if(s->style>=BEACH_STYLE)island_facade(s,eave,peak);
     else if(s->style==HANGAR_STYLE) {
         *eave=4.26f; *peak=6.70f;
         blimp_hangar();

@@ -14,7 +14,7 @@ import re
 from island_music import BASE, OUT, NOTES, TICKS, PPQ, Note, REFRESH, number
 from battle_score import SOURCE, instructions, make_midi
 from arrange import MidiFile, MetaMessage
-from score_names import ONE_SHOTS, ONE_SHOT_STEMS, SFX_STEMS, SCORES
+from audio.score_names import ONE_SHOTS, ONE_SHOT_STEMS, SFX_STEMS, SCORES
 
 ADDITIONAL = SCORES[12:]
 REGIONAL = frozenset(stem for _,_,stem in SCORES[42:])
@@ -56,6 +56,8 @@ class Program:
             self.link("routeorangeex", False)
         elif name == "routeextranight":
             self.link("routeextra", False)
+        elif name in ("squishynight", "pinkanislandnight"):
+            self.link(name[:-5], False)
         elif name == "rockettheme":
             self.link("lookrocket", False)
         self.link(name, True)
@@ -98,7 +100,8 @@ class Program:
                 return Line(notes, tempos, first, t-first)
             seen[state] = t
             op, a = self.code[pc]
-            if op in ('pitch_sweep','pitch_slide','slidepitchto','vibrato','tone','dutycycle'):
+            if op in ('pitch_sweep','pitch_slide','slidepitchto','vibrato','tone','dutycycle',
+                      'stereopanning','stereo_panning'):
                 self.controls[ch].append((t,op,tuple(a)))
             pc += 1
             if op == "sound_call":
@@ -167,7 +170,10 @@ class Program:
             end=max(l.intro for l in self.lines.values())
             return end, 0, {ch: line.events for ch,line in self.lines.items()}
         intro = max(1, *(l.intro for l in self.lines.values()))
-        assert period <= 1000*TICKS, (self.name, [l.repeat for l in self.lines.values()])
+        # Union Cave's 113-beat melody and 10-beat percussion realign
+        # after 10 and 113 passes respectively. Keep the full cycle.
+        max_beats = 1130 if self.name == 'unioncave' else 1000
+        assert period <= max_beats*TICKS, (self.name, [l.repeat for l in self.lines.values()])
         limit = intro+period*3
         events, tempos = {}, {}
         for ch,line in self.lines.items():
@@ -177,6 +183,17 @@ class Program:
                     assert tempos[time] == value
                 tempos[time] = value
         assert 0 in tempos
+        if self.name == 'ruinsofalphinterior':
+            # Pulse 1 echoes pulse 2 a sixteenth late, so neither part
+            # ever rests on the other's boundary. Its 4/4 decay reaches
+            # zero within 250 ms. Trim only the silent part at the seam
+            # (36 ticks are over 500 ms), leaving every attack intact.
+            assert period == 576 and intro == 12
+            for i, note in enumerate(events[1]):
+                if note.start % period == 12:
+                    assert note.span == 48 and note.env == 0x44
+                    events[1][i] = replace(note, span=36)
+            intro = 48
         # The second pass sometimes inherits a note or duty from the
         # previous one. Place the marker at the first safe attack after that.
         candidates = {n.start for line in events.values() for n in line
@@ -207,6 +224,7 @@ class Program:
 # articulation can change instruments, but the group never plays in unison
 # with itself. Even the championship themes need only four held notes.
 DRUMS = {
+    0:(38,37,39,36,45,81,81,42,37,38,39,46),
     1:(42,37,38,38,42,46,38,81,81,37,38,39),
     2:(38,37,39,36,64,81,81,42,37,38,39,46),
     3:(38,37,39,36,81,64,45,42,37,45,36,49),
@@ -214,6 +232,7 @@ DRUMS = {
     5:(37,38,39,45,42,64,45,81,49,39,38,36),
 }
 DRUMS[9] = DRUMS[3]
+DRUMS[10] = DRUMS[4]  # Soft kit 4, used by Yellow.
 HITS = {36:93,37:65,38:80,39:72,42:62,45:81,46:70,49:70,64:79,81:64}
 BRIGHT = {"orangetrainerbattle","traceybattle","crossbattle","imakunitheme","wildpokemonvictory"}
 AIRY = {"evolution","wildpokemonvictory","lati_battle","suicunebattle","traceybattle"}

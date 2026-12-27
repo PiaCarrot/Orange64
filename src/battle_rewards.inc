@@ -99,25 +99,32 @@ static bool is_ball(int item) {
     return item>=BAG_MASTER_BALL && item<=BAG_GS_BALL;
 }
 static bool can_throw(const Battle *b,int item) {
-    return b->bag && !b->trainer && population(living(b,WILD))==1 &&
-           (party_count(b->party)<PARTY_CAPACITY || b->allow_box) &&
-           is_ball(item) && bag_quantity(b->bag,item)>0;
+    if (!b->bag || !is_ball(item) || !bag_quantity(b->bag,item)) return false;
+    // PokeBallEffect checks the Trainer block before PartnerWildBallTarget,
+    // then the wild Mega block before looking for a free party or PC slot.
+    unsigned foes=living(b,WILD);
+    if (b->trainer) return foes!=0;
+    return population(foes)==1 && ((b->wild_mega && !b->boss_weakened) ||
+           party_count(b->party)<PARTY_CAPACITY || b->allow_box);
 }
 static int critical_capture_limit(unsigned n,int rate,bool charm) {
     int tier=n>=601?5:n>=451?4:n>=301?3:n>=151?2:n>=31?1:0;
     if (charm) tier*=2;
     return rate*tier/12;
 }
-static void start_throw(Battle *b,int s,int item) {
-    if (!can_throw(b,item) || !bag_remove(b->bag,item,1)) { failed(b,s); return; }
+static void start_throw(Battle *b,int s,int item,int row) {
+    if (!can_throw(b,item) || !bag_remove_selected(b->bag,item,row,1)) { failed(b,s); return; }
     int d=first_in(living(b,WILD));
     b->target=d;
     b->item=item;
     b->shakes=0;
     b->critical_capture=false;
-    if (b->wild_mega && !b->boss_weakened) {
+    if (b->trainer || (b->wild_mega && !b->boss_weakened)) {
         emit(b,BE_THROW,s,0,0);
-        note(b,d,"knocked the Ball away!");
+        if (b->trainer) {
+            field_note(b,"The Trainer blocked the Ball!");
+            field_note(b,"Don't be a thief!");
+        } else note(b,d,"knocked the Ball away!");
         return;
     }
     b->move_power=b->boss_weakened?255:capture_rate(b,s,d,item);

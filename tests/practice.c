@@ -72,6 +72,7 @@ static void doubles(void) {
     assert(duel_special_music(BD_LATIAS,0)==MUSIC_LATI_BATTLE);
     assert(duel_special_music(BD_ZAPDOS_GALAR,0)==MUSIC_GALARIAN_BIRDS_BATTLE);
     assert(duel_special_music(BD_SUICUNE,0)==MUSIC_SUICUNE_BATTLE);
+    assert(duel_special_music(BD_HO_OH,9)==MUSIC_HO_OH_BATTLE);
     assert(duel_special_music(BD_ZAPDOS,9)==9);
     for(unsigned k=0;k<trainer_count();k++) {
         const Trainer *tr=trainer_at(k);
@@ -319,9 +320,10 @@ static void viewer(void) {
     A();assert(a.mode==PLAY_FIELD && a.practice.field_test && a.notice);
     A();
     assert(g.area==ROUTE && a.party.count==6 && a.party.slot[0].bytes[PM_LEVEL]==45);
-    assert(a.mega && a.exp_share && bag_quantity(&a.bag,BAG_MASTER_BALL)==10);
+    assert(bag_quantity(&a.bag,BAG_MEGA_CHARM)==1 && a.exp_share && bag_quantity(&a.bag,BAG_MASTER_BALL)==10);
     assert(collected(&g,V_BOX) && bag_quantity(&a.bag,BAG_SHELL_BOX)==1);
     assert(bag_quantity(&a.bag,BAG_TM_DIG)==1 && bag_quantity(&a.bag,BAG_HM_ROCK_CLIMB)==1);
+    assert(bag_quantity(&a.bag,BAG_HM_CUT)==1);
     assert(bag_field_user(&a.bag,&a.party,BD_DIG)>=0);
     assert(bag_field_user(&a.bag,&a.party,BD_ROCK_CLIMB)>=0);
     assert(boxes_count(&a.boxes,0)==3 && boxes_species(&a.boxes,0,0)==BD_CHARMANDER);
@@ -361,6 +363,10 @@ static void viewer(void) {
     PLAY(.bag=true);A();assert(a.mode==PLAY_PRACTICE && !p->field_test && !a.party.count);
     assert(!memcmp(closed,tiles,sizeof(closed)) && !g.taken);
     assert(!memcmp(&roster,&p->roster,sizeof(roster)) && !boxes_count(&a.boxes,0));
+    Z();assert(!p->use_mega);
+    A();assert(a.mode==PLAY_FIELD && p->field_test && !bag_quantity(&a.bag,BAG_MEGA_CHARM));
+    A();PLAY(.start=true);Z();PLAY(.bag=true);A();
+    assert(a.mode==PLAY_PRACTICE && !p->field_test);
     B();assert(a.mode==PLAY_TITLE && !a.practice.active && !a.party.count && !bag_count(&a.bag,BAG_BALLS));
 }
 static void music_room(void) {
@@ -391,6 +397,7 @@ static void music_room(void) {
 }
 static void safari(void) {
     Party rentals=p->roster;
+    const uint16_t lead=p->wild[0], partner=p->wild[1];
     PLAY(.right=-1);PLAY(0);
     assert(p->format==TEST_SAFARI && p->wild[0]==BD_RHYHORN);
     Z();assert(p->use_mega);
@@ -429,11 +436,72 @@ static void safari(void) {
         }
         assert(!memcmp(&p->roster,&rentals,sizeof(rentals)));
     }
-    MENU(.x=1);assert(p->format==TEST_SINGLE && p->wild[0]==BD_RATTATA);
+    MENU(.x=1);assert(p->format==TEST_SINGLE && p->wild[0]==lead && p->wild[1]==partner);
+}
+static void wild_defaults(void) {
+    const uint16_t lead=p->wild[0], partner=p->wild[1];
+    PLAY(.right=1);PLAY(0);PLAY(.right=1);PLAY(0);
+    assert(p->format==TEST_WILD);
+    A();wait_choice();
+    assert(!b->trainer && !b->doubles && duel_species(d,1)==lead);
+    quit_match();
+    PLAY(.right=1);PLAY(0);
+    assert(p->format==TEST_PAIR);
+    A();wait_choice();
+    assert(!b->trainer && b->doubles && duel_species(d,1)==lead && duel_species(d,3)==partner);
+    printf("Wild practice: %s in singles, %s and %s in doubles\n",
+        bd_species(lead)->name,bd_species(lead)->name,bd_species(partner)->name);
+    quit_match();
+}
+static void island_games(void) {
+    start_game(&g);
+    adventure_init(&a,&g,87645);
+    story_open(&a,&g);
+    PLAY(.hour_step=-1);
+    assert(a.mode==PLAY_PRACTICE && p->active && p->screen==TEST_GAMES && !p->row);
+    A();
+    assert(a.trials.active && a.trials.racing && g.cue==MUSIC_BUENAS_PASSWORD);
+    A();assert(a.trials.phase==TRIAL_COUNT);
+    PLAY(.start=true);
+    for(int i=0;i<300 && a.trials.active;i++)B();
+    assert(a.mode==PLAY_PRACTICE && !a.trials.active && p->row==GAME_WAVE);
+    PLAY(.hour_step=-1);A();
+    assert(p->row==GAME_SHOOT && !a.trials.racing && a.trials.active);
+    A();assert(a.trials.phase==TRIAL_COUNT);
+    PLAY(.start=true);
+    for(int i=0;i<300 && a.trials.active;i++)B();
+    assert(!a.trials.active && p->row==GAME_SHOOT);
+    a.islands.best=31;a.islands.wave_best=5688;
+    PLAY(.hour_step=-1);A();
+    assert(a.mode==PLAY_FIELD && p->field_test && g.area==MILLSWEET && a.pond.phase==POND_AIM);
+    assert(!a.notice && a.party.count==6 && g.cue==MUSIC_MAGIKARP);
+    B();
+    assert(a.mode==PLAY_PRACTICE && !a.pond.phase && !p->field_test && p->row==GAME_POND);
+    assert(!a.party.count && !a.trials.active && !bag_count(&a.bag,BAG_KEY));
+    A();
+    for(int j=0;j<30 && a.pond.phase!=POND_HOOK;j++) {
+        PLAY(.action=true,.reel=true);
+        for(int i=0;i<115 && a.pond.phase!=POND_HOOK;i++)PLAY(0);
+        for(int i=0;i<40 && a.pond.phase!=POND_HOOK && a.pond.phase!=POND_AIM;i++)PLAY(.reel=true);
+    }
+    assert(a.pond.phase==POND_HOOK);
+    for(int i=0;i<260 && a.mode!=PLAY_BATTLE;i++)
+        PLAY(.reel=((a.pond.fight+1)&127)>=POND_STRUGGLE);
+    assert(a.mode==PLAY_BATTLE && b->fishing && b->environment==BENV_POND);
+    for(int i=0;i<900 && b->phase!=BATTLE_CHOICE;i++)A();
+    assert(b->phase==BATTLE_CHOICE);
+    PLAY(.up=1);A();
+    for(int i=0;i<900 && a.mode==PLAY_BATTLE;i++)A();
+    assert(a.mode==PLAY_PRACTICE && p->row==GAME_POND && !p->field_test && !a.party.count);
+    assert(a.islands.best==31 && a.islands.wave_best==5688 && !a.played);
+    B();assert(a.mode==PLAY_TITLE && !a.practice.active && !a.islands.best && !a.islands.wave_best);
+    Z();assert(a.mode==PLAY_FIELD && bag_quantity(&a.bag,BAG_BAMBOO_ROD)==1);
+    adventure_free(&a);
 }
 int main(void) {
+    island_games();
     enter();music_room();doubles();lists();team();viewer();
     adventure_free(&a);
-    enter();safari();adventure_free(&a);
+    enter();safari();wild_defaults();adventure_free(&a);
     puts("Practice: camera, music room, Safari, all formats, roster, undo, Mega, knockback and all move previews passed");
 }

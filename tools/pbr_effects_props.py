@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 
 from pbr_effects import OUT, SLOTS, Source, members, u32, save
 from pbr_effects_scenes import crop, embedded, scene, static_mesh
-from pbr_effects_textures import STAGES, encode, verify_bank
+from formats.pbr_effects_textures import STAGES, encode, verify_bank
 
 
 @dataclass(frozen=True)

@@ -3,8 +3,12 @@
 /build/
 # Recreated by the normal Makefile from the tracked art, game code and maps.
 # Other files under filesystem/ are required inputs to the cartridge build.
+/filesystem/cries.iwc
+/filesystem/current.pcm
 /filesystem/effects.bin
 /filesystem/indoors.ci4
+/filesystem/outfits.bin
+/filesystem/floors.ci4
 /filesystem/motion.bin
 /filesystem/moves.bin
 /filesystem/routes.bin
@@ -32,6 +36,8 @@
 *.deb
 *.flash
 *.flash.*
+*.fla
+*.fla.*
 *.rtc
 *.rtc.*
 *.pak
@@ -77,7 +83,4 @@ Thumbs.db
 /preview/
 /previews/
 /IslandWalker64-Archive/
-/reference/*
-!/reference/title/
-!/reference/Elaine/
-/reference/Elaine/preview/
+/reference/

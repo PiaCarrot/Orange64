@@ -34,9 +34,6 @@ unsigned trainer_base_reward(unsigned i);
 // slots 0 and split and replace only from their own section of the Party.
 bool trainer_party(unsigned i, Party *out, uint32_t seed);
 
-// The default party uses the listed held items and each row's own IV mode.
-// A challenge row always has perfect IVs. TRAINER_MAX_IVS also enables them
-// for regular rows when Challenge Mode has no separate team. Original Timeline
-// requires the caller to disable Mega Evolution and use the substitute items.
-enum { TRAINER_MAX_IVS = 1, TRAINER_ORIGINAL_TIMELINE = 2 };
-bool trainer_party_mode(unsigned i, Party *out, uint32_t seed, unsigned options);
+// Challenge rows always have perfect IVs. Enable the same rule for
+// regular rows when Challenge Mode has no separate team.
+bool trainer_party_mode(unsigned i, Party *out, uint32_t seed, bool challenge);

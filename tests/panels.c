@@ -44,7 +44,7 @@ int main(void) {
         joypad_buttons_t b=joypad_get_buttons_pressed(JOYPAD_PORT_1);
         if(b.start)female=!female;
         if(p.screen==PACK_SUMMARY)p.yaw+=joypad_get_inputs(JOYPAD_PORT_1).btn.c_right*.05f;
-        pack_update(&p,(MenuInput){b.d_right-b.d_left,b.d_down-b.d_up,b.a,b.b,false,b.z,b.c_right});
+        pack_update(&p,&(MenuInput){b.d_right-b.d_left,b.d_down-b.d_up,b.a,b.b,false,b.z,b.c_right});
         if(p.screen==PACK_CLOSED)pack_open(&p,NULL,true);
         hud_pack(&p,female,time,s);
         time+=1.f/30;

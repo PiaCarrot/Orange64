@@ -11,6 +11,7 @@ import argparse
 from pathlib import Path
 import re
 import struct
+from interface.menu_text import menu_case
 
 
 def read(path):
@@ -50,7 +51,7 @@ def english(parts):
     text = text.replace("#DEX", "Pokédex").replace("#BALLS", "Poké Balls")
     text = " ".join(text.split())
     require(text and not any(x in text for x in "#@\0"), f"invalid text {text!r}")
-    return text
+    return menu_case(text)
 
 
 def sections(source):
@@ -79,6 +80,31 @@ def sections(source):
     return out
 
 
+# Some legacy help text describes a different effect from the one
+# implemented in battle_hits.inc or battle_moves.inc. Only update a
+# matching old string. A future change in IslandWalker takes precedence.
+MOVE_HELP = {
+    "SURF": ("Power is based on user's level.", "A wave hits all others, even allies."),
+    "ROCK_TOMB": ("An attack that may lower Defense.", "Hits and lowers the target's Speed."),
+    "CRUNCH": ("An attack that may lower SPCL.DEF.", "Bites and may lower Defense."),
+    "UPROAR": ("Prevents sleep for 2-5 turns.", "Prevents sleep for 3 turns."),
+    "ROCK_POLISH": ("Hones the body doubles Speed.", "Sharply raises the user's Speed."),
+    "BULLDOZE": ("Slams the ground lowers all Speed.", "Hits all others and lowers Speed."),
+    "WATERFALL": ("An aquatic charge attack.", "A charge that may cause flinching."),
+    "TAIL_GLOW": ("Sharply raises the user's SPCL.ATK.", "Raises Sp. Atk by three stages."),
+    "MAKE_IT_RAIN": ("Coins; harshly cuts own SPCL.ATK.", "Scatters coins. Lowers user's Sp. Atk."),
+    "BRINE": ("Power doubles on foes at 1/2 HP.", "Hits twice as hard at half HP or less."),
+}
+
+
+def move_help(name, text):
+    if name in {"BIND", "WRAP", "FIRE_SPIN", "CLAMP", "WHIRLPOOL", "SAND_TOMB"}:
+        # Grip Claw may extend the normal duration to seven turns.
+        return text.replace("2-5 turns", "4-5 turns")
+    old, new = MOVE_HELP.get(name, (None, None))
+    return new if text == old else text
+
+
 def descriptions(root, abilities):
     folder, suffix = ("abilities", "Desc") if abilities else ("moves", "Description")
     source = read(root / "data" / folder / "descriptions.asm")
@@ -105,7 +131,8 @@ def descriptions(root, abilities):
         shared = {expected, actual} == {"insomnia", "vitalspirit"} and (
             rows["InsomniaDesc"] == rows["VitalSpiritDesc"])
         require(expected == actual or shared, f"{name} points to {key}")
-        yield english(rows[key])
+        text = english(rows[key])
+        yield text if abilities else move_help(name, text)
 
 
 def body_data(folder, metric):

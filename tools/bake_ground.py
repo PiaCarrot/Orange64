@@ -7,15 +7,21 @@ from pathlib import Path
 import math
 import numpy as np
 import coast
-import banks
+from world import banks
 from tiles import pixel, color, art
 
 BASE = art.parent
 STEP = 15
 W,H = 64,32
-import shore_surface
+from world import shore_surface
 import sys
 district=int(sys.argv[2]) if __name__=='__main__' and sys.argv[1:2]==['--shore'] else 0
+if district>=10:
+    # The eastern districts use the same sample format, with an extra
+    # planning pass for the switchbacks and openings in the mountains.
+    from world.east_surface import main
+    main(sys.argv[1:])
+    sys.exit(0)
 raw=(BASE/'build'/(f'survey/d{shore_surface.REGIONS[district]}.dat' if district else 'field.dat')).read_bytes()
 width,height=raw[:2]
 WEST=width-180
@@ -131,6 +137,15 @@ inks=shore_surface.inks(district)
 if inks:
     palette[:]=[(0,0,0)]
     lawn,meadow,trail,beach,soil,froth=(ramp(*pair) for pair in inks)
+if district==9:
+    palette[142:145]=[(195,65,102),(250,128,167),(255,208,207)]
+if district in (0,1,9):
+    # Share the warm limestone range with Sunburst. Keep the rest of
+    # each island's beach and forest palette independent.
+    stops=shore_surface.inks(6)[4][0]
+    for i in range(32):
+        s=i*(len(stops)-1)/31;j=min(len(stops)-2,int(s))
+        palette[193+i]=dye(stops[j],stops[j+1],s-j)
 assert len(palette)==256
 
 # Terrain boundaries are recovered from each tile center. The small deviations
@@ -146,6 +161,9 @@ land=field(dry)+ripple*.43
 house=members('H')
 rock=members('#')
 road=members('=')
+# The Kinnow tileset uses FLOOR for grass, sand, stone *and* roads.
+# Its surface is resolved from the metatile in shore_surface.finish.
+if district==9:road.fill(0)
 path=field(road)*.63+field(diffuse(road))*.37+ripple+.104*cloud
 sand_mask=members(':')
 dune=field(sand_mask)+ripple*1.6
@@ -277,7 +295,6 @@ def mooring_field():
     board[coast][rim]=lawn(.55+fine[coast]-.18*shade_mask[coast])[rim]
 
 if not district:mooring_field()
-else:shore_surface.finish(district,board,terrain,blocks,x+WEST,z,field,members,ripple,cloud,rng_noise,shade_mask,lawn,meadow,trail,beach,soil,froth)
 banks.paint(board,x,z,terrain,WEST,STEP,lawn,soil,trail,rng_noise)
 
 def relief():
@@ -332,50 +349,32 @@ def relief():
             weight=smooth((4.8-edge)/3.7)
             y=y*(1-weight)+level*weight
     flags=banks.sculpt(y,terrain)
-    y=np.rint(y*128)/128
-    # Diffuse light, with cool shadow on the east side of the ridge.
-    dz,dx=np.gradient(y,2,2)
-    light=(.56*dx-.43*dz+.73)/np.sqrt(1+dx*dx+dz*dz)
-    light=np.clip(light*.54+.523,.56,1.)
-    ao=np.clip((1.0-light)*24,0,11)
-    brightness=np.rint(light*255).astype(np.uint8)
-    warmth=np.rint(ao).astype(np.uint8)
-    relief=np.zeros((*size,4),np.uint8)
-    relief[:,:,0:2]=np.rint(y*128).astype('>i2').view(np.uint8).reshape(*size,2)
-    relief[:,:,2]=brightness
-    relief[:,:,3]=warmth|flags
-    print('Terrain mesh',size, 'maximum elevation', y.max())
-    return relief.tobytes()
+    patches={}
+    if district in (0,6,7,8,9):
+        from world import relief as shelves
+        patches=shelves.paint_heights(district,y,terrain,objects,blocks)
+    if district in (8,9):
+        # The new stair treads and drops are at exact movement coordinates.
+        # The old sculpt pass narrows jump banks by shifting their vertices.
+        if district==9:flags[50:,62:]=0
+        else:flags.fill(0)
+    from map_editor.terrain import apply_heights
+    apply_heights(BASE,district,y,flags,patches)
+    if district in (8,9):
+        shelves.write_cuts(BASE/'src'/f'ground_cuts_{district}.inc',y,patches)
+    samples,y=shore_surface.mesh(y,flags)
+    return samples,y,patches
 
 def store():
-    values=[0x77fc]+[((r>>3)<<11)|((g>>3)<<6)|((b>>3)<<1)|1 for r,g,b in palette[1:]]
-    header=np.array(values,dtype='>u2').tobytes()
-    index=np.zeros((nr//4,nc//2),dtype='>u2')
-    sectors=[]
-    lod=[]
-    for j in range(nr//4):
-        for i in range(nc//2):
-            base=board[j*120:j*120+122,i*120:i*120+124]
-            if not base.any(): continue
-            assert base.shape==(122,124)
-            # A section has eight 4x2 high-detail pages, contiguous in ROM.
-            parts=[base[y:y+32,x:x+64].tobytes() for y in range(0,120,30) for x in (0,60)]
-            sectors.append(b''.join(parts))
-            index[j,i]=len(sectors)
-            # Directly addressable 1 KiB distant tiles on the cartridge.
-            xs=np.rint(np.linspace(0,123,32)).astype(int)
-            ys=np.rint(np.linspace(0,121,32)).astype(int)
-            lod.append(base[np.ix_(ys,xs)].tobytes())
-    header+=index.tobytes()
-    header+=bytes(-len(header)%16)
-    header+=relief()
-    header+=bytes(-len(header)%16)
-    distant=b''.join(lod)
-    data=b''.join(sectors)
-    print(f'{len(sectors)} land sectors, {len(data)} near, {len(distant)} far, {len(header)} resident')
+    samples,heights,patches=relief()
+    shore_surface.finish(district,board,terrain,blocks,x+WEST,z,field,members,ripple,
+                         cloud,rng_noise,shade_mask,lawn,meadow,trail,beach,soil,froth,
+                         heights,patches,objects)
+    header,data,distant=shore_surface.pages(board,palette,samples)
     if district: return shore_surface.save(district,header,data,distant)
     (art/'ground.ci8').write_bytes(header)
-    (BASE/'filesystem/horizon.ci8').write_bytes(distant)
+    from far_ground import pack_horizon
+    (BASE/'filesystem/horizon.ci8').write_bytes(pack_horizon(distant))
     (BASE/'build'/'field.raw').write_bytes(data)
     print('Run make terrain under WSL to pack the stream.')
 

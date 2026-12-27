@@ -142,7 +142,7 @@ static bool give_shedinja(Party *p, unsigned slot) {
 bool growth_apply(Party *p, unsigned slot, uint16_t target, GrowthContext *ctx) {
     const BdEvolution *e = rule(p, slot, ctx);
     if (!e || e->species != target) return false;
-    if (ctx->item && (!ctx->bag || !bag_remove(ctx->bag, ctx->item, 1))) return false;
+    if (ctx->item && !bag_remove_selected(ctx->bag, ctx->item, ctx->item_row-1, 1)) return false;
 
     PartyMon *dst = p->slot + slot;
     BattleMon m;

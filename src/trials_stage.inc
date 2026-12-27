@@ -62,7 +62,7 @@ static void range_ripples(Pt p,float time) {
 static void range_scenery(const Trials *t,float time) {
     // Borrow two slots of the existing battle clearing. Field streaming
     // rebuilds these cached palm vertices when we leave the indoor scene.
-    if(!in_clearing)prepare_clearing(true,0,false);
+    clearing_init();
     runs=arena_pages=0;
     memset(head,0,sizeof(head));
     for(int j=0;j<2;j++) {
@@ -133,8 +133,11 @@ static void range_plate(Pt p,float t) {
     }
 }
 
+#include "wave_stage.inc"
+
 static void trials_stage(const Game *g,const Adventure *a,surface_t *surface) {
     const Trials *t=&a->trials;
+    if(t->racing){wave_stage(g,a,surface);return;}
     float time=a->seconds;
     light_update(g);
     bool daytime=full_daylight;
@@ -142,7 +145,11 @@ static void trials_stage(const Game *g,const Adventure *a,surface_t *surface) {
     begin_stage(g,surface,P(0,1.6f,0),0,.13f,9,43.60282f,true);
     range_scenery(t,time);
     bool play=t->phase==TRIAL_PLAY || t->phase==TRIAL_DRAIN || t->phase==TRIAL_PAUSE;
-    if(play) {
+    if(!t->active && a->mode==PLAY_PRACTICE) {
+        range_can(range_at(160+49*sinf(time*.76f),112,9.18f));
+        range_plate(range_at(105+58*sinf(time*1.4f),76+14*cosf(time*1.64f),8.12f),4*time);
+        range_plate(range_at(230+55*cosf(time*1.17f),92+18*sinf(time*.75f),8.66f),5*time);
+    } else if(play) {
         if(t->target[0].y)range_can(range_target(t->target[0],9.18f));
         for(int j=1;j<3;j++)if(t->target[j].y)
             range_plate(range_target(t->target[j],j==1?8.12f:8.66f),7*time+j);

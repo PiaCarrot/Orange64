@@ -35,7 +35,7 @@ const document={getElementById:(id)=>{assert(ui[id],id);return ui[id]},
 vm.runInNewContext(script,{window,location,document,history})
 const {audio,play,seek,tracks,repeat,auto,find,filters,prev,next,n64,gbc,cuts,pair}=ui
 const total=tracks.children.length
-assert.equal(total,69)
+assert.equal(total,82)
 assert.equal(audio.src,'Route-49-Night-Ensemble.wav')
 assert.equal(audio.paused,true)
 play.onclick()
@@ -134,9 +134,9 @@ for(let i=0;i<total;i++){
   }
   next.onclick()
 }
-assert.equal(count,143)
+assert.equal(count,182)
 assert.equal(soloCount,3)
-assert.equal(comparisons,68)
+assert.equal(comparisons,81)
 assert.equal(audio.src,'Route-49-Night-Ensemble.wav')
 prev.onclick();assert.equal(audio.src,'Route-49-Ensemble.wav')
 repeat.onclick();audio.onended();assert.equal(audio.src,'Route-49-Ensemble.wav')

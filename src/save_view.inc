@@ -8,7 +8,15 @@ static const char *save_place(int area,int room) {
         "Route 52 Gate","Route 52 Gate 2F","Jungle house","Route 52 Center",
         "Mikan Center","Mikan Mart","Mikan house","Berry Master","Mikan Gym",
         "Ranch barn","Ranch house","Aria's house","Thicket house","Cissy's house",
-        "Route 53 Gate","Route 53 Gate 2F","Blimp Hangar"
+        "Route 53 Gate","Route 53 Gate 2F","Blimp Hangar",
+        "Abandoned house","Mandarin house","Cut Master's","Name Rater's",
+        "Mandarin Center","Mandarin Mart","Radio B1F","Radio B2F","Radio lobby",
+        "Millsweet Lab","Magikarp house","Sunburst Center","Mateo's house",
+        "Glass studio","Glass workshop","Curio Shop","Sunburst house",
+        "Maniac's house","Pinkan house",
+        "Fukuhara Center","Route 56 Gate","Route 57 Gate","Shell house","Route 58 Gate",
+        "Valley Station","Peak Station","Navel house","Navel Center","Navel Mart","Route 59 Gate",
+        "Kinnow Center","Kinnow Mart","Skateboard Shop","Mail Store"
     };
     _Static_assert(sizeof(inside)/sizeof(*inside)==ROOM_COUNT,"Add save card names for new rooms");
     if((unsigned)room<ROOM_COUNT)return inside[room];
@@ -19,7 +27,7 @@ static void save_stats(int y,const char *name,const char *area,unsigned time,uns
     char line[42];
     ui_left(59,y,name,DEEP,PAGE,true);
     ui_right(261,y,area,DEEP,PAGE,true);
-    snprintf(line,sizeof(line),"Party  %u       Caught  %u",team,caught);
+    snprintf(line,sizeof(line),"Party  %u      Caught  %u / 400",team,caught);
     ui_left(59,y+17,line,DEEP,PALE,false);
     snprintf(line,sizeof(line),"%u:%02u",time/3600,time/60%60);
     ui_right(261,y+17,line,DEEP,MINT,false);
@@ -40,12 +48,11 @@ void hud_save(const SaveMenu *m,const Adventure *a,const Game *g,surface_t *surf
             round_rect(50,144,220,58,DEEP);
             save_buttons(147,info->recovered?"Load backup":"Continue","New Game",m->fresh);
             save_stats(170,info->name,save_place(info->area,info->room),info->played,info->count,info->caught);
-            if(info->quick || info->mega) {
-                const char *tag=info->quick?"Test":"Mega";
+            if(info->quick) {
                 int x=65+text_width(info->name,true);
                 if(x+32<260-text_width(save_place(info->area,info->room),true)) {
                     round_rect(x,170,32,13,TANGERINE);
-                    ui_center(x+16,172,tag,TANGERINE,PAGE,false);
+                    ui_center(x+16,172,"Test",TANGERINE,PAGE,false);
                 }
             }
         } else if(info->status!=SAVE_EMPTY) {
@@ -69,7 +76,7 @@ void hud_save(const SaveMenu *m,const Adventure *a,const Game *g,surface_t *surf
     int room=(a->mode==PLAY_ROOM || (a->mode==PLAY_RECORDS && a->records.back==PLAY_ROOM))?
         a->story.room:ROOM_OUTSIDE;
     if(old)save_stats(101,info->name,save_place(info->area,info->room),info->played,info->count,info->caught);
-    else save_stats(101,a->name,save_place(g->area,room),a->played,a->party.count,a->book.caught_count);
+    else save_stats(101,a->name,save_place(g->area,room),a->played,a->party.count,dex_capture_count(&a->book));
     fill(59,134,202,1,SKY_INK);
     save_buttons(143,overwrite?"Replace":"Save","Cancel",!m->choice);
 }
